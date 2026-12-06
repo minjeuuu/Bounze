@@ -901,30 +901,44 @@ object BounzePartyEngine {
     private fun handleClientSocket(socket: Socket) {
         socket.use { sock ->
             sock.soTimeout = 4000
-            val reader = BufferedReader(InputStreamReader(sock.getInputStream()))
-            val reqLine = reader.readLine() ?: return
+            val rawIn = BufferedInputStream(sock.getInputStream(), 8192)
+            fun readAsciiLine(): String? {
+                val sb = StringBuilder()
+                while (true) {
+                    val b = rawIn.read()
+                    if (b == -1) return if (sb.isEmpty()) null else sb.toString()
+                    if (b == '\n'.code) break
+                    if (b != '\r'.code) sb.append(b.toChar())
+                    if (sb.length > 4096) break
+                }
+                return sb.toString()
+            }
+            val reqLine = readAsciiLine() ?: return
             val parts = reqLine.split(" ")
             if (parts.size < 2) return
             val method = parts[0]
             val path = parts[1].substringBefore("?")
 
             var contentLength = 0
+            var rangeHeader = ""
             while (true) {
-                val line = reader.readLine() ?: break
+                val line = readAsciiLine() ?: break
                 if (line.isBlank()) break
                 if (line.startsWith("Content-Length:", ignoreCase = true)) {
                     contentLength = line.substringAfter(":").trim().toIntOrNull() ?: 0
+                } else if (line.startsWith("Range:", ignoreCase = true)) {
+                    rangeHeader = line.substringAfter(":").trim()
                 }
             }
             val bodyStr = if (contentLength > 0 && contentLength < 65_536) {
-                val buf = CharArray(contentLength)
+                val bytes = ByteArray(contentLength)
                 var read = 0
                 while (read < contentLength) {
-                    val r = reader.read(buf, read, contentLength - read)
+                    val r = rawIn.read(bytes, read, contentLength - read)
                     if (r <= 0) break
                     read += r
                 }
-                String(buf, 0, read)
+                String(bytes, 0, read, Charsets.UTF_8)
             } else ""
 
             val out = sock.getOutputStream()
@@ -938,8 +952,11 @@ object BounzePartyEngine {
                     val lrcBytes = hostLrcRef.get().toByteArray(Charsets.UTF_8)
                     writeHttpBytes(out, "200 OK", "text/plain; charset=utf-8", lrcBytes)
                 }
+                method == "GET" && path == "/cover" -> {
+                    serveHostTrackCover(out)
+                }
                 method == "GET" && path == "/stream" -> {
-                    streamHostLocalAudio(out)
+                    streamHostLocalAudio(out, rangeHeader)
                 }
                 method == "POST" && path == "/join" -> {
                     runCatching {
@@ -947,9 +964,24 @@ object BounzePartyEngine {
                         val gid = j.optString("id").ifBlank { UUID.randomUUID().toString().take(8) }
                         val gName = j.optString("name", "Guest").take(20)
                         val gMood = j.optString("moodKey", "DANCING_GROOVE")
-                        membersList.removeAll { it.id == gid }
-                        membersList.add(BounzePartyMember(id = gid, name = gName, moodKey = gMood, isHost = false))
-                        _state.value = _state.value.copy(members = membersList.toList())
+                        val existingIdx = membersList.indexOfFirst { it.id == gid }
+                        val updatedMember = BounzePartyMember(
+                            id = gid,
+                            name = gName,
+                            moodKey = gMood,
+                            isHost = false,
+                            lastSeenMs = System.currentTimeMillis()
+                        )
+                        if (existingIdx >= 0) {
+                            val prev = membersList[existingIdx]
+                            membersList[existingIdx] = updatedMember
+                            if (prev.name != gName || prev.moodKey != gMood) {
+                                _state.value = _state.value.copy(members = membersList.toList())
+                            }
+                        } else {
+                            membersList.add(updatedMember)
+                            _state.value = _state.value.copy(members = membersList.toList())
+                        }
                     }
                     writeHttpBytes(out, "200 OK", "application/json", """{"ok":true}""".toByteArray())
                 }
@@ -1009,7 +1041,30 @@ object BounzePartyEngine {
         }
     }
 
-    private fun streamHostLocalAudio(out: java.io.OutputStream) {
+    private fun serveHostTrackCover(out: java.io.OutputStream) {
+        val ctx = hostContextRef.get()
+        val track = hostTrackRef.get()
+        val artUri = track?.artUri?.trim().orEmpty()
+        if (ctx == null || artUri.isBlank()) {
+            writeHttpBytes(out, "404 Not Found", "text/plain", "No cover".toByteArray())
+            return
+        }
+        val bytes = runCatching {
+            when {
+                artUri.startsWith("file://") -> File(Uri.parse(artUri).path ?: return@runCatching null).takeIf { it.exists() }?.readBytes()
+                artUri.startsWith("/") -> File(artUri).takeIf { it.exists() }?.readBytes()
+                artUri.startsWith("content://") -> ctx.contentResolver.openInputStream(Uri.parse(artUri))?.use { it.readBytes() }
+                else -> null
+            }
+        }.getOrNull()
+        if (bytes == null || bytes.isEmpty()) {
+            writeHttpBytes(out, "404 Not Found", "text/plain", "No cover".toByteArray())
+            return
+        }
+        writeHttpBytes(out, "200 OK", "image/jpeg", bytes)
+    }
+
+    private fun streamHostLocalAudio(out: java.io.OutputStream, rangeHeader: String = "") {
         val ctx = hostContextRef.get()
         val track = hostTrackRef.get()
         if (ctx == null || track == null || !LocalTrackLrcSharer.isLocalShareableTrack(track)) {
@@ -1017,22 +1072,47 @@ object BounzePartyEngine {
             return
         }
         val uriStr = track.uriString.trim()
-        val stream = runCatching {
-            when {
-                uriStr.startsWith("/") -> FileInputStream(File(uriStr))
-                uriStr.startsWith("file://") -> FileInputStream(File(Uri.parse(uriStr).path ?: return@runCatching null))
-                else -> ctx.contentResolver.openInputStream(Uri.parse(uriStr))
-            }
-        }.getOrNull()
-        if (stream == null) {
-            writeHttpBytes(out, "404 Not Found", "text/plain", "Cannot open audio".toByteArray())
-            return
+        val directFile = when {
+            uriStr.startsWith("/") -> File(uriStr).takeIf { it.exists() && it.canRead() }
+            uriStr.startsWith("file://") -> Uri.parse(uriStr).path?.let { File(it) }?.takeIf { it.exists() && it.canRead() }
+            else -> null
         }
         val mime = when {
             track.codec.contains("flac", true) -> "audio/flac"
             track.codec.contains("wav", true) -> "audio/wav"
             track.codec.contains("m4a", true) -> "audio/mp4"
             else -> "audio/mpeg"
+        }
+        if (directFile != null) {
+            val totalLen = directFile.length()
+            val rangeMatch = Regex("""bytes=(\d+)-(\d*)""").find(rangeHeader)
+            val start = rangeMatch?.groupValues?.getOrNull(1)?.toLongOrNull()?.coerceIn(0L, (totalLen - 1L).coerceAtLeast(0L)) ?: 0L
+            val end = rangeMatch?.groupValues?.getOrNull(2)?.toLongOrNull()?.coerceIn(start, (totalLen - 1L).coerceAtLeast(start)) ?: (totalLen - 1L).coerceAtLeast(0L)
+            val chunkLen = (end - start + 1L).coerceAtLeast(0L)
+            val header = if (rangeMatch != null && totalLen > 0L) {
+                "HTTP/1.1 206 Partial Content\r\nContent-Type: $mime\r\nAccept-Ranges: bytes\r\nContent-Range: bytes $start-$end/$totalLen\r\nContent-Length: $chunkLen\r\nConnection: close\r\n\r\n"
+            } else {
+                "HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nAccept-Ranges: bytes\r\nContent-Length: $totalLen\r\nConnection: close\r\n\r\n"
+            }
+            out.write(header.toByteArray(Charsets.US_ASCII))
+            FileInputStream(directFile).use { fis ->
+                if (start > 0L) fis.skip(start)
+                val buf = ByteArray(32 * 1024)
+                var remaining = chunkLen
+                while (remaining > 0L) {
+                    val r = fis.read(buf, 0, minOf(buf.size.toLong(), remaining).toInt())
+                    if (r <= 0) break
+                    out.write(buf, 0, r)
+                    remaining -= r
+                }
+            }
+            out.flush()
+            return
+        }
+        val stream = runCatching { ctx.contentResolver.openInputStream(Uri.parse(uriStr)) }.getOrNull()
+        if (stream == null) {
+            writeHttpBytes(out, "404 Not Found", "text/plain", "Cannot open audio".toByteArray())
+            return
         }
         val header = "HTTP/1.1 200 OK\r\nContent-Type: $mime\r\nConnection: close\r\n\r\n"
         out.write(header.toByteArray(Charsets.US_ASCII))

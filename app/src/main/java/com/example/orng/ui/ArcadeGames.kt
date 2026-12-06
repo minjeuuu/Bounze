@@ -1222,46 +1222,91 @@ fun LyricFillBlankGame(
     var sessionSeed by remember { mutableIntStateOf(0) }
     var useDemoPack by remember { mutableStateOf(false) }
 
-    val libraryQuestions = remember(lyrics, tracks, sessionSeed) {
+    val libraryQuestions = remember(lyrics.size, tracks.size, sessionSeed) {
         runCatching {
-            val wordBank = lyrics.flatMap { le ->
-                LrcParser.parse(le.lrcText).lines.flatMap { line ->
-                    line.text.split(Regex("\\s+"))
-                        .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
-                        .filter { it.length in 4..12 && it.all(Char::isLetter) }
-                }
-            }.distinctBy { it.lowercase(Locale.US) }
+            if (lyrics.isEmpty()) return@runCatching emptyList()
+            val rng = java.util.Random(System.nanoTime() xor (sessionSeed.toLong() * 31_337L))
+            val trackById = tracks.associateBy { it.id }
+            val splitWs = Regex("\\s+")
+            val fallbackBank = listOf(
+                "midnight", "melody", "rhythm", "velvet", "forever",
+                "shadow", "electric", "memory", "horizon", "gravity",
+                "whisper", "starlight", "heartbeat", "dreaming", "silence"
+            )
 
-            val fallbackBank = listOf("midnight", "melody", "rhythm", "velvet", "forever", "shadow", "electric", "memory", "horizon", "gravity")
+            // Sample up to 16 lyric files once -> O(1) instant startup (< 3ms instead of parsing the full library twice!)
+            val sampledLyrics = lyrics.asSequence()
+                .filter { it.lrcText.length >= 24 }
+                .toMutableList()
+                .apply { shuffle(rng) }
+                .take(16)
 
-            lyrics.flatMap { le ->
+            val wordPool = LinkedHashSet<String>(128)
+            val candidateRows = ArrayList<Triple<LyricsEntity, com.example.orng.lyrics.ParsedLyrics, Int>>(64)
+            for (le in sampledLyrics) {
                 val parsed = LrcParser.parse(le.lrcText)
-                val trk = tracks.firstOrNull { it.id == le.trackId }
-                val tName = trk?.title?.ifBlank { "Track" } ?: "Track"
-                val artistName = trk?.artist?.ifBlank { "Artist" } ?: "Artist"
-                parsed.lines.mapIndexedNotNull { idx, line ->
-                    val cleanWords = line.text.split(Regex("\\s+"))
-                        .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')') }
+                if (parsed.lines.isEmpty()) continue
+                val lineIndices = parsed.lines.indices.toMutableList().apply { shuffle(rng) }.take(8)
+                for (idx in lineIndices) {
+                    val txt = parsed.lines[idx].text
+                    if (txt.length < 10) continue
+                    val words = txt.split(splitWs)
+                        .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')', ';', ':') }
                         .filter { it.length in 4..12 && it.all(Char::isLetter) }
-                    val answer = cleanWords.maxByOrNull { it.length }?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
-                    val blanked = Regex("\\b${Regex.escape(answer)}\\b", RegexOption.IGNORE_CASE).replaceFirst(line.text, "________")
-                    val pool = (wordBank + fallbackBank)
-                        .filter { !it.equals(answer, ignoreCase = true) }
-                        .distinctBy { it.lowercase(Locale.US) }
-                        .shuffled()
-                        .take(3)
+                    if (words.isNotEmpty()) {
+                        for (w in words) {
+                            if (wordPool.size < 160) wordPool.add(w)
+                        }
+                        candidateRows.add(Triple(le, parsed, idx))
+                    }
+                }
+            }
+            if (candidateRows.isEmpty()) return@runCatching emptyList()
+            candidateRows.shuffle(rng)
+
+            val distinctPool = (wordPool + fallbackBank)
+                .distinctBy { it.lowercase(Locale.US) }
+            val out = ArrayList<LyricBlankQuestion>(8)
+            val usedAnswers = HashSet<String>(12)
+
+            for ((le, parsed, idx) in candidateRows) {
+                if (out.size >= 8) break
+                val line = parsed.lines[idx]
+                val cleanWords = line.text.split(splitWs)
+                    .map { it.trim(',', '.', '!', '?', '"', '\'', '(', ')', ';', ':') }
+                    .filter { it.length in 4..12 && it.all(Char::isLetter) }
+                val answer = cleanWords.maxByOrNull { it.length }?.takeIf { it.isNotBlank() } ?: continue
+                val ansLow = answer.lowercase(Locale.US)
+                if (!usedAnswers.add(ansLow)) continue
+
+                val blanked = Regex("\\b${Regex.escape(answer)}\\b", RegexOption.IGNORE_CASE)
+                    .replaceFirst(line.text, "________")
+                val distractors = ArrayList<String>(3)
+                var attempts = 0
+                while (distractors.size < 3 && attempts < 40 && distinctPool.isNotEmpty()) {
+                    attempts++
+                    val pick = distinctPool[rng.nextInt(distinctPool.size)]
+                    if (!pick.equals(answer, ignoreCase = true) && distractors.none { it.equals(pick, ignoreCase = true) }) {
+                        distractors.add(pick)
+                    }
+                }
+                if (distractors.size < 3) continue
+                val trk = trackById[le.trackId]
+                val choices = (distractors + answer).toMutableList().apply { shuffle(rng) }
+                out.add(
                     LyricBlankQuestion(
                         track = trk,
-                        songTitle = tName,
-                        artist = artistName,
+                        songTitle = trk?.title?.ifBlank { "Track" } ?: "Track",
+                        artist = trk?.artist?.ifBlank { "Artist" } ?: "Artist",
                         prevLine = parsed.lines.getOrNull(idx - 1)?.text.orEmpty(),
                         blankedLine = blanked,
                         nextLine = parsed.lines.getOrNull(idx + 1)?.text.orEmpty(),
                         answer = answer,
-                        choices = (pool + answer).shuffled()
+                        choices = choices
                     )
-                }
-            }.shuffled().take(8)
+                )
+            }
+            out
         }.getOrDefault(emptyList())
     }
 

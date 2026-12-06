@@ -2536,16 +2536,13 @@ fun StreamAlbumDetailScreen(
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
         val albumScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-        val albumIsTablet = albumScreenWidthDp >= 720
+        val albumIsTablet = albumScreenWidthDp >= 900
 
         if (albumIsTablet) {
-            // Apple music / spotify 2-pane split album view for tablets
-            // Left sticky hero pane (38%) = Giant square album art + title + high-contrast artist pill + Play/Shuffle
-            // Right scrollable pane (62%) = Crisp Tracklist + Official Music Videos
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Row(
                     modifier = Modifier
-                        .widthIn(max = 1180.dp)
+                        .widthIn(max = 1360.dp)
                         .fillMaxSize()
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
@@ -3143,48 +3140,45 @@ fun StreamArtistDetailScreen(
         loading = false
     }
 
-    Column(
+    Box(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.surface)
-            .statusBarsPadding()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(start = 16.dp, end = 16.dp, top = 4.dp, bottom = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFFF9DE2))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .clickable(onClick = onBack),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color(0xFF111111))
-            }
-            Text(
-                text = "ARTIST PROFILE",
-                style = MaterialTheme.typography.labelLarge.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black
-                ),
-                color = tokens.palette.ink
-            )
-        }
-
         if (loading && details == null) {
-            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                BounzeMascotLoader(
-                    label = "LOADING COMPLETE DISCOGRAPHY",
-                    subLabel = currentArtist.name
-                )
+            Column(modifier = Modifier.fillMaxSize().statusBarsPadding()) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 16.dp, end = 16.dp, top = 8.dp, bottom = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Color(0xFFFF9DE2))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color(0xFF111111))
+                    }
+                    Text(
+                        text = "ARTIST PROFILE",
+                        style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = tokens.palette.ink
+                    )
+                }
+                Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                    BounzeMascotLoader(
+                        label = "LOADING COMPLETE DISCOGRAPHY",
+                        subLabel = currentArtist.name
+                    )
+                }
             }
-            return@Column
+            return@Box
         }
 
         val data = details
@@ -3197,10 +3191,11 @@ fun StreamArtistDetailScreen(
             (albums + singles).distinctBy { it.browseId }.sortedByDescending { it.year.toIntOrNull() ?: 0 }
         }
         val videos = remember(data?.musicVideos, resolvedArtist.name) {
-            OfficialVideoFilter.filterOfficialVideos(
+            val official = OfficialVideoFilter.filterOfficialVideos(
                 items = data?.musicVideos.orEmpty(),
                 expectedArtist = resolvedArtist.name
             )
+            official.ifEmpty { data?.musicVideos.orEmpty() }
         }
         val related = data?.relatedArtists.orEmpty()
         val bioText = data?.description.orEmpty().trim()
@@ -3240,33 +3235,70 @@ fun StreamArtistDetailScreen(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
-                .fillMaxSize()
-                .widthIn(max = 1440.dp),
+                .widthIn(max = 1440.dp)
+                .fillMaxSize(),
             contentPadding = PaddingValues(
                 start = if (artistIsTablet) 24.dp else 16.dp,
                 end = if (artistIsTablet) 24.dp else 16.dp,
-                top = 4.dp,
-                bottom = navBarBottom + 104.dp
+                top = 0.dp,
+                bottom = navBarBottom + 48.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. ultra-hd neo-brutalist artist hero card
+            // Full-bleed edge-to-edge top artist hero with floating translucent top bar
             item {
+                Spacer(Modifier.statusBarsPadding().height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(Color(0xFFFF9DE2))
+                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
+                            .clickable(onClick = onBack),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color(0xFF111111))
+                    }
+                    Text(
+                        text = resolvedArtist.name.uppercase(Locale.US),
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    OrngPillBadge(
+                        text = "ARTIST",
+                        bgColor = Color(0xFFCCFF00),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
+                    )
+                }
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
                             .offset(x = 4.dp, y = 4.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .clip(RoundedCornerShape(20.dp))
                             .background(tokens.palette.ink)
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (artistIsTablet) 264.dp else 210.dp)
-                            .clip(RoundedCornerShape(18.dp))
+                            .height(if (artistIsTablet) 310.dp else 248.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(Color(0xFF141620))
-                            .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                            .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(20.dp))
                     ) {
                         if (bannerUrl.isNotBlank()) {
                             AsyncImage(

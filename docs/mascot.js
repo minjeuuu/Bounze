@@ -505,8 +505,17 @@ window.BounzyEngine = (() => {
     }
   }
 
-  // Managed animation registry so EVERY canvas on the page animates cleanly in ONE requestAnimationFrame loop!
+  // Managed animation registry with viewport pausing so offscreen canvases use zero CPU
   const registry = new Map();
+  const visibleCanvases = new Set();
+  const observer = typeof IntersectionObserver !== 'undefined'
+    ? new IntersectionObserver((entries) => {
+        for (const item of entries) {
+          if (item.isIntersecting) visibleCanvases.add(item.target);
+          else visibleCanvases.delete(item.target);
+        }
+      }, { rootMargin: '80px' })
+    : null;
 
   function attach(canvas, opts) {
     if (!canvas) return null;
@@ -516,6 +525,8 @@ window.BounzyEngine = (() => {
       opts: Object.assign({ mood: 'WINK_GUIDE', dark: false, pokeBoost: 0 }, opts)
     };
     registry.set(canvas, entry);
+    visibleCanvases.add(canvas);
+    if (observer) observer.observe(canvas);
     return entry;
   }
 
@@ -524,40 +535,50 @@ window.BounzyEngine = (() => {
     if (entry) Object.assign(entry.opts, patch);
   }
 
+  function setMood(canvas, mood) {
+    if (!MOODS[mood]) return;
+    update(canvas, { mood });
+  }
+
   function poke(canvas) {
     const entry = registry.get(canvas);
     if (entry) entry.opts.pokeBoost = 1.0;
   }
 
   function tick(now) {
-    for (const [canvas, entry] of registry.entries()) {
-      if (!document.body.contains(canvas)) {
-        registry.delete(canvas);
-        continue;
+    if (!document.hidden) {
+      for (const [canvas, entry] of registry.entries()) {
+        if (!document.body.contains(canvas)) {
+          if (observer) observer.unobserve(canvas);
+          visibleCanvases.delete(canvas);
+          registry.delete(canvas);
+          continue;
+        }
+        if (observer && !visibleCanvases.has(canvas)) continue;
+        if (entry.opts.pokeBoost > 0.01) {
+          entry.opts.pokeBoost *= 0.88;
+        } else {
+          entry.opts.pokeBoost = 0;
+        }
+        const dpr = Math.min(window.devicePixelRatio || 1, 2);
+        const cssW = canvas.clientWidth || Number(canvas.getAttribute('width')) || 120;
+        const cssH = canvas.clientHeight || Number(canvas.getAttribute('height')) || 120;
+        const targetW = Math.round(cssW * dpr);
+        const targetH = Math.round(cssH * dpr);
+        if (canvas.width !== targetW || canvas.height !== targetH) {
+          canvas.width = targetW;
+          canvas.height = targetH;
+        }
+        entry.ctx.save();
+        entry.ctx.scale(dpr, dpr);
+        drawBounzyFrame(entry.ctx, cssW, cssH, now, entry.opts);
+        entry.ctx.restore();
       }
-      if (entry.opts.pokeBoost > 0.01) {
-        entry.opts.pokeBoost *= 0.88;
-      } else {
-        entry.opts.pokeBoost = 0;
-      }
-      const dpr = Math.min(window.devicePixelRatio || 1, 2);
-      const cssW = canvas.clientWidth || Number(canvas.getAttribute('width')) || 120;
-      const cssH = canvas.clientHeight || Number(canvas.getAttribute('height')) || 120;
-      const targetW = Math.round(cssW * dpr);
-      const targetH = Math.round(cssH * dpr);
-      if (canvas.width !== targetW || canvas.height !== targetH) {
-        canvas.width = targetW;
-        canvas.height = targetH;
-      }
-      entry.ctx.save();
-      entry.ctx.scale(dpr, dpr);
-      drawBounzyFrame(entry.ctx, cssW, cssH, now, entry.opts);
-      entry.ctx.restore();
     }
     requestAnimationFrame(tick);
   }
 
   requestAnimationFrame(tick);
 
-  return { MOODS, attach, update, poke };
+  return { MOODS, attach, update, setMood, poke };
 })();

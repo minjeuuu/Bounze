@@ -598,11 +598,17 @@ object YouTubeVideoTimedLyricsAligner {
                         if (lineBuf.isEmpty() && part.isNotBlank()) {
                             curStartMs = startMs + segOffset
                         }
+                        if (lineBuf.isNotEmpty() && part.isNotEmpty() && !lineBuf.last().isWhitespace() && !part.first().isWhitespace() && lineBuf.last().isLetterOrDigit() && part.first().isLetterOrDigit()) {
+                            lineBuf.append(' ')
+                        }
                         lineBuf.append(part)
                     }
                 } else {
                     if (lineBuf.isEmpty() && segText.isNotBlank()) {
                         curStartMs = startMs + segOffset
+                    }
+                    if (lineBuf.isNotEmpty() && segText.isNotEmpty() && !lineBuf.last().isWhitespace() && !segText.first().isWhitespace() && lineBuf.last().isLetterOrDigit() && segText.first().isLetterOrDigit()) {
+                        lineBuf.append(' ')
                     }
                     lineBuf.append(segText)
                 }

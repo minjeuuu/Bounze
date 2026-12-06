@@ -79,6 +79,7 @@ object BounzeFastThrowEngine {
     val state: StateFlow<BounzeDropState> = _state.asStateFlow()
 
     private val discoveredPeers = ConcurrentHashMap<String, BounzeNearbyPeer>()
+    private val nsdDiscoveredPeerIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
     private var scanJob: Job? = null
     private var beaconJob: Job? = null
     private var serverJob: Job? = null
@@ -139,6 +140,7 @@ object BounzeFastThrowEngine {
                                         if (pid == myId) return
                                         val name = attrs["name"]?.toString(Charsets.UTF_8) ?: "Bounzer"
                                         val mood = attrs["mood"]?.toString(Charsets.UTF_8) ?: "UPBEAT_PARTY_JUMP"
+                                        nsdDiscoveredPeerIds.add(pid)
                                         discoveredPeers[pid] = BounzeNearbyPeer(
                                             id = pid,
                                             name = name.take(20),
@@ -155,6 +157,7 @@ object BounzeFastThrowEngine {
                             }
                         }
                         override fun onServiceLost(service: NsdServiceInfo) {
+                            nsdDiscoveredPeerIds.remove(service.serviceName)
                             discoveredPeers.entries.removeIf { it.key == service.serviceName }
                             _state.value = _state.value.copy(
                                 nearbyPeers = discoveredPeers.values.sortedByDescending { it.lastSeenMs }
@@ -207,7 +210,9 @@ object BounzeFastThrowEngine {
                         }
                     }
                     val now = System.currentTimeMillis()
-                    discoveredPeers.entries.removeIf { now - it.value.lastSeenMs > 5_500L }
+                    discoveredPeers.entries.removeIf { (pid, peer) ->
+                        !nsdDiscoveredPeerIds.contains(pid) && now - peer.lastSeenMs > 8_000L
+                    }
                     _state.value = _state.value.copy(
                         nearbyPeers = discoveredPeers.values.sortedByDescending { it.lastSeenMs }
                     )
@@ -491,10 +496,12 @@ object BounzeFastThrowEngine {
                 transferStatus = "BOUNCING OVER WI-FI..."
             )
 
-            Socket(targetIp, targetPort).use { sock ->
-                sock.soTimeout = 15_000
-                sock.tcpNoDelay = true
-                val dos = DataOutputStream(BufferedOutputStream(sock.getOutputStream(), 64 * 1024))
+            val sock = Socket()
+            sock.connect(InetSocketAddress(targetIp, targetPort), 4_000)
+            sock.use { s ->
+                s.soTimeout = 15_000
+                s.tcpNoDelay = true
+                val dos = DataOutputStream(BufferedOutputStream(s.getOutputStream(), 64 * 1024))
                 dos.writeInt(MAGIC)
                 dos.writeInt(metaJson.size)
                 dos.write(metaJson)
@@ -506,6 +513,7 @@ object BounzeFastThrowEngine {
                 if (coverBytes.isNotEmpty()) dos.write(coverBytes)
                 dos.writeLong(audioLen)
 
+                var lastEmitMs = 0L
                 BufferedInputStream(FileInputStream(summary.outputFile), 64 * 1024).use { bis ->
                     val buf = ByteArray(64 * 1024)
                     var sent = 0L
@@ -514,7 +522,9 @@ object BounzeFastThrowEngine {
                         if (n <= 0) break
                         dos.write(buf, 0, n)
                         sent += n
-                        if (audioLen > 0L) {
+                        val nowMs = System.currentTimeMillis()
+                        if (audioLen > 0L && (nowMs - lastEmitMs >= 80L || sent >= audioLen)) {
+                            lastEmitMs = nowMs
                             _state.value = _state.value.copy(
                                 transferProgress = (0.2f + 0.78f * (sent.toFloat() / audioLen.toFloat())).coerceIn(0f, 0.99f)
                             )
@@ -522,8 +532,10 @@ object BounzeFastThrowEngine {
                     }
                 }
                 dos.flush()
-                // Wait briefly for receiver ACK
-                runCatching { sock.getInputStream().read() }
+                runCatching {
+                    val ack = ByteArray(2)
+                    s.getInputStream().read(ack)
+                }
             }
 
             val elapsedMs = (System.currentTimeMillis() - startMs).coerceAtLeast(35L)
@@ -567,7 +579,14 @@ object BounzeFastThrowEngine {
         runCatching { discoverySocket?.close() }
         discoverySocket = null
         discoveredPeers.clear()
+        nsdDiscoveredPeerIds.clear()
         releaseMulticast()
-        _state.value = _state.value.copy(isScanningPeers = false, nearbyPeers = emptyList())
+        _state.value = _state.value.copy(
+            isScanningPeers = false,
+            isTransferring = false,
+            transferProgress = 0f,
+            transferStatus = "",
+            nearbyPeers = emptyList()
+        )
     }
 }

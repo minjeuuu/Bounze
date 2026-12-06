@@ -380,6 +380,16 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onStop() {
+        super.onStop()
+        // If user leaves the app or turns off the screen while a video is playing (and not in PiP),
+        // seamlessly continue the video's exact audio in the foreground OrngPlaybackService!
+        val inPip = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) isInPictureInPictureMode else false
+        if (!inPip && !isChangingConfigurations && com.example.orng.online.ActiveNativePlayerCoordinator.isVideoActivelyPlaying()) {
+            runCatching { viewModel.continueVideoAudioInBackground(onlyIfPlaying = true) }
+        }
+    }
+
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         val session = runCatching { viewModel.nativeStreamSession.value }.getOrNull()
@@ -1083,10 +1093,17 @@ private fun RetroMuseRootApp(
         !showQueueManager &&
         !showCommandPalette &&
         !showCreativeStudio &&
-        !showAuthDialog
+        !showAuthDialog &&
+        !showBounzeDropModal
 
     BackHandler(enabled = !settings.walkthroughCompleted) {
         // Unskippable first-launch walkthrough
+    }
+    BackHandler(enabled = settings.walkthroughCompleted && showBounzeDropModal) {
+        showBounzeDropModal = false
+    }
+    BackHandler(enabled = settings.walkthroughCompleted && showCommandPalette) {
+        showCommandPalette = false
     }
     BackHandler(enabled = settings.walkthroughCompleted && isVideoTheaterVisible) {
         vm.closeNativeStreamTheater()
@@ -1099,7 +1116,8 @@ private fun RetroMuseRootApp(
             !showQueueManager &&
             !showCommandPalette &&
             !showCreativeStudio &&
-            !showAuthDialog
+            !showAuthDialog &&
+            !showBounzeDropModal
     ) {
         isNowPlayingOpen = false
     }
@@ -1311,7 +1329,16 @@ private fun RetroMuseRootApp(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            val railMood = remember(playback.currentTrack?.id, playback.isPlaying, activeLyricLine, settings.karaokeStrength) {
+                                            val energyBucket = (telemetry.overallEnergy * 5f).toInt()
+                                            val railMood = remember(
+                                                playback.currentTrack?.id,
+                                                playback.isPlaying,
+                                                activeLyricLine,
+                                                settings.karaokeStrength,
+                                                settings.playbackSpeed,
+                                                settings.reverbWet,
+                                                energyBucket
+                                            ) {
                                                 com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
                                                     track = playback.currentTrack,
                                                     isPlaying = playback.isPlaying,
@@ -1558,7 +1585,7 @@ private fun RetroMuseRootApp(
                             ) {
                                 Box(
                                     modifier = Modifier
-                                        .widthIn(max = if (isCompact) 780.dp else 1200.dp)
+                                        .widthIn(max = if (isCompact) 780.dp else 1520.dp)
                                         .fillMaxSize()
                                 ) {
                                     AnimatedContent(
@@ -1753,9 +1780,7 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true) { _ ->
-                                                        vm.openNativeStreamTheater(videoMode = true)
-                                                    }
+                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true)
                                                 },
                                                 onDownloadYouTubeMedia = { yt, isVid ->
                                                     vm.downloadYouTubeMedia(yt, isVid)
@@ -1850,9 +1875,7 @@ private fun RetroMuseRootApp(
                                                 },
                                                 onWatchYouTubeVideo = { yt ->
                                                     playClickFeedback()
-                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true) { _ ->
-                                                        vm.openNativeStreamTheater(videoMode = true)
-                                                    }
+                                                    vm.playYouTubeMusicItem(yt.copy(isVideo = true), openVideo = true)
                                                 },
                                                 offlineDownloads = offlineDownloads,
                                                 activeDownloadTasks = activeDownloadTasks,
@@ -1967,6 +1990,7 @@ private fun RetroMuseRootApp(
                             !showSettingsDialog &&
                             !showQueueManager &&
                             !showAuthDialog &&
+                            !showBounzeDropModal &&
                             playback.currentTrack != null,
                         enter = slideInVertically(tween(200)) { it } + fadeIn(tween(180)),
                         exit = slideOutVertically(tween(180)) { it } + fadeOut(tween(140))
@@ -2029,6 +2053,7 @@ private fun RetroMuseRootApp(
                             !showQueueManager &&
                             !showCreativeStudio &&
                             !showAuthDialog &&
+                            !showBounzeDropModal &&
                             (!settings.hideNavOnScroll || isNavBarVisible),
                         enter = slideInVertically(
                             animationSpec = spring(
@@ -2306,7 +2331,7 @@ private fun RetroMuseRootApp(
                     ) {
                         Box(
                             modifier = Modifier
-                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1240.dp else 740.dp)
+                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1360.dp else 1120.dp)
                                 .fillMaxSize()
                         ) {
                             NativeStreamTheaterOverlay(
@@ -2490,9 +2515,11 @@ private fun RetroMuseRootApp(
                 )
 
                 // Poweramp-style first-time hand-drawn arrow coach marks per screen
-                // Smart guards: never show Now Playing guide when no track is loaded; point directly to Scan when library is empty
+                // Smart guards: never show Now Playing guide until user actually plays a track;
+                // point directly to Scan & Import when library has zero clean tracks
+                val hasActiveTrackPlayback = playback.currentTrack != null && (playback.isPlaying || playback.positionMs > 0L)
                 val coachScreenId = when {
-                    isNowPlayingOpen && !isVideoTheaterVisible && playback.currentTrack != null -> "player"
+                    isNowPlayingOpen && !isVideoTheaterVisible && hasActiveTrackPlayback -> "player"
                     isNowPlayingOpen && !isVideoTheaterVisible -> "none"
                     selectedTab == 0 && tracks.isEmpty() -> "library_empty"
                     selectedTab == 0 -> "library"
@@ -2503,7 +2530,11 @@ private fun RetroMuseRootApp(
                 val coachSteps = when (coachScreenId) {
                     "player" -> BounzeCoachMarkStore.playerSteps
                     "library_empty" -> BounzeCoachMarkStore.libraryEmptySteps
-                    "library" -> BounzeCoachMarkStore.librarySteps
+                    "library" -> if (hasActiveTrackPlayback) {
+                        BounzeCoachMarkStore.librarySteps
+                    } else {
+                        BounzeCoachMarkStore.librarySteps.filter { it.anchorId != "coach_mini_player" }
+                    }
                     "dsp" -> BounzeCoachMarkStore.dspSteps
                     "search" -> BounzeCoachMarkStore.searchSteps
                     "explore" -> BounzeCoachMarkStore.exploreSteps

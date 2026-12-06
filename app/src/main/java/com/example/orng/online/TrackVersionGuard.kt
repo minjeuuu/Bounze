@@ -159,8 +159,45 @@ object TrackVersionGuard {
         val reqVars = extractVariants(requestedTitle)
         val candVars = extractVariants(candidate.title)
 
-        // 1. Exact title match is king
-        if (candLow == reqLow) score += 220
+        // Core title normalization (strip noise tags + brackets for exact title comparison)
+        val reqCore = YouTubeOfficialMetadataResolver.normalizeText(
+            requestedTitle.replace(noiseTagRx, " ").replace(Regex("""[\(\[].*?[\)\]]"""), " ")
+        )
+        val candCore = YouTubeOfficialMetadataResolver.normalizeText(
+            candidate.title.replace(noiseTagRx, " ").replace(Regex("""[\(\[].*?[\)\]]"""), " ")
+        )
+        val cleanReqArtistNorm = YouTubeOfficialMetadataResolver.normalizeText(
+            requestedArtist.replace(Regex("""\s*-\s*Topic$""", RegexOption.IGNORE_CASE), "")
+        )
+        val reqWords = reqCore.split(" ").filter { it.isNotBlank() }.toSet()
+        val candWords = candCore.split(" ").filter { it.isNotBlank() }.toSet()
+        val artWords = cleanReqArtistNorm.split(" ").filter { it.isNotBlank() }.toSet()
+        val benignTags = setOf(
+            "official", "audio", "video", "music", "mv", "hd", "4k", "hq", "topic",
+            "feat", "ft", "ver", "version", "original", "remastered", "single", "edit", "explicit"
+        )
+
+        // 1. Exact core title match is king; extra/missing words are heavily penalized so
+        //    "Star" by CRAVITY can NEVER tie with or lose to "Wish Upon a Star" by CRAVITY!
+        if (candLow == reqLow || (reqCore.isNotBlank() && candCore == reqCore)) {
+            score += 320
+        } else if (reqWords.isNotEmpty()) {
+            val matchedWords = reqWords.intersect(candWords).size
+            val missingWords = (reqWords - candWords).size
+            val extraWords = candWords.count { w ->
+                w !in reqWords && w !in artWords && w !in benignTags && !w.all { it.isDigit() }
+            }
+            val recall = matchedWords.toFloat() / reqWords.size.toFloat()
+            val precision = if (candWords.isEmpty()) 0f else matchedWords.toFloat() / (matchedWords + extraWords).coerceAtLeast(1).toFloat()
+            val f1 = if (recall + precision > 0f) (2f * recall * precision) / (recall + precision) else 0f
+            score += (f1 * 180f).toInt()
+            score -= missingWords * 85
+            val extraWeight = if (reqWords.size <= 2) 115 else 65
+            score -= extraWords * extraWeight
+            if (reqWords.size <= 2 && extraWords >= 2) {
+                score -= 180
+            }
+        }
 
         // 2. Hard penalty for unrequested variants (especially language swaps like English Version!)
         val unwanted = candVars - reqVars

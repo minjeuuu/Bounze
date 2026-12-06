@@ -2002,29 +2002,35 @@ object BounzeOnlineService {
             val bitrate = conn.getHeaderField("icy-br")?.toIntOrNull() ?: 0
 
             BufferedInputStream(conn.inputStream).use { input ->
-                var remaining = metaInt
                 val skipBuf = ByteArray(4096)
-                while (remaining > 0) {
-                    val read = input.read(skipBuf, 0, minOf(skipBuf.size, remaining))
-                    if (read <= 0) return@withContext null
-                    remaining -= read
+                var rawTitle = ""
+                // Read up to 3 ICY metadata intervals in case the first block has lengthByte == 0
+                for (attempt in 0 until 3) {
+                    var remaining = metaInt
+                    while (remaining > 0) {
+                        val read = input.read(skipBuf, 0, minOf(skipBuf.size, remaining))
+                        if (read <= 0) return@withContext null
+                        remaining -= read
+                    }
+                    val lengthByte = input.read()
+                    if (lengthByte < 0) return@withContext null
+                    if (lengthByte == 0) continue
+                    val metaLen = lengthByte * 16
+                    val metaBytes = ByteArray(metaLen)
+                    var offset = 0
+                    while (offset < metaLen) {
+                        val read = input.read(metaBytes, offset, metaLen - offset)
+                        if (read <= 0) break
+                        offset += read
+                    }
+                    val metaStr = String(metaBytes, 0, offset, Charsets.UTF_8)
+                    val match = Regex("StreamTitle='(.*?)';").find(metaStr)
+                    rawTitle = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
+                    if (rawTitle.isNotBlank()) break
                 }
-                val lengthByte = input.read()
-                if (lengthByte <= 0) return@withContext null
-                val metaLen = lengthByte * 16
-                val metaBytes = ByteArray(metaLen)
-                var offset = 0
-                while (offset < metaLen) {
-                    val read = input.read(metaBytes, offset, metaLen - offset)
-                    if (read <= 0) break
-                    offset += read
-                }
-                val metaStr = String(metaBytes, 0, offset, Charsets.UTF_8)
-                val match = Regex("StreamTitle='(.*?)';").find(metaStr)
-                val rawTitle = match?.groupValues?.getOrNull(1)?.trim().orEmpty()
                 if (rawTitle.isBlank()) return@withContext null
 
-                val parts = rawTitle.split(" - ", limit = 2)
+                val parts = rawTitle.split(" - ", " — ", " – ", " | ", limit = 2)
                 val artist = if (parts.size == 2) parts[0].trim() else stationName.ifBlank { "Live Broadcast" }
                 val title = if (parts.size == 2) parts[1].trim() else rawTitle
 
@@ -2275,18 +2281,15 @@ object BounzeOnlineService {
                     val value = line.substringAfter(":").trim()
                     if (value.isBlank() || value.length > 140 || value.startsWith("http", ignoreCase = true)) return@forEach
                     val names = value.split(",", "&", "/").map { it.trim() }.filter { it.length in 2..60 }
-                    when {
-                        key.contains("producer") && !key.contains("executive") -> producers.addAll(names)
-                        key.contains("executive producer") -> producers.addAll(names)
-                        key.contains("lyricist") || key.contains("author") || key.contains("words") -> lyricists.addAll(names)
-                        key.contains("arranger") || key.contains("arrangement") -> arrangers.addAll(names)
-                        key.contains("composer") || key.contains("writer") || key.contains("songwriter") -> composers.addAll(names)
-                        key.contains("mix") || key.contains("master") || key.contains("engineer") || key.contains("studio personnel") || key.contains("recording") -> {
-                            engineers.addAll(names)
-                        }
-                        key == "label" || key == "record label" || key == "publisher" -> {
-                            if (distributor.isBlank()) distributor = value
-                        }
+                    if (key.contains("producer")) producers.addAll(names)
+                    if (key.contains("lyricist") || key.contains("author") || key.contains("words")) lyricists.addAll(names)
+                    if (key.contains("arranger") || key.contains("arrangement") || key.contains("programming")) arrangers.addAll(names)
+                    if (key.contains("composer") || key.contains("writer") || key.contains("songwriter") || key.contains("music by")) composers.addAll(names)
+                    if (key.contains("mix") || key.contains("master") || key.contains("engineer") || key.contains("studio personnel") || key.contains("recording")) {
+                        engineers.addAll(names)
+                    }
+                    if (key == "label" || key == "record label" || key == "publisher" || key == "music publisher") {
+                        if (distributor.isBlank()) distributor = value
                     }
                 }
             }
@@ -2309,25 +2312,192 @@ object BounzeOnlineService {
         cleanArtist: String,
         knownVideoId: String = ""
     ): TrackCreditsInfo = runCatching {
-        val targetVid = if (knownVideoId.length == 11) {
-            knownVideoId
-        } else {
-            val q = listOf(cleanArtist, cleanTitle, "Provided to YouTube").filter { it.isNotBlank() }.joinToString(" ")
-            val results = YouTubeMusicService.searchMusic(q, videosOnly = false)
-            val normT = normalizeUnicodeMatch(cleanTitle)
-            val normA = normalizeUnicodeMatch(cleanArtist)
-            results.firstOrNull { cand ->
-                cand.videoId.length == 11 &&
-                    (cand.artist.contains("Topic", ignoreCase = true) ||
-                        scoreCreditCandidate(normT, normA, cand.title, cand.artist) >= 48)
-            }?.videoId.orEmpty()
+        var directCredits = TrackCreditsInfo()
+        if (knownVideoId.length == 11) {
+            val resolved = YouTubeMusicService.resolveStreams(knownVideoId, requireVideo = false)
+            val desc = resolved?.description.orEmpty()
+            if (desc.isNotBlank()) {
+                directCredits = parseYouTubeDescriptionCredits(desc)
+            }
         }
-        if (targetVid.length != 11) return@runCatching TrackCreditsInfo()
-        val resolved = YouTubeMusicService.resolveStreams(targetVid, requireVideo = false)
-        val desc = resolved?.description.orEmpty()
-        if (desc.isBlank()) return@runCatching TrackCreditsInfo()
-        parseYouTubeDescriptionCredits(desc)
+        val hasDirectRoles = directCredits.producer.isNotBlank() && directCredits.composer.isNotBlank()
+        if (hasDirectRoles) return@runCatching directCredits
+
+        // Always fall back to YouTube Topic Art Track description when knownVideoId is an MV or lacks DDEX credits
+        val q = listOf(cleanArtist, cleanTitle, "Provided to YouTube").filter { it.isNotBlank() }.joinToString(" ")
+        val results = YouTubeMusicService.searchMusic(q, videosOnly = false)
+        val normT = normalizeUnicodeMatch(cleanTitle)
+        val normA = normalizeUnicodeMatch(cleanArtist)
+        val topicVid = results.firstOrNull { cand ->
+            cand.videoId.length == 11 &&
+                cand.videoId != knownVideoId &&
+                (cand.artist.contains("Topic", ignoreCase = true) ||
+                    scoreCreditCandidate(normT, normA, cand.title, cand.artist) >= 48)
+        }?.videoId.orEmpty()
+        if (topicVid.length != 11) return@runCatching directCredits
+        val topicResolved = YouTubeMusicService.resolveStreams(topicVid, requireVideo = false)
+        val topicCredits = parseYouTubeDescriptionCredits(topicResolved?.description.orEmpty())
+        TrackCreditsInfo(
+            composer = directCredits.composer.ifBlank { topicCredits.composer },
+            producer = directCredits.producer.ifBlank { topicCredits.producer },
+            lyricist = directCredits.lyricist.ifBlank { topicCredits.lyricist },
+            arranger = directCredits.arranger.ifBlank { topicCredits.arranger },
+            mixer = directCredits.mixer.ifBlank { topicCredits.mixer },
+            distributor = directCredits.distributor.ifBlank { topicCredits.distributor },
+            releaseDate = directCredits.releaseDate.ifBlank { topicCredits.releaseDate },
+            copyright = directCredits.copyright.ifBlank { topicCredits.copyright }
+        )
     }.getOrDefault(TrackCreditsInfo())
+
+    private fun fetchGeniusTrackCredits(
+        cleanTitle: String,
+        cleanArtist: String,
+        normTitle: String,
+        normArtist: String
+    ): TrackCreditsInfo = runCatching {
+        val q = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
+        val searchBody = httpGet("https://genius.com/api/search/multi?q=$q", timeoutMs = 6000) ?: return@runCatching TrackCreditsInfo()
+        val sections = JSONObject(searchBody).optJSONObject("response")?.optJSONArray("sections") ?: return@runCatching TrackCreditsInfo()
+        var bestSongId = 0L
+        var bestScore = -1
+        for (s in 0 until sections.length()) {
+            val sec = sections.optJSONObject(s) ?: continue
+            val hits = sec.optJSONArray("hits") ?: continue
+            for (h in 0 until hits.length()) {
+                val res = hits.optJSONObject(h)?.optJSONObject("result") ?: continue
+                val id = res.optLong("id", 0L)
+                if (id <= 0L) continue
+                val t = res.optString("title")
+                val a = res.optString("artist_names").ifBlank { res.optJSONObject("primary_artist")?.optString("name").orEmpty() }
+                val sc = scoreCreditCandidate(normTitle, normArtist, t, a)
+                if (sc > bestScore) {
+                    bestScore = sc
+                    bestSongId = id
+                }
+            }
+        }
+        if (bestSongId <= 0L || bestScore < 42) return@runCatching TrackCreditsInfo()
+        val songBody = httpGet("https://genius.com/api/songs/$bestSongId", timeoutMs = 6500) ?: return@runCatching TrackCreditsInfo()
+        val song = JSONObject(songBody).optJSONObject("response")?.optJSONObject("song") ?: return@runCatching TrackCreditsInfo()
+
+        val producers = LinkedHashSet<String>()
+        val writers = LinkedHashSet<String>()
+        val lyricists = LinkedHashSet<String>()
+        val arrangers = LinkedHashSet<String>()
+        val engineers = LinkedHashSet<String>()
+        var distributor = ""
+        var copyright = ""
+
+        song.optJSONArray("producer_artists")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { producers.add(it) }
+        }
+        song.optJSONArray("writer_artists")?.let { arr ->
+            for (i in 0 until arr.length()) arr.optJSONObject(i)?.optString("name")?.takeIf { it.isNotBlank() }?.let { writers.add(it) }
+        }
+        song.optJSONArray("custom_performances")?.let { arr ->
+            for (i in 0 until arr.length()) {
+                val perf = arr.optJSONObject(i) ?: continue
+                val lbl = perf.optString("label").lowercase(Locale.US)
+                val pArtists = perf.optJSONArray("artists") ?: continue
+                val names = (0 until pArtists.length()).mapNotNull { pArtists.optJSONObject(it)?.optString("name")?.takeIf { n -> n.isNotBlank() } }
+                if (names.isEmpty()) continue
+                if (lbl.contains("producer")) producers.addAll(names)
+                if (lbl.contains("lyric") || lbl.contains("words")) lyricists.addAll(names)
+                if (lbl.contains("compos") || lbl.contains("writ")) writers.addAll(names)
+                if (lbl.contains("arrang") || lbl.contains("program")) arrangers.addAll(names)
+                if (lbl.contains("mix") || lbl.contains("master") || lbl.contains("engineer") || lbl.contains("record")) engineers.addAll(names)
+                if (lbl.contains("label") || lbl.contains("distributor") || lbl.contains("publisher")) {
+                    if (distributor.isBlank()) distributor = names.joinToString(", ")
+                }
+                if (lbl.contains("copyright") || lbl.contains("phonographic")) {
+                    if (copyright.isBlank()) copyright = names.joinToString(", ")
+                }
+            }
+        }
+        val lang = song.optString("language").trim()
+        val relDate = song.optString("release_date").trim()
+        val genre = song.optJSONObject("primary_tag")?.optString("name").orEmpty().trim()
+        TrackCreditsInfo(
+            composer = writers.joinToString(", "),
+            producer = producers.joinToString(", "),
+            lyricist = lyricists.ifEmpty { writers }.joinToString(", "),
+            arranger = arrangers.joinToString(", "),
+            mixer = engineers.joinToString(", "),
+            distributor = distributor,
+            releaseDate = relDate,
+            copyright = copyright,
+            genre = genre,
+            language = lang
+        )
+    }.getOrDefault(TrackCreditsInfo())
+
+    private fun fetchWikipediaTrackCredits(
+        cleanTitle: String,
+        cleanArtist: String
+    ): TrackCreditsInfo = runCatching {
+        val q = URLEncoder.encode("\"$cleanTitle\" $cleanArtist song", "UTF-8")
+        val searchBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=3&format=json", timeoutMs = 5500)
+            ?: return@runCatching TrackCreditsInfo()
+        val hits = JSONObject(searchBody).optJSONObject("query")?.optJSONArray("search") ?: return@runCatching TrackCreditsInfo()
+        val firstTitle = hits.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() } ?: return@runCatching TrackCreditsInfo()
+        val encTitle = URLEncoder.encode(firstTitle, "UTF-8")
+        val pageBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=$encTitle&format=json", timeoutMs = 6000)
+            ?: return@runCatching TrackCreditsInfo()
+        val pages = JSONObject(pageBody).optJSONObject("query")?.optJSONObject("pages") ?: return@runCatching TrackCreditsInfo()
+        val firstKey = pages.keys().asSequence().firstOrNull() ?: return@runCatching TrackCreditsInfo()
+        val rawWiki = pages.optJSONObject(firstKey)
+            ?.optJSONArray("revisions")?.optJSONObject(0)
+            ?.optJSONObject("slots")?.optJSONObject("main")
+            ?.optString("*").orEmpty()
+        if (rawWiki.isBlank()) return@runCatching TrackCreditsInfo()
+
+        fun cleanWikiVal(raw: String): String = raw
+            .replace(Regex("""<ref[^>]*>.*?</ref>""", RegexOption.DOT_MATCHES_ALL), "")
+            .replace(Regex("""<ref[^/>]*/>"""), "")
+            .replace(Regex("""\{\{(?:flatlist|hlist|plainlist|ubl|unbulleted list)\|""", RegexOption.IGNORE_CASE), "")
+            .replace(Regex("""\[\[(?:[^|\]]+\|)?([^\]]+)\]\]"""), "$1")
+            .replace(Regex("""\{\{[^}]+\}\}"""), "")
+            .replace("*", ",")
+            .replace("<br />", ", ").replace("<br>", ", ").replace("<br/>", ", ")
+            .replace(Regex("""['"{}\[\]]"""), "")
+            .replace(Regex("""\s*,\s*"""), ", ")
+            .replace(Regex("""^,\s*|,\s*$"""), "")
+            .replace(Regex("""\s{2,}"""), " ")
+            .trim()
+            .take(120)
+
+        fun field(name: String): String {
+            val m = Regex("""(?im)^\|\s*$name\s*=\s*(.+)$""").find(rawWiki) ?: return ""
+            return cleanWikiVal(m.groupValues[1])
+        }
+
+        val keyMatch = Regex("""(?i)\bkey of\s+([A-G][#♯b♭]?\s*(?:major|minor))""").find(rawWiki)?.groupValues?.getOrNull(1)
+            ?.replace('♯', '#')?.replace('♭', 'b')?.trim().orEmpty()
+        val bpmMatch = Regex("""(?i)\b(\d{2,3})\s*(?:beats per minute|bpm)\b""").find(rawWiki)?.groupValues?.getOrNull(1)?.toIntOrNull() ?: 0
+
+        TrackCreditsInfo(
+            composer = field("composer").ifBlank { field("writer") },
+            lyricist = field("lyricist"),
+            producer = field("producer"),
+            distributor = field("label"),
+            genre = field("genre"),
+            language = field("language"),
+            musicalKey = keyMatch,
+            bpm = if (bpmMatch in 55..220) bpmMatch else 0
+        )
+    }.getOrDefault(TrackCreditsInfo())
+
+    private fun fetchAcousticBrainzKeyBpmMood(recordingMbid: String): Triple<String, Int, String> = runCatching {
+        if (recordingMbid.length < 30) return@runCatching Triple("", 0, "")
+        val body = httpGet("https://acousticbrainz.org/api/v1/$recordingMbid/low-level", timeoutMs = 5000) ?: return@runCatching Triple("", 0, "")
+        val json = JSONObject(body)
+        val tonal = json.optJSONObject("tonal")
+        val k = tonal?.optString("key_key").orEmpty().trim()
+        val scale = tonal?.optString("key_scale").orEmpty().trim()
+        val musicalKey = if (k.isNotBlank() && scale.isNotBlank()) "$k $scale" else k
+        val bpm = json.optJSONObject("rhythm")?.optDouble("bpm", 0.0)?.toInt()?.takeIf { it in 55..220 } ?: 0
+        Triple(musicalKey, bpm, "")
+    }.getOrDefault(Triple("", 0, ""))
 
     private fun fetchMusicBrainzTrackCredits(
         cleanTitle: String,
@@ -2479,12 +2649,15 @@ object BounzeOnlineService {
         artist: String,
         knownVideoId: String = "",
         knownDescription: String = "",
-        knownIsrc: String = ""
+        knownIsrc: String = "",
+        forceRefresh: Boolean = false
     ): TrackCreditsInfo = withContext(Dispatchers.IO) {
         val (cleanTitle, cleanArtist) = cleanMetadataQuery(title, artist)
-        val cacheKey = "v7_${normalizeUnicodeMatch(cleanArtist)}|${normalizeUnicodeMatch(cleanTitle)}|${knownVideoId.take(11)}"
-        creditsCache[cacheKey]?.let { (ts, cached) ->
-            if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+        val cacheKey = "v8_${normalizeUnicodeMatch(cleanArtist)}|${normalizeUnicodeMatch(cleanTitle)}|${knownVideoId.take(11)}"
+        if (!forceRefresh) {
+            creditsCache[cacheKey]?.let { (ts, cached) ->
+                if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
+            }
         }
 
         val term = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
@@ -2498,9 +2671,14 @@ object BounzeOnlineService {
             val deezerDeferred = async(Dispatchers.IO) { fetchDeezerTrackCredits(term, normTitle, normArtist) }
             val audioDbDeferred = async(Dispatchers.IO) { fetchAudioDbMoodGenre(cleanArtist, cleanTitle) }
             val ytDescDeferred = async(Dispatchers.IO) {
-                if (inlineYtCredits.producer.isNotBlank() && inlineYtCredits.composer.isNotBlank()) inlineYtCredits
+                val completeInline = inlineYtCredits.producer.isNotBlank() &&
+                    inlineYtCredits.composer.isNotBlank() &&
+                    inlineYtCredits.lyricist.isNotBlank()
+                if (completeInline) inlineYtCredits
                 else fetchYouTubeTopicCredits(cleanTitle, cleanArtist, knownVideoId)
             }
+            val geniusDeferred = async(Dispatchers.IO) { fetchGeniusTrackCredits(cleanTitle, cleanArtist, normTitle, normArtist) }
+            val wikiDeferred = async(Dispatchers.IO) { fetchWikipediaTrackCredits(cleanTitle, cleanArtist) }
 
             val apple = appleDeferred.await()
             val dzParts = deezerDeferred.await()
@@ -2513,29 +2691,58 @@ object BounzeOnlineService {
             val dzCoverXl = dzParts.getOrNull(6).orEmpty()
             val (adbMood, adbGenre) = audioDbDeferred.await()
             val ytCredits = ytDescDeferred.await()
+            val genius = geniusDeferred.await()
+            val wiki = wikiDeferred.await()
             val mbParts = fetchMusicBrainzTrackCredits(cleanTitle, cleanArtist, normTitle, normArtist, dzIsrc)
 
-            val mergedComposer = inlineYtCredits.composer.ifBlank { ytCredits.composer }.ifBlank { mbParts.getOrNull(1).orEmpty() }
-            val mergedProducer = inlineYtCredits.producer.ifBlank { ytCredits.producer }.ifBlank { mbParts.getOrNull(2).orEmpty() }
-            val mergedLyricist = inlineYtCredits.lyricist.ifBlank { ytCredits.lyricist }.ifBlank { mbParts.getOrNull(3).orEmpty() }
-            val mergedArranger = inlineYtCredits.arranger.ifBlank { ytCredits.arranger }.ifBlank { mbParts.getOrNull(6).orEmpty() }
-            val mergedMixer = inlineYtCredits.mixer.ifBlank { ytCredits.mixer }.ifBlank { mbParts.getOrNull(4).orEmpty() }
+            val mergedComposer = inlineYtCredits.composer
+                .ifBlank { ytCredits.composer }
+                .ifBlank { genius.composer }
+                .ifBlank { mbParts.getOrNull(1).orEmpty() }
+                .ifBlank { wiki.composer }
+            val mergedProducer = inlineYtCredits.producer
+                .ifBlank { ytCredits.producer }
+                .ifBlank { genius.producer }
+                .ifBlank { mbParts.getOrNull(2).orEmpty() }
+                .ifBlank { wiki.producer }
+            val mergedLyricist = inlineYtCredits.lyricist
+                .ifBlank { ytCredits.lyricist }
+                .ifBlank { genius.lyricist }
+                .ifBlank { mbParts.getOrNull(3).orEmpty() }
+                .ifBlank { wiki.lyricist }
+                .ifBlank { mergedComposer }
+            val mergedArranger = inlineYtCredits.arranger
+                .ifBlank { ytCredits.arranger }
+                .ifBlank { genius.arranger }
+                .ifBlank { mbParts.getOrNull(6).orEmpty() }
+            val mergedMixer = inlineYtCredits.mixer
+                .ifBlank { ytCredits.mixer }
+                .ifBlank { genius.mixer }
+                .ifBlank { mbParts.getOrNull(4).orEmpty() }
             val mergedDist = apple.distributor
                 .ifBlank { inlineYtCredits.distributor }
                 .ifBlank { ytCredits.distributor }
+                .ifBlank { genius.distributor }
                 .ifBlank { dzLabel }
                 .ifBlank { mbParts.getOrNull(5).orEmpty() }
+                .ifBlank { wiki.distributor }
             val mergedDate = apple.releaseDate
                 .ifBlank { inlineYtCredits.releaseDate }
                 .ifBlank { ytCredits.releaseDate }
+                .ifBlank { genius.releaseDate }
                 .ifBlank { dzDate }
             val mergedCopy = apple.copyright
                 .ifBlank { inlineYtCredits.copyright }
                 .ifBlank { ytCredits.copyright }
+                .ifBlank { genius.copyright }
                 .ifBlank { dzLabel }
+            val mergedBpm = dzBpm.takeIf { it in 55..220 } ?: wiki.bpm
+            val mergedKey = wiki.musicalKey
+            val mergedLang = genius.language.ifBlank { wiki.language }
+            val mergedGenre = apple.genre.ifBlank { genius.genre }.ifBlank { adbGenre }.ifBlank { wiki.genre }
 
             TrackCreditsInfo(
-                albumArtist = dzContributors.ifBlank { apple.albumArtist },
+                albumArtist = apple.albumArtist.ifBlank { dzContributors },
                 composer = mergedComposer,
                 producer = mergedProducer,
                 lyricist = mergedLyricist,
@@ -2547,19 +2754,20 @@ object BounzeOnlineService {
                 trackNumber = apple.trackNumber,
                 releaseDate = mergedDate,
                 copyright = mergedCopy,
-                bpm = dzBpm,
+                bpm = mergedBpm,
+                musicalKey = mergedKey,
                 mood = adbMood,
-                genre = apple.genre.ifBlank { adbGenre },
+                genre = mergedGenre,
+                language = mergedLang,
                 explicit = apple.explicit || dzExplicit,
                 previewUrl = apple.previewUrl,
                 artworkUrl = apple.artworkUrl.ifBlank { dzCoverXl }
             )
         }
 
-        // Only cache non-empty credit results so transient timeouts can retry cleanly
         val hasAnyRichData = listOf(
             result.composer, result.producer, result.lyricist, result.arranger,
-            result.mixer, result.distributor, result.isrc
+            result.mixer, result.distributor, result.isrc, result.musicalKey
         ).any { it.isNotBlank() }
         if (hasAnyRichData) {
             creditsCache[cacheKey] = System.currentTimeMillis() to result

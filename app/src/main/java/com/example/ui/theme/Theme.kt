@@ -5,6 +5,8 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -107,14 +109,15 @@ fun OrngTheme(
     content: @Composable () -> Unit
 ) {
     val context = LocalContext.current
-    val effectivePairing = remember(autoThemeFont, fontPairing, palette.id) {
+    val importedFontVersion by OrngFonts.importedFontVersion.collectAsState()
+    val effectivePairing = remember(autoThemeFont, fontPairing, palette.id, palette.isDark) {
         if (autoThemeFont || fontPairing == FontPairing.AUTO_THEME) {
             OrngFonts.resolveAutoPairingForTheme(palette.id)
         } else {
             fontPairing
         }
     }
-    val displayFont = remember(effectivePairing) { OrngFonts.loadDisplayFont(context, effectivePairing) }
+    val displayFont = remember(effectivePairing, importedFontVersion) { OrngFonts.loadDisplayFont(context, effectivePairing) }
     val bodyFont = remember(effectivePairing) { OrngFonts.bodyFontFor(effectivePairing) }
     val monoFont = remember(effectivePairing) { OrngFonts.monoFontFor(effectivePairing) }
 
@@ -246,6 +249,9 @@ fun OrngTheme(
         effectiveGrid,
         effectiveStickers,
         effectivePairing,
+        displayFont,
+        bodyFont,
+        monoFont,
         fontScale,
         resolvedBorder,
         resolvedShadow,

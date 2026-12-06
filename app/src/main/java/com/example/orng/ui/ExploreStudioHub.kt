@@ -538,7 +538,7 @@ fun ExploreStudioHub(
 
                     ExploreDestination.SETTINGS -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize().widthIn(max = 1440.dp),
+                            modifier = Modifier.widthIn(max = 1360.dp).fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBarBottom + 140.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -569,19 +569,18 @@ fun ExploreStudioHub(
         } else {
             val openBounzeDrop = LocalOpenBounzeDrop.current
             val socialFeaturedTiles = listOf(
-                StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Live Wi-Fi Jam & Shared Queue", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
-                StudioTile(ExploreDestination.BOUNZE_IT, "BOUNZE! It", "Instant Track + Tags + LRC Throw", "FAST THROW", Icons.Rounded.Bolt, "tile_bounze_it", Color(0xFFFF9DE2))
+                StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Zero-IP live jam room & shared queue", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
+                StudioTile(ExploreDestination.BOUNZE_IT, "BOUNZE! It", "Send audio, full tags, cover & LRC fast", "FAST THROW", Icons.Rounded.Bolt, "tile_bounze_it", Color(0xFFFF9DE2))
             )
-            // 8 balanced studio squares -> 4x2 on phones, 2x4 on tablets (zero orphan tiles on any screen size!)
             val tiles = listOf(
-                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
-                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Worldwide Live Channels", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
-                StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM & 3-Line Lyrics", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
-                StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
-                StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFFFE566)),
-                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "36 stage & studio decks", "36 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
-                StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
-                StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
+                StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Music & Video", "Stream audio, MVs, artists & albums", "STREAM", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
+                StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Watch worldwide music & live channels", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
+                StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM stations with live lyrics", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
+                StudioTile(ExploreDestination.ANALYTICS, "Replay & Stats", "Wrapped stories, streaks & top rotation", "REPLAY", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
+                StudioTile(ExploreDestination.THEMES, "Themes & Style", "$paletteName & custom color studio", "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFFFE566)),
+                StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "36 live audio-reactive home decks", "36 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
+                StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Lyric Blank, Block Blast & rhythm games", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
+                StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio DSP, Fit3 watch, scan & backups", "SETTINGS", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
             )
 
             val exploreScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -591,7 +590,7 @@ fun ExploreStudioHub(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 1120.dp)
+                    .widthIn(max = 1360.dp)
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(
@@ -1110,12 +1109,12 @@ private fun WorldwideCountryPickerModal(
         }
     }
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, compactCardMaxWidth = 640.dp) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
-            Column(modifier = Modifier.fillMaxSize()) {
+            Column(modifier = Modifier.fillMaxSize().imePadding()) {
                 BrutalModalTopHeader(
                     title = "SELECT COUNTRY",
-                    subtitle = "${(allCountries.size - 1).coerceAtLeast(0)} REGIONS · A–Z SLIDER",
+                    subtitle = "${(allCountries.size - 1).coerceAtLeast(0)} REGIONS · A-Z SLIDER",
                     headerBg = Color(0xFFCCFF00),
                     onClose = onDismiss
                 )
@@ -1498,7 +1497,7 @@ private fun LiveWebRadioScreen(
                 radioLyricsBundle = built
                 publishRadioLyricsToPlayer(built)
             } else {
-                onShowToast("No lyrics matched \"$clean\" — try Artist - Title")
+                onShowToast("No lyrics matched \"$clean\". Try Artist - Title")
             }
             isFetchingRadioLyrics = false
         }
@@ -1585,7 +1584,7 @@ private fun LiveWebRadioScreen(
 
     val hasCompleteLyrics = radioLyricsBundle.lrcText.isNotBlank()
     val exactSongHeader = if (radioLyricsBundle.songTitle.isNotBlank()) {
-        if (radioLyricsBundle.songArtist.isNotBlank()) "${radioLyricsBundle.songArtist} — ${radioLyricsBundle.songTitle}"
+        if (radioLyricsBundle.songArtist.isNotBlank()) "${radioLyricsBundle.songArtist} - ${radioLyricsBundle.songTitle}"
         else radioLyricsBundle.songTitle
     } else null
     val activeGenreLabel = genrePacks.firstOrNull { it.tag == selectedGenre }?.label?.uppercase(Locale.US) ?: "ALL"
@@ -2512,7 +2511,7 @@ private fun LiveWebRadioScreen(
                     thumbnailUrl = detected.artworkUrl
                 )
             )
-            onShowToast("Playing ${detected.title} — ${detected.artist}")
+            onShowToast("Playing ${detected.title} - ${detected.artist}")
         },
         onOpenDetectedLyrics = { detected: DetectedSongResult ->
             showSongDetectorModal = false
@@ -2674,7 +2673,7 @@ private fun AestheticLiveTvScreen(
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
-            .widthIn(max = 1120.dp)
+            .widthIn(max = 1360.dp)
             .fillMaxSize()
             .brutalElasticOverscroll(),
         contentPadding = PaddingValues(
@@ -2688,7 +2687,7 @@ private fun AestheticLiveTvScreen(
         activeChannel?.let { ch ->
             item(key = "active_tv_${ch.id}") {
                 Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
-                Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(modifier = Modifier.widthIn(max = 1160.dp).fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -3303,7 +3302,7 @@ private fun AestheticLiveTvScreen(
                     thumbnailUrl = detected.artworkUrl
                 )
             )
-            onShowToast("Playing ${detected.title} — ${detected.artist}")
+            onShowToast("Playing ${detected.title} - ${detected.artist}")
         },
         onOpenDetectedLyrics = { detected ->
             showSongDetectorModal = false

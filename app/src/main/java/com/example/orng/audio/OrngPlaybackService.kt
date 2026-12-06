@@ -66,7 +66,10 @@ import com.example.orng.online.ActiveNativePlayerCoordinator
 import com.example.orng.online.OkHttpStreamDataSource
 import com.example.orng.online.YouTubeChunkedDataSource
 import com.example.orng.shortcuts.BounzeAppShortcutsManager
+import com.example.orng.wearable.FormattedWatchMetadata
 import com.example.orng.wearable.SmartwatchDisplayBridge
+import com.example.orng.wearable.SmartwatchLiveLyricBus
+import com.example.orng.wearable.WatchDisplayMode
 import com.example.orng.wearable.WatchTrackPayload
 import com.example.orng.widgets.WidgetSyncManager
 import com.example.ui.theme.OrngThemes
@@ -162,12 +165,18 @@ class OrngPlaybackService : MediaSessionService() {
                 "NEXT", "PREV" -> true
                 else -> currentPlaying
             }
+            if (cmd == "TOGGLE_PLAY") {
+                svc.widgetToggleLockUntilMs = android.os.SystemClock.elapsedRealtime() + 1_100L
+                svc.lastSyncedPlaying = predictedPlaying
+            }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 runCatching {
                     if (!svc::player.isInitialized) return@runCatching
                     when (cmd) {
                         "TOGGLE_PLAY" -> {
-                            if (svc.player.isPlaying) svc.pauseWithOptionalFade() else svc.playWithOptionalFade()
+                            svc.fadeJob?.cancel()
+                            svc.player.volume = 1f
+                            if (predictedPlaying) svc.player.play() else svc.player.pause()
                         }
                         "NEXT" -> {
                             if (svc.player.hasNextMediaItem()) svc.player.seekToNextMediaItem()
@@ -227,6 +236,9 @@ class OrngPlaybackService : MediaSessionService() {
         @Volatile
         private var cleanArtworkJpeg: ByteArray? = null
 
+        @Volatile
+        private var watchFormattedOverride: FormattedWatchMetadata? = null
+
         override fun addListener(listener: Player.Listener) {
             sessionListeners.add(listener)
             super.addListener(listener)
@@ -245,8 +257,37 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }
 
+        fun updateWatchOverride(formatted: FormattedWatchMetadata?) {
+            watchFormattedOverride = formatted
+            val updatedMeta = runCatching { mediaMetadata }.getOrNull() ?: return
+            sessionListeners.forEach { listener ->
+                runCatching { listener.onMediaMetadataChanged(updatedMeta) }
+            }
+        }
+
         override fun getMediaMetadata(): MediaMetadata {
             val base = super.getMediaMetadata()
+            val watchFmt = if (SmartwatchDisplayBridge.shouldApplyLiveBridge()) watchFormattedOverride else null
+            if (watchFmt != null) {
+                val builder = base.buildUpon()
+                    .setTitle(watchFmt.title)
+                    .setDisplayTitle(watchFmt.title)
+                    .setArtist(watchFmt.artist)
+                    .setAlbumTitle(watchFmt.album)
+                    .setSubtitle(watchFmt.subtitle)
+                if (lockScreenShowArt) {
+                    val bytes = watchFmt.artworkJpegBytes?.takeIf { it.isNotEmpty() } ?: cleanArtworkJpeg
+                    if (bytes != null && bytes.isNotEmpty()) {
+                        builder.setArtworkUri(null)
+                        builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
+                    }
+                } else {
+                    builder.setArtworkUri(null)
+                    builder.setArtworkData(null, null)
+                }
+                return builder.build()
+            }
+
             val isRadio = super.getCurrentMediaItem()?.mediaId?.startsWith("stream_") == true
             val baseTitle = base.title?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE!"
             val baseArtist = base.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Studio Audio"
@@ -357,7 +398,11 @@ class OrngPlaybackService : MediaSessionService() {
 
     private var lastSyncedTitle: String = ""
     private var lastSyncedArtist: String = ""
+    @Volatile
     private var lastSyncedPlaying: Boolean = false
+
+    @Volatile
+    private var widgetToggleLockUntilMs: Long = 0L
     private var wasPausedByDisconnect: Boolean = false
 
     private val artLruCache: MutableMap<String, CachedArtEntry> = java.util.Collections.synchronizedMap(
@@ -443,7 +488,10 @@ class OrngPlaybackService : MediaSessionService() {
         initWifiLock()
         AudioPcmTapBus.ensureRegistered()
         SmartwatchDisplayBridge.initialize(applicationContext) {
-            pushArtworkToSessionAndNotification()
+            serviceScope.launch {
+                pushArtworkToSessionAndNotification()
+                pushWatchLiveUpdate(forceImmediate = true)
+            }
         }
 
         val renderersFactory = object : DefaultRenderersFactory(this) {
@@ -896,6 +944,18 @@ class OrngPlaybackService : MediaSessionService() {
                             if (icyTrack != liveIcySongTitle || icyArtist != liveIcySongArtist) {
                                 liveIcySongTitle = icyTrack
                                 liveIcySongArtist = icyArtist
+                                val streamUri = player.currentMediaItem?.localConfiguration?.uri?.toString().orEmpty()
+                                val bufLead = (player.bufferedPosition - player.currentPosition).coerceIn(0L, 6_000L)
+                                if (streamUri.startsWith("http://") || streamUri.startsWith("https://")) {
+                                    com.example.orng.lyrics.LiveRadioLyricsBus.publishIcyEvent(
+                                        streamUrl = streamUri,
+                                        rawTitle = rawTitle,
+                                        artist = icyArtist.orEmpty(),
+                                        title = icyTrack,
+                                        receivedWallMs = System.currentTimeMillis(),
+                                        bufferLeadMs = bufLead
+                                    )
+                                }
                                 syncWidgets(
                                     title = icyTrack,
                                     artist = icyArtist ?: player.mediaMetadata.title?.toString(),
@@ -975,15 +1035,31 @@ class OrngPlaybackService : MediaSessionService() {
                     invalidateArtCache()
                 }
 
+                val activeKaraokePreset = KaraokeStudioPreset.byId(settings.karaokePresetId)
                 karaokeProcessor.updateConfig { cur ->
+                    val resolvedMode = when (settings.karaokeMode.uppercase(Locale.US)) {
+                        "GUIDE", "GUIDE_VOCAL" -> KaraokeEngineMode.GUIDE_VOCAL
+                        "ACAPELLA", "VOCAL_ISOLATE" -> KaraokeEngineMode.VOCAL_ISOLATE
+                        "DUET", "DUET_BALANCE" -> KaraokeEngineMode.DUET_BALANCE
+                        else -> KaraokeEngineMode.INSTRUMENTAL
+                    }
                     cur.copy(
                         strength = settings.karaokeStrength.coerceIn(0f, 1f),
-                        mode = when (settings.karaokeMode.uppercase(Locale.US)) {
-                            "GUIDE", "GUIDE_VOCAL" -> KaraokeEngineMode.GUIDE_VOCAL
-                            "ACAPELLA", "VOCAL_ISOLATE" -> KaraokeEngineMode.VOCAL_ISOLATE
-                            "DUET", "DUET_BALANCE" -> KaraokeEngineMode.DUET_BALANCE
-                            else -> KaraokeEngineMode.INSTRUMENTAL
-                        }
+                        mode = resolvedMode,
+                        bassPreserve = settings.karaokeBassPreserve.coerceIn(0f, 1f),
+                        lowMidCut = activeKaraokePreset.lowMidCut,
+                        airPreserve = settings.karaokeAirPreserve.coerceIn(0f, 1f),
+                        stereoWidth = activeKaraokePreset.stereoWidth,
+                        sibilanceCut = activeKaraokePreset.sibilanceCut,
+                        formantNotchDepth = settings.karaokeFormantDepth.coerceIn(0f, 1f),
+                        transientGuardAmount = settings.karaokeTransientGuard.coerceIn(0f, 1f),
+                        subCrossoverHz = activeKaraokePreset.subCrossoverHz,
+                        lowMidCrossoverHz = activeKaraokePreset.lowMidCrossoverHz,
+                        formantSplitHz = activeKaraokePreset.formantSplitHz,
+                        vocalHighCrossoverHz = activeKaraokePreset.vocalHighCrossoverHz,
+                        airCrossoverHz = activeKaraokePreset.airCrossoverHz,
+                        harmonyBoost = settings.karaokeHarmonyBoost.coerceIn(0f, 1f),
+                        hallFill = settings.karaokeHallFill.coerceIn(0f, 1f)
                     )
                 }
 
@@ -1033,6 +1109,93 @@ class OrngPlaybackService : MediaSessionService() {
                 }
             }
         }
+
+        // Observe Smartwatch / Galaxy Fit3 configuration changes immediately
+        serviceScope.launch {
+            SmartwatchDisplayBridge.config.collectLatest {
+                if (::player.isInitialized && ::sessionPlayer.isInitialized && player.mediaItemCount > 0) {
+                    pushWatchLiveUpdate(forceImmediate = true)
+                }
+            }
+        }
+
+        // Stream live synced lyrics & visual artwork to Samsung Galaxy Fit3 / Wearables on line change
+        serviceScope.launch {
+            SmartwatchLiveLyricBus.snapshot.collectLatest { snap ->
+                if (!::player.isInitialized || !::sessionPlayer.isInitialized) return@collectLatest
+                if (player.mediaItemCount == 0 || !player.isPlaying) return@collectLatest
+                if (!SmartwatchDisplayBridge.shouldApplyLiveBridge()) return@collectLatest
+                if (SmartwatchDisplayBridge.config.value.displayMode != WatchDisplayMode.LIVE_LYRICS_SYNC) return@collectLatest
+                if (snap.currentLine.isBlank()) return@collectLatest
+                pushWatchLiveUpdate(forceImmediate = false)
+            }
+        }
+    }
+
+    @Volatile
+    private var lastWatchFormattedForNotif: FormattedWatchMetadata? = null
+
+    @Volatile
+    private var lastWatchNotifBitmap: Bitmap? = null
+
+    private fun pushWatchLiveUpdate(forceImmediate: Boolean) {
+        if (!::player.isInitialized || !::sessionPlayer.isInitialized) return
+        if (player.mediaItemCount == 0) return
+
+        if (!SmartwatchDisplayBridge.shouldApplyLiveBridge()) {
+            if (lastWatchFormattedForNotif != null) {
+                lastWatchFormattedForNotif = null
+                lastWatchNotifBitmap = null
+                sessionPlayer.updateWatchOverride(null)
+                refreshSystemNotification()
+            }
+            return
+        }
+
+        val resolvedTitle = liveIcySongTitle?.takeIf { it.isNotBlank() }
+            ?: player.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
+            ?: "BOUNZE!"
+        val resolvedArtist = liveIcySongArtist?.takeIf { it.isNotBlank() }
+            ?: player.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
+            ?: "Studio Audio"
+        val lyricSnap = SmartwatchLiveLyricBus.snapshot.value
+        val currentArtEntry = runCatching {
+            if (lockScreenShowArt) resolveNotificationArtworkEntry(player, resolvedTitle, resolvedArtist) else null
+        }.getOrNull()
+
+        val formatted = runCatching {
+            SmartwatchDisplayBridge.pushPlaybackSync(
+                context = applicationContext,
+                payload = WatchTrackPayload(
+                    trackId = player.currentMediaItem?.mediaId.orEmpty(),
+                    title = resolvedTitle,
+                    artist = resolvedArtist,
+                    album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
+                    durationMs = player.duration.coerceAtLeast(0L),
+                    positionMs = player.currentPosition.coerceAtLeast(0L),
+                    isPlaying = player.isPlaying,
+                    playbackSpeed = player.playbackParameters.speed,
+                    activeLyricLine = lyricSnap.currentLine.ifBlank { WidgetSyncManager.liveLyricCurrent },
+                    nextLyricLine = lyricSnap.nextLine.ifBlank { WidgetSyncManager.liveLyricNext },
+                    audioEnergy = lyricSnap.energy.takeIf { it > 0.01f } ?: AudioAnalysisBus.telemetry.value.overallEnergy,
+                    queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
+                    queueSize = player.mediaItemCount.coerceAtLeast(1),
+                    isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
+                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
+                    artworkBitmap = currentArtEntry?.bitmap
+                ),
+                forceImmediate = forceImmediate
+            )
+        }.getOrNull() ?: return
+
+        lastWatchFormattedForNotif = formatted
+        val watchBytes = formatted.artworkJpegBytes
+        lastWatchNotifBitmap = if (watchBytes != null && watchBytes.isNotEmpty()) {
+            runCatching { BitmapFactory.decodeByteArray(watchBytes, 0, watchBytes.size) }.getOrNull()
+        } else null
+
+        sessionPlayer.updateWatchOverride(formatted)
+        refreshSystemNotification()
     }
 
     private fun cyclePlaybackSpeed() {
@@ -1241,10 +1404,23 @@ class OrngPlaybackService : MediaSessionService() {
         val speedActive = abs(p.playbackParameters.speed - 1.0f) > 0.03f
         val speedIcon = if (speedActive) iconSpeedActive else iconSpeedNormal
 
+        val watchActive = SmartwatchDisplayBridge.shouldApplyLiveBridge()
+        val watchFmt = if (watchActive) lastWatchFormattedForNotif else null
+        val notifTitle = if (watchFmt != null && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) {
+            watchFmt.title.ifBlank { displayTitle }
+        } else {
+            displayTitle
+        }
+        val notifText = if (watchFmt != null && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) {
+            watchFmt.artist.ifBlank { displayArtist }
+        } else {
+            displayArtist
+        }
+
         val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_brutal_play)
-            .setContentTitle(displayTitle)
-            .setContentText(displayArtist)
+            .setContentTitle(notifTitle)
+            .setContentText(notifText)
             .setColor(accentArgb)
             .setColorized(notificationColoredAccent)
             .setContentIntent(launchPendingIntent)
@@ -1266,7 +1442,15 @@ class OrngPlaybackService : MediaSessionService() {
         }
         builder.setSubText(richSubText)
 
-        if (artEntry != null && !artEntry.bitmap.isRecycled) {
+        val watchArtBmp = if (watchActive && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC &&
+            SmartwatchDisplayBridge.config.value.renderLyricsOnArt
+        ) {
+            lastWatchNotifBitmap?.takeIf { !it.isRecycled }
+        } else null
+
+        if (watchArtBmp != null) {
+            builder.setLargeIcon(watchArtBmp)
+        } else if (artEntry != null && !artEntry.bitmap.isRecycled) {
             val squareArt = if (artEntry.bitmap.width != artEntry.bitmap.height || artEntry.bitmap.width < 512) {
                 runCatching { NeoBrutalNotificationArtFactory.cropSquareNotificationCover(artEntry.bitmap, 640) }
                     .getOrDefault(artEntry.bitmap)
@@ -1776,8 +1960,10 @@ class OrngPlaybackService : MediaSessionService() {
             while (isActive && ::player.isInitialized && player.isPlaying) {
                 val interactive = pm == null || pm.isInteractive
                 if (interactive) {
-                    syncWidgets(isPlaying = true, forceProgressTick = true)
-                    delay(680L)
+                    if (android.os.SystemClock.elapsedRealtime() >= widgetToggleLockUntilMs) {
+                        syncWidgets(isPlaying = true, forceProgressTick = true)
+                    }
+                    delay(480L)
                 } else {
                     // Screen is off: idle cheaply until the user wakes the screen
                     delay(2_500L)
@@ -2000,24 +2186,7 @@ class OrngPlaybackService : MediaSessionService() {
             }.getOrNull()
 
             runCatching {
-                SmartwatchDisplayBridge.pushPlaybackSync(
-                    context = applicationContext,
-                    payload = WatchTrackPayload(
-                        trackId = player.currentMediaItem?.mediaId.orEmpty(),
-                        title = resolvedTitle,
-                        artist = resolvedArtist,
-                        album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
-                        durationMs = durMs,
-                        positionMs = posMs,
-                        isPlaying = isPlaying,
-                        playbackSpeed = player.playbackParameters.speed,
-                        queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-                        queueSize = player.mediaItemCount.coerceAtLeast(1),
-                        isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
-                        isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
-                        artworkBitmap = currentArtEntry?.bitmap
-                    )
-                )
+                pushWatchLiveUpdate(forceImmediate = true)
             }
             runCatching {
                 val mediaId = player.currentMediaItem?.mediaId.orEmpty()

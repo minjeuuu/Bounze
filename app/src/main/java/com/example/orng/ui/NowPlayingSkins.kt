@@ -1040,6 +1040,7 @@ private object AlbumVinylColorCache {
                 val req = ImageRequest.Builder(context)
                     .data(uri)
                     .size(48)
+                    .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
                     .allowHardware(false)
                     .build()
                 val res = context.imageLoader.execute(req)

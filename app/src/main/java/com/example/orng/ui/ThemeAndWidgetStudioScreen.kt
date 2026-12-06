@@ -500,8 +500,13 @@ fun ThemeAndWidgetStudioScreen(
                     }
                 }
 
-                val moodRows = filteredThemes.chunked(2)
-                items(moodRows.size, key = { "mrow_${themeCategory}_${themeSearch}_$it" }) { rIdx ->
+                val themeCols = when {
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 1040 -> 4
+                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 680 -> 3
+                    else -> 2
+                }
+                val moodRows = filteredThemes.chunked(themeCols)
+                items(moodRows.size, key = { "mrow_${themeCategory}_${themeSearch}_${themeCols}_$it" }) { rIdx ->
                     val pair = moodRows[rIdx]
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -515,7 +520,7 @@ fun ThemeAndWidgetStudioScreen(
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        repeat((themeCols - pair.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
                     }
                 }
 
@@ -527,8 +532,8 @@ fun ThemeAndWidgetStudioScreen(
                             color = tokens.palette.ink
                         )
                     }
-                    val customRows = customThemes.chunked(2)
-                    items(customRows.size, key = { "crow_$it" }) { rIdx ->
+                    val customRows = customThemes.chunked(themeCols)
+                    items(customRows.size, key = { "crow_${themeCols}_$it" }) { rIdx ->
                         val pair = customRows[rIdx]
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                             pair.forEach { custom ->
@@ -554,7 +559,7 @@ fun ThemeAndWidgetStudioScreen(
                                     modifier = Modifier.weight(1f)
                                 )
                             }
-                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                            repeat((themeCols - pair.size).coerceAtLeast(0)) { Spacer(Modifier.weight(1f)) }
                         }
                     }
                 }
@@ -1436,9 +1441,20 @@ private fun WidgetLivePreviewCard(
         val coverFile = java.io.File(context.cacheDir, "widget_cover_active.png")
         if (coverFile.exists()) coverFile.absolutePath else track?.artUri
     }
+    var previewTick by remember(widgetId) { mutableIntStateOf(0) }
+    LaunchedEffect(playback.isPlaying, playback.pomodoroRunning) {
+        if (playback.isPlaying || playback.pomodoroRunning) {
+            while (true) {
+                kotlinx.coroutines.delay(450L)
+                previewTick = (previewTick + 1) % 3600
+            }
+        }
+    }
     val liveProgress = if (playback.durationMs > 0L) {
         (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0.05f, 1f)
     } else 0.58f
+    val remSec = playback.pomodoroRemainingSec.coerceAtLeast(0)
+    val liveTimerText = String.format(java.util.Locale.US, "%02d:%02d", remSec / 60, remSec % 60)
     val livePreviewBmp = remember(
         widgetId,
         track?.id,
@@ -1446,6 +1462,9 @@ private fun WidgetLivePreviewCard(
         track?.artist,
         liveArtPath,
         playback.isPlaying,
+        playback.pomodoroRunning,
+        remSec,
+        previewTick,
         activeLyricLine,
         palette,
         opacity,
@@ -1462,6 +1481,10 @@ private fun WidgetLivePreviewCard(
                 progressFrac = liveProgress,
                 techBadge = track?.technicalBadge?.ifBlank { "FLAC · 24-bit · 48 kHz" } ?: "FLAC · 24-bit · 48 kHz",
                 lyricCurrent = activeLyricLine.ifBlank { "Synced lyric lines highlight live right on your home screen." },
+                lyricNext = com.example.orng.widgets.WidgetSyncManager.liveLyricNext,
+                timerText = liveTimerText,
+                timerRunning = playback.pomodoroRunning,
+                revision = previewTick,
                 themeBg = palette.bg,
                 themeSurface = palette.surface,
                 themeInk = palette.ink,
@@ -1492,7 +1515,6 @@ private fun WidgetLivePreviewCard(
             modifier = Modifier
                 .fillMaxWidth(previewWidthFraction)
                 .aspectRatio(previewRatio.coerceIn(0.4f, 3.0f))
-                .alpha(opacity.coerceIn(0.25f, 1f))
                 .clip(shape)
         ) {
             if (livePreviewBmp != null && !livePreviewBmp.isRecycled) {

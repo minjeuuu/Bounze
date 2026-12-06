@@ -17,11 +17,16 @@ import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Rect
+import android.graphics.RectF
 import android.graphics.Shader
+import android.graphics.Typeface
 import android.media.AudioDeviceInfo
 import android.media.AudioManager
 import android.os.Build
 import android.os.SystemClock
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -98,10 +103,10 @@ enum class WatchDeviceProfile(
         artWidthPx = 256,
         artHeightPx = 256,
         maxArtBytes = 46_000,
-        maxTitleChars = 28,
-        maxArtistChars = 24,
-        maxAlbumChars = 24,
-        minBlePushIntervalMs = 1_200L,
+        maxTitleChars = 34,
+        maxArtistChars = 30,
+        maxAlbumChars = 28,
+        minBlePushIntervalMs = 750L,
         supportsUnicodeExtendedScripts = false,
         applyOledControlScrim = true
     ),
@@ -193,9 +198,12 @@ enum class WatchDisplayMode(val id: String, val label: String, val description: 
 
 data class WatchBridgeConfig(
     val enabled: Boolean = true,
+    val forceActive: Boolean = true,
     val autoDetectWatch: Boolean = true,
     val manualProfile: WatchDeviceProfile = WatchDeviceProfile.SAMSUNG_GALAXY_FIT3,
-    val displayMode: WatchDisplayMode = WatchDisplayMode.ALBUM_ART_PRO,
+    val displayMode: WatchDisplayMode = WatchDisplayMode.LIVE_LYRICS_SYNC,
+    val renderLyricsOnArt: Boolean = true,
+    val showVisualizerBars: Boolean = true,
     val stripTitleNoise: Boolean = true,
     val oledContrastBoost: Boolean = true,
     val oledControlScrim: Boolean = true,
@@ -203,6 +211,47 @@ data class WatchBridgeConfig(
     val sendLegacyAvrcpBroadcasts: Boolean = true,
     val showPlaybackStatusBadge: Boolean = true
 )
+
+data class WatchLiveLyricSnapshot(
+    val trackId: String = "",
+    val currentLine: String = "",
+    val nextLine: String = "",
+    val energy: Float = 0f,
+    val progressFrac: Float = 0f,
+    val updatedAtMs: Long = 0L
+)
+
+object SmartwatchLiveLyricBus {
+    private val _snapshot = MutableStateFlow(WatchLiveLyricSnapshot())
+    val snapshot: StateFlow<WatchLiveLyricSnapshot> = _snapshot.asStateFlow()
+
+    fun publish(
+        trackId: String,
+        currentLine: String,
+        nextLine: String,
+        energy: Float = 0f,
+        progressFrac: Float = 0f
+    ) {
+        val prev = _snapshot.value
+        val curClean = currentLine.trim()
+        val nextClean = nextLine.trim()
+        if (prev.trackId == trackId && prev.currentLine == curClean && prev.nextLine == nextClean) return
+        _snapshot.value = WatchLiveLyricSnapshot(
+            trackId = trackId,
+            currentLine = curClean,
+            nextLine = nextClean,
+            energy = energy.coerceIn(0f, 1f),
+            progressFrac = progressFrac.coerceIn(0f, 1f),
+            updatedAtMs = SystemClock.elapsedRealtime()
+        )
+    }
+
+    fun clear() {
+        if (_snapshot.value.currentLine.isNotEmpty() || _snapshot.value.nextLine.isNotEmpty()) {
+            _snapshot.value = WatchLiveLyricSnapshot(updatedAtMs = SystemClock.elapsedRealtime())
+        }
+    }
+}
 
 data class WatchConnectionState(
     val isWatchConnected: Boolean = false,
@@ -228,6 +277,7 @@ data class WatchTrackPayload(
     val playbackSpeed: Float = 1.0f,
     val activeLyricLine: String = "",
     val nextLyricLine: String = "",
+    val audioEnergy: Float = 0f,
     val queueIndex: Int = 0,
     val queueSize: Int = 1,
     val isKaraokeActive: Boolean = false,
@@ -262,19 +312,35 @@ object WatchArtworkOptimizer {
         source: Bitmap?,
         trackKey: String,
         profile: WatchDeviceProfile,
-        config: WatchBridgeConfig
+        config: WatchBridgeConfig,
+        activeLyric: String = "",
+        nextLyric: String = "",
+        audioEnergy: Float = 0f,
+        progressFrac: Float = 0f
     ): ByteArray? {
-        if (source == null || source.isRecycled) return null
         if (config.displayMode == WatchDisplayMode.MINIMAL_OLED) {
             return renderMinimalOledBadge(profile)
         }
+        val showVisualLyricsOverlay = config.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC &&
+            config.renderLyricsOnArt &&
+            activeLyric.isNotBlank()
+        if (!showVisualLyricsOverlay && (source == null || source.isRecycled)) return null
 
+        val energyBucket = (audioEnergy.coerceIn(0f, 1f) * 6f).roundToInt()
         val cacheKey = buildString {
             append(trackKey)
             append('|').append(profile.id)
             append('|').append(config.oledContrastBoost)
             append('|').append(config.oledControlScrim)
-            append('|').append(source.width).append('x').append(source.height)
+            append('|').append(showVisualLyricsOverlay)
+            if (showVisualLyricsOverlay) {
+                append('|').append(activeLyric.hashCode())
+                append('|').append(nextLyric.hashCode())
+                append('|').append(energyBucket)
+            }
+            if (source != null) {
+                append('|').append(source.width).append('x').append(source.height)
+            }
         }
 
         synchronized(cacheLock) {
@@ -287,41 +353,117 @@ object WatchArtworkOptimizer {
 
         try {
             val canvas = Canvas(outBmp)
-            val srcW = source.width.coerceAtLeast(1)
-            val srcH = source.height.coerceAtLeast(1)
+            canvas.drawColor(0xFF0A0C12.toInt())
 
-            val targetAspect = targetW.toFloat() / targetH.toFloat()
-            val srcAspect = srcW.toFloat() / srcH.toFloat()
-            val srcRect = if (srcAspect > targetAspect) {
-                val croppedW = (srcH * targetAspect).roundToInt().coerceIn(1, srcW)
-                val left = (srcW - croppedW) / 2
-                Rect(left, 0, left + croppedW, srcH)
-            } else {
-                val croppedH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
-                val top = (srcH - croppedH) / 2
-                Rect(0, top, srcW, top + croppedH)
-            }
+            if (source != null && !source.isRecycled) {
+                val srcW = source.width.coerceAtLeast(1)
+                val srcH = source.height.coerceAtLeast(1)
+                val targetAspect = targetW.toFloat() / targetH.toFloat()
+                val srcAspect = srcW.toFloat() / srcH.toFloat()
+                val srcRect = if (srcAspect > targetAspect) {
+                    val croppedW = (srcH * targetAspect).roundToInt().coerceIn(1, srcW)
+                    val left = (srcW - croppedW) / 2
+                    Rect(left, 0, left + croppedW, srcH)
+                } else {
+                    val croppedH = (srcW / targetAspect).roundToInt().coerceIn(1, srcH)
+                    val top = (srcH - croppedH) / 2
+                    Rect(0, top, srcW, top + croppedH)
+                }
 
-            val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
-            if (config.oledContrastBoost) {
-                val satMatrix = ColorMatrix().apply { setSaturation(1.12f) }
-                val contrast = 1.07f
-                val translate = (-0.5f * contrast + 0.5f) * 255f
-                val contrastMatrix = ColorMatrix(
-                    floatArrayOf(
-                        contrast, 0f, 0f, 0f, translate,
-                        0f, contrast, 0f, 0f, translate,
-                        0f, 0f, contrast, 0f, translate,
-                        0f, 0f, 0f, 1f, 0f
+                val imgPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+                if (config.oledContrastBoost) {
+                    val satMatrix = ColorMatrix().apply { setSaturation(1.12f) }
+                    val contrast = 1.07f
+                    val translate = (-0.5f * contrast + 0.5f) * 255f
+                    val contrastMatrix = ColorMatrix(
+                        floatArrayOf(
+                            contrast, 0f, 0f, 0f, translate,
+                            0f, contrast, 0f, 0f, translate,
+                            0f, 0f, contrast, 0f, translate,
+                            0f, 0f, 0f, 1f, 0f
+                        )
                     )
-                )
-                satMatrix.postConcat(contrastMatrix)
-                imgPaint.colorFilter = ColorMatrixColorFilter(satMatrix)
+                    satMatrix.postConcat(contrastMatrix)
+                    imgPaint.colorFilter = ColorMatrixColorFilter(satMatrix)
+                }
+                canvas.drawBitmap(source, srcRect, Rect(0, 0, targetW, targetH), imgPaint)
             }
 
-            canvas.drawBitmap(source, srcRect, Rect(0, 0, targetW, targetH), imgPaint)
+            if (showVisualLyricsOverlay) {
+                val darkWash = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, targetH.toFloat(),
+                        intArrayOf(0xCC07090F.toInt(), 0xBA090C14.toInt(), 0xE605070B.toInt()),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                }
+                canvas.drawRect(0f, 0f, targetW.toFloat(), targetH.toFloat(), darkWash)
 
-            if (config.oledControlScrim && profile.applyOledControlScrim) {
+                val padX = targetW * 0.08f
+                val maxTextW = targetW - padX * 2f
+
+                // Top accent pill bar
+                val accentPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFCCFF00.toInt() }
+                canvas.drawRoundRect(
+                    RectF(padX, targetH * 0.08f, padX + targetW * 0.24f, targetH * 0.11f),
+                    6f, 6f, accentPaint
+                )
+
+                val mainPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    color = 0xFFFFFFFF.toInt()
+                    textSize = (targetW * 0.092f).coerceIn(18f, 34f)
+                    typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+                }
+                val wrapped = wrapCanvasText(activeLyric, mainPaint, maxTextW, maxLines = 3)
+                val lineHeight = mainPaint.textSize * 1.24f
+                var y = targetH * 0.34f
+                wrapped.forEach { ln ->
+                    canvas.drawText(ln, padX, y, mainPaint)
+                    y += lineHeight
+                }
+
+                if (nextLyric.isNotBlank()) {
+                    val nextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                        color = 0xB8CBD5E1.toInt()
+                        textSize = (targetW * 0.062f).coerceIn(12f, 22f)
+                        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+                    }
+                    val nextWrapped = wrapCanvasText(nextLyric, nextPaint, maxTextW, maxLines = 1)
+                    nextWrapped.firstOrNull()?.let { ln ->
+                        canvas.drawText(ln, padX, (y + targetH * 0.03f).coerceAtMost(targetH * 0.78f), nextPaint)
+                    }
+                }
+
+                // Live visual EQ bars + progress bar along bottom edge
+                if (config.showVisualizerBars) {
+                    val bars = 10
+                    val barGap = targetW * 0.02f
+                    val barW = (maxTextW - barGap * (bars - 1)) / bars
+                    val baseY = targetH * 0.90f
+                    val maxBarH = targetH * 0.11f
+                    val seed = activeLyric.hashCode()
+                    val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
+                    for (b in 0 until bars) {
+                        val phase = ((seed ushr (b * 2)) and 0x07) / 7f
+                        val level = (0.28f + audioEnergy.coerceIn(0.15f, 1f) * (0.45f + phase * 0.55f)).coerceIn(0.2f, 1f)
+                        val bh = maxBarH * level
+                        val bx = padX + b * (barW + barGap)
+                        barPaint.color = if (b % 2 == 0) 0xFFCCFF00.toInt() else 0xFF7CD4FF.toInt()
+                        canvas.drawRoundRect(RectF(bx, baseY - bh, bx + barW, baseY), 3f, 3f, barPaint)
+                    }
+                }
+
+                val trackBg = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x44FFFFFF }
+                val progY = targetH * 0.945f
+                canvas.drawRoundRect(RectF(padX, progY, targetW - padX, progY + 4f), 2f, 2f, trackBg)
+                if (progressFrac > 0f) {
+                    canvas.drawRoundRect(
+                        RectF(padX, progY, padX + maxTextW * progressFrac.coerceIn(0.02f, 1f), progY + 4f),
+                        2f, 2f, accentPaint
+                    )
+                }
+            } else if (config.oledControlScrim && profile.applyOledControlScrim) {
                 val topScrim = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = LinearGradient(
                         0f, 0f, 0f, targetH * 0.34f,
@@ -353,6 +495,37 @@ object WatchArtworkOptimizer {
         } finally {
             outBmp.recycle()
         }
+    }
+
+    private fun wrapCanvasText(text: String, paint: Paint, maxWidth: Float, maxLines: Int): List<String> {
+        val words = text.trim().split(Regex("\\s+")).filter { it.isNotBlank() }
+        if (words.isEmpty()) return emptyList()
+        val lines = mutableListOf<String>()
+        var current = ""
+        for (word in words) {
+            val candidate = if (current.isEmpty()) word else "$current $word"
+            if (paint.measureText(candidate) <= maxWidth) {
+                current = candidate
+            } else {
+                if (current.isNotEmpty()) {
+                    lines.add(current)
+                    if (lines.size >= maxLines) break
+                }
+                current = word
+            }
+        }
+        if (current.isNotEmpty() && lines.size < maxLines) {
+            lines.add(current)
+        }
+        if (lines.isNotEmpty()) {
+            val lastIdx = lines.lastIndex
+            var last = lines[lastIdx]
+            while (last.length > 3 && paint.measureText(last) > maxWidth) {
+                last = last.dropLast(2).trimEnd() + "…"
+            }
+            lines[lastIdx] = last
+        }
+        return lines
     }
 
     private fun renderMinimalOledBadge(profile: WatchDeviceProfile): ByteArray {
@@ -423,15 +596,30 @@ object WatchMetadataFormatter {
         when (config.displayMode) {
             WatchDisplayMode.LIVE_LYRICS_SYNC -> {
                 val activeLyric = sanitizeForWatchFont(payload.activeLyricLine.trim(), profile, config)
-                finalTitle = ellipsizeSmart(
-                    if (statusPrefix.isNotBlank()) "$statusPrefix $safeTitle" else safeTitle,
-                    profile.maxTitleChars
-                )
+                val nextLyric = sanitizeForWatchFont(payload.nextLyricLine.trim(), profile, config)
+                val visualMeter = if (config.showVisualizerBars && payload.isPlaying) {
+                    buildWatchVisualBars(payload.audioEnergy, activeLyric.hashCode())
+                } else ""
                 if (activeLyric.isNotBlank()) {
-                    finalArtist = ellipsizeSmart("♪ $activeLyric", profile.maxArtistChars + 10)
-                    finalAlbum = ellipsizeSmart(safeArtist, profile.maxAlbumChars)
+                    // Put live lyric directly in TITLE (Line 1 big text on Samsung Galaxy Fit3 Media Controller)
+                    finalTitle = ellipsizeSmart("♪ $activeLyric", profile.maxTitleChars + 14)
+                    val secondLine = when {
+                        nextLyric.isNotBlank() && visualMeter.isNotBlank() -> "$visualMeter $nextLyric"
+                        nextLyric.isNotBlank() -> "› $nextLyric"
+                        visualMeter.isNotBlank() -> "$visualMeter $safeTitle"
+                        else -> "$safeTitle · $safeArtist"
+                    }
+                    finalArtist = ellipsizeSmart(secondLine, profile.maxArtistChars + 12)
+                    finalAlbum = ellipsizeSmart("$safeTitle · $safeArtist", profile.maxAlbumChars + 8)
                 } else {
-                    finalArtist = ellipsizeSmart(safeArtist, profile.maxArtistChars)
+                    finalTitle = ellipsizeSmart(
+                        if (statusPrefix.isNotBlank()) "$statusPrefix $safeTitle" else safeTitle,
+                        profile.maxTitleChars
+                    )
+                    finalArtist = ellipsizeSmart(
+                        if (visualMeter.isNotBlank()) "$visualMeter $safeArtist" else safeArtist,
+                        profile.maxArtistChars + 6
+                    )
                     finalAlbum = ellipsizeSmart(safeAlbum, profile.maxAlbumChars)
                 }
             }
@@ -460,6 +648,19 @@ object WatchMetadataFormatter {
             artworkJpegBytes = artworkBytes,
             profile = profile
         )
+    }
+
+    private fun buildWatchVisualBars(energy: Float, seed: Int): String {
+        val glyphs = charArrayOf('▁', '▂', '▃', '▄', '▅', '▆', '▇', '█')
+        val e = energy.coerceIn(0.18f, 1f)
+        return buildString(5) {
+            for (i in 0 until 5) {
+                val jitter = ((seed ushr (i * 3)) and 0x03) / 3f
+                val level = ((e * 0.72f + jitter * 0.28f) * (glyphs.size - 1)).roundToInt()
+                    .coerceIn(0, glyphs.lastIndex)
+                append(glyphs[level])
+            }
+        }
     }
 
     private fun buildStatusPrefix(payload: WatchTrackPayload, config: WatchBridgeConfig): String {
@@ -507,7 +708,7 @@ object WatchMetadataFormatter {
                     cp in 0xAC00..0xD7AF ||
                     cp == 0x00B7 || cp == 0x2013 || cp == 0x2014 || cp == 0x2018 ||
                     cp == 0x2019 || cp == 0x201C || cp == 0x201D || cp == 0x2026 ||
-                    cp == 0x266A || cp == 0x266B -> sb.appendCodePoint(cp)
+                    cp == 0x266A || cp == 0x266B || cp in 0x2581..0x2588 || cp == 0x203A -> sb.appendCodePoint(cp)
                 cp in 0x1700..0x171F -> Unit
                 else -> {
                     val str = String(Character.toChars(cp))
@@ -548,7 +749,8 @@ object SmartwatchDisplayBridge {
         "com.samsung.android.geargplugin",
         "com.samsung.android.waterplugin",
         "com.samsung.android.heartplugin",
-        "com.samsung.android.modenaplugin"
+        "com.samsung.android.modenaplugin",
+        "com.samsung.wearable.fit3plugin"
     )
 
     private val _config = MutableStateFlow(WatchBridgeConfig())
@@ -599,9 +801,12 @@ object SmartwatchDisplayBridge {
             if (!sp.contains("enabled")) return
             val restored = WatchBridgeConfig(
                 enabled = sp.getBoolean("enabled", true),
+                forceActive = sp.getBoolean("forceActive", true),
                 autoDetectWatch = sp.getBoolean("autoDetectWatch", true),
                 manualProfile = WatchDeviceProfile.byId(sp.getString("manualProfile", WatchDeviceProfile.SAMSUNG_GALAXY_FIT3.id).orEmpty()),
-                displayMode = WatchDisplayMode.byId(sp.getString("displayMode", WatchDisplayMode.ALBUM_ART_PRO.id).orEmpty()),
+                displayMode = WatchDisplayMode.byId(sp.getString("displayMode", WatchDisplayMode.LIVE_LYRICS_SYNC.id).orEmpty()),
+                renderLyricsOnArt = sp.getBoolean("renderLyricsOnArt", true),
+                showVisualizerBars = sp.getBoolean("showVisualizerBars", true),
                 stripTitleNoise = sp.getBoolean("stripTitleNoise", true),
                 oledContrastBoost = sp.getBoolean("oledContrastBoost", true),
                 oledControlScrim = sp.getBoolean("oledControlScrim", true),
@@ -618,9 +823,12 @@ object SmartwatchDisplayBridge {
         runCatching {
             ctx.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
                 .putBoolean("enabled", cfg.enabled)
+                .putBoolean("forceActive", cfg.forceActive)
                 .putBoolean("autoDetectWatch", cfg.autoDetectWatch)
                 .putString("manualProfile", cfg.manualProfile.id)
                 .putString("displayMode", cfg.displayMode.id)
+                .putBoolean("renderLyricsOnArt", cfg.renderLyricsOnArt)
+                .putBoolean("showVisualizerBars", cfg.showVisualizerBars)
                 .putBoolean("stripTitleNoise", cfg.stripTitleNoise)
                 .putBoolean("oledContrastBoost", cfg.oledContrastBoost)
                 .putBoolean("oledControlScrim", cfg.oledControlScrim)
@@ -704,18 +912,31 @@ object SmartwatchDisplayBridge {
         return updated
     }
 
+    fun shouldApplyLiveBridge(): Boolean {
+        val cfg = _config.value
+        if (!cfg.enabled) return false
+        return cfg.forceActive || _state.value.isWatchConnected || !cfg.autoDetectWatch
+    }
+
     fun applyToMediaMetadata(
         base: MediaMetadata,
         payload: WatchTrackPayload
     ): Pair<MediaMetadata, FormattedWatchMetadata> {
         val cfg = _config.value
         val profile = activeProfile()
+        val progressFrac = if (payload.durationMs > 0L) {
+            (payload.positionMs.toFloat() / payload.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
         val optimizedArt = if (cfg.enabled) {
             WatchArtworkOptimizer.optimizeForWatch(
                 source = payload.artworkBitmap,
                 trackKey = payload.trackId.ifBlank { "${payload.title}|${payload.artist}" },
                 profile = profile,
-                config = cfg
+                config = cfg,
+                activeLyric = payload.activeLyricLine,
+                nextLyric = payload.nextLyricLine,
+                audioEnergy = payload.audioEnergy,
+                progressFrac = progressFrac
             )
         } else null
 
@@ -760,11 +981,18 @@ object SmartwatchDisplayBridge {
             if (elapsedSinceLast < profile.minBlePushIntervalMs) return null
         }
 
+        val progressFrac = if (payload.durationMs > 0L) {
+            (payload.positionMs.toFloat() / payload.durationMs.toFloat()).coerceIn(0f, 1f)
+        } else 0f
         val optimizedArt = WatchArtworkOptimizer.optimizeForWatch(
             source = payload.artworkBitmap,
             trackKey = trackKey,
             profile = profile,
-            config = cfg
+            config = cfg,
+            activeLyric = payload.activeLyricLine,
+            nextLyric = payload.nextLyricLine,
+            audioEnergy = payload.audioEnergy,
+            progressFrac = progressFrac
         )
         val formatted = WatchMetadataFormatter.format(payload, profile, cfg, optimizedArt)
 
@@ -881,9 +1109,15 @@ fun SmartwatchDisplaySettingsCard(
     modifier: Modifier = Modifier
 ) {
     val tokens = LocalOrngTokens.current
+    val ctx = LocalContext.current
     val cfg by SmartwatchDisplayBridge.config.collectAsState()
     val state by SmartwatchDisplayBridge.state.collectAsState()
+    val liveLyric by SmartwatchLiveLyricBus.snapshot.collectAsState()
     val profile = if (cfg.autoDetectWatch) state.activeProfile else cfg.manualProfile
+    val btPermLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {
+        SmartwatchDisplayBridge.refreshConnectedWatch(ctx)
+        onRefreshWatch()
+    }
 
     Column(
         modifier = modifier
@@ -934,7 +1168,16 @@ fun SmartwatchDisplaySettingsCard(
                     .clip(RoundedCornerShape(9.dp))
                     .background(scanBg)
                     .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(9.dp))
-                    .clickable(onClick = onRefreshWatch)
+                    .clickable {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                            ContextCompat.checkSelfPermission(ctx, Manifest.permission.BLUETOOTH_CONNECT) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            btPermLauncher.launch(Manifest.permission.BLUETOOTH_CONNECT)
+                        } else {
+                            SmartwatchDisplayBridge.refreshConnectedWatch(ctx)
+                            onRefreshWatch()
+                        }
+                    }
                     .padding(horizontal = 8.dp, vertical = 5.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
@@ -984,9 +1227,19 @@ fun SmartwatchDisplaySettingsCard(
                         color = Color(0xFFCCFF00)
                     )
                     Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                        val previewLine1 = if (cfg.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC && liveLyric.currentLine.isNotBlank()) {
+                            "♪ ${liveLyric.currentLine}"
+                        } else {
+                            WatchMetadataFormatter.cleanWatchTitle(previewTitle)
+                        }
+                        val previewLine2 = if (cfg.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) {
+                            liveLyric.nextLine.ifBlank { "▂▄▆█▆ ${WatchMetadataFormatter.cleanWatchTitle(previewTitle)}" }
+                        } else {
+                            WatchMetadataFormatter.cleanWatchArtist(previewArtist)
+                        }
                         Text(
-                            text = WatchMetadataFormatter.cleanWatchTitle(previewTitle),
-                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 10.sp),
+                            text = previewLine1,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                             color = Color.White,
                             maxLines = 2,
                             overflow = TextOverflow.Ellipsis,
@@ -994,9 +1247,9 @@ fun SmartwatchDisplaySettingsCard(
                         )
                         Spacer(Modifier.height(2.dp))
                         Text(
-                            text = if (cfg.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) "♪ Live lyric sync" else WatchMetadataFormatter.cleanWatchArtist(previewArtist),
+                            text = previewLine2,
                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 8.sp),
-                            color = Color(0xFFCBD5E1),
+                            color = if (cfg.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) Color(0xFFCCFF00) else Color(0xFFCBD5E1),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             textAlign = TextAlign.Center
@@ -1081,6 +1334,27 @@ fun SmartwatchDisplaySettingsCard(
                     )
                 }
             }
+        }
+
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            WatchTogglePill(
+                label = "FORCE FIT3",
+                active = cfg.forceActive,
+                onClick = { SmartwatchDisplayBridge.updateConfig { it.copy(forceActive = !it.forceActive) } },
+                modifier = Modifier.weight(1f)
+            )
+            WatchTogglePill(
+                label = "LYRIC VISUAL",
+                active = cfg.renderLyricsOnArt,
+                onClick = { SmartwatchDisplayBridge.updateConfig { it.copy(renderLyricsOnArt = !it.renderLyricsOnArt) } },
+                modifier = Modifier.weight(1f)
+            )
+            WatchTogglePill(
+                label = "EQ BARS",
+                active = cfg.showVisualizerBars,
+                onClick = { SmartwatchDisplayBridge.updateConfig { it.copy(showVisualizerBars = !it.showVisualizerBars) } },
+                modifier = Modifier.weight(1f)
+            )
         }
 
         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {

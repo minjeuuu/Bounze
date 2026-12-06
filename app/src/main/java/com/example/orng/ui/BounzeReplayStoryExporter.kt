@@ -138,7 +138,7 @@ object BounzeReplayStoryExporter {
         val map = LinkedHashMap<String, Bitmap>()
         data.topTracks.take(5).forEachIndexed { idx, (track, _) ->
             if (!map.containsKey(track.id)) {
-                val bmp = decodeTrackBitmap(context, track.artUri, maxDim = if (idx == 0) 540 else 220)
+                val bmp = decodeTrackBitmap(context, track.artUri, maxDim = if (idx == 0) 640 else 420)
                 if (bmp != null) map[track.id] = bmp
             }
         }
@@ -194,28 +194,23 @@ object BounzeReplayStoryExporter {
         val periodSecondary = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(AColor.parseColor("#FF4D9E"))
         val (bgTop, bgBottom, isLightBg) = when (layout) {
             ReplayShareLayout.VINYL_MAGAZINE -> when (data.period) {
-                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFDF5"), AColor.parseColor("#FFFDF5"), true)
-                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF5E4"), AColor.parseColor("#FFF5E4"), true)
-                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#EDF6FF"), AColor.parseColor("#EDF6FF"), true)
-                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFFDF2"), AColor.parseColor("#FFFDF2"), true)
+                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFDF5"), AColor.parseColor("#F5F9D8"), true)
+                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF6E8"), AColor.parseColor("#FFE4C2"), true)
+                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#EEF7FF"), AColor.parseColor("#D5EAFF"), true)
+                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFFDF2"), AColor.parseColor("#FFF0B8"), true)
             }
-            ReplayShareLayout.HOLO_CARD -> when (data.period) {
-                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#CCFF00"), AColor.parseColor("#CCFF00"), true)
-                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FF8A3D"), AColor.parseColor("#FF8A3D"), true)
-                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#5C9BFF"), AColor.parseColor("#5C9BFF"), true)
-                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFD23F"), AColor.parseColor("#FFD23F"), true)
-            }
+            ReplayShareLayout.HOLO_CARD -> Triple(periodPrimary, periodSecondary, true)
             ReplayShareLayout.BENTO_GRID -> when (data.period) {
-                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFBF0"), AColor.parseColor("#FFFBF0"), true)
-                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF6E5"), AColor.parseColor("#FFF6E5"), true)
-                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#F0F7FF"), AColor.parseColor("#F0F7FF"), true)
-                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFF8DC"), AColor.parseColor("#FFF8DC"), true)
+                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFBF0"), AColor.parseColor("#F4F8DC"), true)
+                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF6E5"), AColor.parseColor("#FFE8CC"), true)
+                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#F0F7FF"), AColor.parseColor("#DCEEFF"), true)
+                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFF8DC"), AColor.parseColor("#FFEDB2"), true)
             }
-            ReplayShareLayout.RECEIPT_STRIP -> Triple(periodPrimary, periodPrimary, true)
-            ReplayShareLayout.AUDIO_DNA -> Triple(AColor.parseColor("#111111"), AColor.parseColor("#111111"), false)
+            ReplayShareLayout.RECEIPT_STRIP -> Triple(periodPrimary, AColor.parseColor("#FFFBF0"), true)
+            ReplayShareLayout.AUDIO_DNA -> Triple(AColor.parseColor("#0D101B"), AColor.parseColor("#1D1433"), false)
         }
         canvas.drawRect(0f, 0f, w, h, Paint(Paint.ANTI_ALIAS_FLAG).apply {
-            color = bgTop
+            shader = LinearGradient(0f, 0f, 0f, h, bgTop, bgBottom, Shader.TileMode.CLAMP)
         })
 
         // 1. Neo-Brutalist Print-Zine Drafting Grid
@@ -1053,10 +1048,14 @@ object BounzeReplayStoryExporter {
             color = INK; style = Paint.Style.STROKE; strokeWidth = 6f * s
         })
 
-        // Top Card Bar: Secret Holo Badge + Bold Ink HP Pill
-        drawBrutalPill(canvas, inner.left + 30f * s, inner.top + 28f * s, "★★★ SECRET HOLO EX", INK, LIME, fonts.mono, s, 21f)
+        // Top Card Bar: Secret Holo Badge + Dynamically Right-Aligned HP Pill (never clips at 10,000+ min!)
+        val periodAccent = runCatching { AColor.parseColor(data.themePackHex) }.getOrDefault(LIME)
+        val periodSec = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(PINK)
+        drawBrutalPill(canvas, inner.left + 30f * s, inner.top + 28f * s, "★★★ ${data.periodLabel} EX", INK, periodAccent, fonts.mono, s, 21f)
         val hpStr = "HP ${data.totalMinutes.coerceAtLeast(1)}"
-        drawBrutalPill(canvas, inner.right - 244f * s, inner.top + 28f * s, hpStr, PINK, CREAM, fonts.display, s, 24f)
+        val hpMeasureP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = fonts.display; textSize = 24f * s }
+        val hpPillW = hpMeasureP.measureText(hpStr) + 48f * s
+        drawBrutalPill(canvas, (inner.right - 30f * s - hpPillW).coerceAtLeast(inner.left + 420f * s), inner.top + 28f * s, hpStr, periodSec, CREAM, fonts.display, s, 24f)
 
         val personaTitle = data.personaTitle.uppercase(Locale.US)
         val personaPaint = fitTextPaint(personaTitle, inner.width() - 64f * s, fonts.display, 56f * s, 34f * s, INK)
@@ -1145,9 +1144,8 @@ object BounzeReplayStoryExporter {
             canvas.drawText(cLbl, inner.right - 34f * s - cPaint.measureText(cLbl), yRow + 44f * s, cPaint)
         }
 
-        // Clean Collector Card Footer Strip inside inner frame
         drawCompactCollectorFooter(
-            canvas, inner.left + 26f * s, inner.bottom - 22f * s, inner.right + 26f * s - inner.left, s, data, fonts,
+            canvas, inner.left + 26f * s, inner.bottom - 22f * s, w, s, data, fonts,
             "BOUNZE! Holo TCG ${data.yearLabel} | ${data.personaTitle} | ${data.totalMinutes}m",
             AColor.WHITE
         )
@@ -1440,12 +1438,14 @@ object BounzeReplayStoryExporter {
         drawTotalLine("TOTAL TIME:", "${data.totalMinutes} MIN", highlight = true)
         drawTotalLine("TOP ARTIST:", (data.topArtists.firstOrNull()?.first ?: "BOUNZE!").uppercase(Locale.US))
         drawTotalLine("PERSONA:", data.personaTitle.uppercase(Locale.US))
-        drawTotalLine("FIDELITY:", "${data.losslessPercent}% HI-RES · ${data.avgBpm.coerceAtLeast(90)} BPM")
-
-        // Playful Angled Pink "CERTIFIED VIBES!" Ink Stamp right over the total area
-        drawComicBubble(canvas, right - 310f * s, y - 34f * s, "100% CERTIFIED!", PINK, CREAM, fonts.display, s, rotationDeg = -8f)
+        val bpmStr = if (data.avgBpm > 0) "${data.avgBpm} BPM" else "HI-FI"
+        drawTotalLine("FIDELITY:", "${data.losslessPercent}% HI-RES · $bpmStr")
 
         val barTop = bottom - 224f * s
+        // Angled "100% CERTIFIED!" Ink Stamp centered neatly in whitespace between totals and barcode (zero overlap!)
+        val stampY = ((y + barTop) * 0.5f - 28f * s).coerceIn(y + 16f * s, barTop - 88f * s)
+        val stampCol = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(PINK)
+        drawComicBubble(canvas, right - 340f * s, stampY, "100% CERTIFIED!", stampCol, CREAM, fonts.display, s, rotationDeg = -7f)
         RealBarcodeEncoder.drawCode128OnAndroidCanvas(
             canvas, "RCPT-${data.yearLabel}-${data.totalMinutes}M",
             left + 44f * s, barTop, paperW - 236f * s, 114f * s, INK, CREAM
@@ -1481,7 +1481,8 @@ object BounzeReplayStoryExporter {
         val pTitle = data.personaTitle.uppercase(Locale.US)
         val titleP = fitTextPaint(pTitle, w - pad * 2f - 236f * s, fonts.display, 62f * s, 36f * s, AColor.WHITE)
         canvas.drawText(pTitle, pad, 286f * s, titleP)
-        drawClippedText(canvas, "${data.totalMinutes} MIN  ·  ${data.avgBpm.coerceAtLeast(95)} AVG BPM  ·  ${data.uniqueArtists} ARTISTS", pad, 332f * s, w - pad * 2f - 236f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        val dnaBpmLbl = if (data.avgBpm > 0) "${data.avgBpm} AVG BPM" else "${data.losslessPercent}% HI-RES"
+        drawClippedText(canvas, "${data.totalMinutes} MIN  ·  $dnaBpmLbl  ·  ${data.uniqueArtists} ARTISTS", pad, 332f * s, w - pad * 2f - 236f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
             typeface = fonts.mono; color = CYAN; textSize = 22f * s
         })
         drawCanvasBounzy(canvas, w - pad - 108f * s, 248f * s, 232f * s, animPhase, LIME, CYAN, lightRim = true, pose = CanvasBounzyPose.DJ)
@@ -1599,15 +1600,18 @@ object BounzeReplayStoryExporter {
             val dir = File(context.cacheDir, "exports").apply { mkdirs() }
             val mp4File = File(dir, "bounze_replay_${data.periodLabel.lowercase(Locale.US)}_${System.currentTimeMillis()}.mp4")
             val encoded = runCatching {
-                encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 10)
+                encodeAnimatedStoryMp4(context, data, mp4File, width = 1080, height = 1920, fps = 30, durationSec = 15)
+            }.getOrDefault(false) || runCatching {
+                mp4File.delete()
+                encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 15)
             }.getOrDefault(false)
 
             if (encoded && mp4File.exists() && mp4File.length() > 8192L) {
                 val saved = saveMp4ToGallery(context, mp4File)
                 if (saved) {
-                    "Saved 30fps Replay MP4 to Gallery (Movies/BOUNZE)!"
+                    "Saved 1080p 30fps Replay Story MP4 to Gallery (Movies/BOUNZE)!"
                 } else {
-                    "Saved 30fps Replay MP4 to app exports folder!"
+                    "Saved 1080p 30fps Replay Story MP4 to app exports folder!"
                 }
             } else {
                 runCatching { mp4File.delete() }
@@ -1657,7 +1661,10 @@ object BounzeReplayStoryExporter {
         val dir = File(context.cacheDir, "exports").apply { mkdirs() }
         val mp4File = File(dir, "bounze_replay_${data.periodLabel.lowercase(Locale.US)}_${System.currentTimeMillis()}.mp4")
         val encoded = runCatching {
-            encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 10)
+            encodeAnimatedStoryMp4(context, data, mp4File, width = 1080, height = 1920, fps = 30, durationSec = 15)
+        }.getOrDefault(false) || runCatching {
+            mp4File.delete()
+            encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 15)
         }.getOrDefault(false)
 
         if (encoded && mp4File.exists() && mp4File.length() > 8192L) {
@@ -1752,11 +1759,17 @@ object BounzeReplayStoryExporter {
         durationSec: Int
     ): Boolean {
         val mime = MediaFormat.MIMETYPE_VIDEO_AVC
+        val targetBitrate = if (width >= 1080) 11_000_000 else 7_200_000
         val format = MediaFormat.createVideoFormat(mime, width, height).apply {
             setInteger(MediaFormat.KEY_COLOR_FORMAT, MediaCodecInfo.CodecCapabilities.COLOR_FormatSurface)
-            setInteger(MediaFormat.KEY_BIT_RATE, 7_500_000)
+            setInteger(MediaFormat.KEY_BIT_RATE, targetBitrate)
             setInteger(MediaFormat.KEY_FRAME_RATE, fps)
             setInteger(MediaFormat.KEY_I_FRAME_INTERVAL, 1)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                setInteger(MediaFormat.KEY_COLOR_STANDARD, MediaFormat.COLOR_STANDARD_BT709)
+                setInteger(MediaFormat.KEY_COLOR_TRANSFER, MediaFormat.COLOR_TRANSFER_SDR_VIDEO)
+                setInteger(MediaFormat.KEY_COLOR_RANGE, MediaFormat.COLOR_RANGE_LIMITED)
+            }
         }
         val encoder = MediaCodec.createEncoderByType(mime)
         var muxer: MediaMuxer? = null
@@ -1819,43 +1832,92 @@ object BounzeReplayStoryExporter {
             }
 
             val framesPerSlide = (totalFrames / layouts.size).coerceAtLeast(1)
+            val transitionFrames = (fps * 0.42f).toInt().coerceIn(8, framesPerSlide / 3)
+            val sc = width / 1080f
+            val barBgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.argb(135, 17, 17, 17) }
+            val barFillP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                color = runCatching { AColor.parseColor(data.themePackHex) }.getOrDefault(LIME)
+            }
+            val barStrokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.STROKE; strokeWidth = 2.5f * sc }
+            val edgeBorderP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK }
+
             for (f in 0 until totalFrames) {
-                val c = inputSurface.lockCanvas(null)
+                val c = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                    inputSurface.lockHardwareCanvas()
+                } else {
+                    inputSurface.lockCanvas(null)
+                }
                 try {
                     val slideIdx = min(layouts.lastIndex, f / framesPerSlide)
-                    val localT = ((f % framesPerSlide).toFloat() / framesPerSlide.toFloat()).coerceIn(0f, 1f)
-                    // Smooth cubic ease-out pop-in + gentle editorial pan-zoom
-                    val inv = (1f - (localT * 5.0f).coerceIn(0f, 1f))
-                    val easeIn = 1f - inv.pow(3)
-                    val zoomScale = 0.94f + 0.06f * easeIn + 0.014f * localT
-                    val slideY = (1f - easeIn) * height * 0.035f
+                    val frameInSlide = f % framesPerSlide
+                    val localT = (frameInSlide.toFloat() / framesPerSlide.toFloat()).coerceIn(0f, 1f)
 
-                    c.save()
-                    c.translate(0f, slideY)
-                    c.scale(zoomScale, zoomScale, width * 0.5f, height * 0.5f)
-                    drawStoryFrame(
-                        canvas = c,
-                        data = data,
-                        layout = layouts[slideIdx],
-                        cardIndex = slideIdx,
-                        animPhase = localT,
-                        w = width.toFloat(),
-                        h = height.toFloat(),
-                        fonts = fonts,
-                        art = artBundle,
-                        isStaticExport = false
-                    )
-                    c.restore()
+                    // Seamless Neo-Brutalist Overlapping Card-Swipe Transition (zero jarring black cut!)
+                    if (slideIdx > 0 && frameInSlide < transitionFrames) {
+                        val tr = (frameInSlide.toFloat() / transitionFrames.toFloat()).coerceIn(0f, 1f)
+                        val ease = 1f - (1f - tr).pow(3)
+                        // Outgoing chapter glides smoothly left with subtle depth scale
+                        c.save()
+                        val outScale = 1f - 0.05f * ease
+                        c.translate(-width * 0.28f * ease, 0f)
+                        c.scale(outScale, outScale, width * 0.5f, height * 0.5f)
+                        drawStoryFrame(
+                            canvas = c,
+                            data = data,
+                            layout = layouts[slideIdx - 1],
+                            cardIndex = slideIdx - 1,
+                            animPhase = 1f,
+                            w = width.toFloat(),
+                            h = height.toFloat(),
+                            fonts = fonts,
+                            art = artBundle,
+                            isStaticExport = false
+                        )
+                        c.restore()
 
-                    // Crisp Neo-Brutal 4-Chapter Story Progress Rail at Top
-                    val sc = width / 1080f
+                        // Incoming chapter sweeps smoothly in from the right with crisp neo-brutal divider spine
+                        val inX = width * (1f - ease)
+                        c.drawRect(inX - 10f * sc, 0f, inX, height.toFloat(), edgeBorderP)
+                        c.save()
+                        c.translate(inX, 0f)
+                        drawStoryFrame(
+                            canvas = c,
+                            data = data,
+                            layout = layouts[slideIdx],
+                            cardIndex = slideIdx,
+                            animPhase = localT,
+                            w = width.toFloat(),
+                            h = height.toFloat(),
+                            fonts = fonts,
+                            art = artBundle,
+                            isStaticExport = false
+                        )
+                        c.restore()
+                    } else {
+                        // Gentle cinematic slow breathing drift across each 3-second chapter
+                        val driftScale = 1f + 0.015f * kotlin.math.sin(localT * Math.PI).toFloat()
+                        c.save()
+                        c.scale(driftScale, driftScale, width * 0.5f, height * 0.5f)
+                        drawStoryFrame(
+                            canvas = c,
+                            data = data,
+                            layout = layouts[slideIdx],
+                            cardIndex = slideIdx,
+                            animPhase = localT,
+                            w = width.toFloat(),
+                            h = height.toFloat(),
+                            fonts = fonts,
+                            art = artBundle,
+                            isStaticExport = false
+                        )
+                        c.restore()
+                    }
+
+                    // Crisp Neo-Brutal 5-Chapter Story Progress Rail at Top
                     val barY = 30f * sc
                     val barPad = 42f * sc
                     val gap = 12f * sc
                     val segW = (width - barPad * 2f - gap * (layouts.size - 1)) / layouts.size
-                    val barBgP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.argb(120, 17, 17, 17) }
-                    val barFillP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = LIME }
-                    val barStrokeP = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.STROKE; strokeWidth = 2.5f * sc }
                     for (seg in layouts.indices) {
                         val sx = barPad + seg * (segW + gap)
                         val segRect = RectF(sx, barY, sx + segW, barY + 11f * sc)

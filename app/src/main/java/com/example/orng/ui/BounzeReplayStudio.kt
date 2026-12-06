@@ -26,6 +26,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -388,8 +389,10 @@ object BounzeReplayAutoPopupScheduler {
         if ((month in quarterEndMonths && dayOfMonth >= maxDayOfMonth - 2) ||
             (month in quarterStartMonths && dayOfMonth <= 4)
         ) {
-            val qNum = ((month / 3) + 1)
-            candidates.add(ReadyReplayTrigger(ReplayPeriod.QUARTERLY, "quarterly_${year}_Q$qNum", year))
+            val resolvedMonth = if (month in quarterStartMonths && dayOfMonth <= 4) ((month + 11) % 12) else month
+            val resolvedYear = if (month == Calendar.JANUARY && dayOfMonth <= 4) year - 1 else year
+            val qNum = (resolvedMonth / 3) + 1
+            candidates.add(ReadyReplayTrigger(ReplayPeriod.QUARTERLY, "quarterly_${resolvedYear}_Q$qNum", resolvedYear))
         }
 
         // 3. Monthly Replay: Ready at the end of every month (last 2 days or first 3 days of new month)
@@ -571,11 +574,22 @@ fun BounzeReplayStoryOverlay(
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
 
-    val selectedPeriod = initialPeriod
-    val selectedYear = initialYear
+    var selectedPeriod by remember { mutableStateOf(initialPeriod) }
+    val availableYears = remember(history, tracks) {
+        BounzeReplayAnalyzer.availableYears(history, tracks).ifEmpty { listOf(initialYear) }
+    }
+    var selectedYear by remember { mutableIntStateOf(initialYear) }
     val periodSpec = remember(selectedPeriod) { buildReplayPeriodThemeSpec(selectedPeriod) }
-    val data = remember(tracks, history, selectedPeriod, selectedYear) {
+    val rawReplayData = remember(tracks, history, selectedPeriod, selectedYear) {
         BounzeReplayAnalyzer.buildReplay(tracks, history, selectedPeriod, selectedYear)
+    }
+    val topTrackSeedHex = rawReplayData.topTracks.firstOrNull()?.first?.artSeedColorHex?.takeIf { it.startsWith("#") }
+    val topTrackAccentHex = rawReplayData.topTracks.firstOrNull()?.first?.artAccentColorHex?.takeIf { it.startsWith("#") }
+    val data = remember(rawReplayData, topTrackSeedHex, topTrackAccentHex) {
+        rawReplayData.copy(
+            themePackHex = topTrackSeedHex ?: rawReplayData.themePackHex,
+            themeSecondaryHex = topTrackAccentHex ?: rawReplayData.themeSecondaryHex
+        )
     }
     val artistCoverLookup = remember(tracks) {
         tracks.groupBy { it.artist.trim().lowercase(Locale.US) }
@@ -735,8 +749,15 @@ fun BounzeReplayStoryOverlay(
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
         val replayScreenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val replayIsTablet = replayScreenW >= 700
-        val replayMaxW = if (replayIsTablet) 680.dp else 540.dp
-        val posterBg = if (packState != "STORY_OPEN") periodSpec.packBackdrop else activeTheme.bgTop
+        val replayMaxW = if (replayIsTablet) 960.dp else 540.dp
+        val trackMatchedBg = topTrackSeedHex?.let {
+            runCatching { Color(android.graphics.Color.parseColor(it)) }.getOrNull()
+        }
+        val posterBg = if (packState != "STORY_OPEN") {
+            trackMatchedBg ?: periodSpec.packBackdrop
+        } else {
+            activeTheme.bgTop
+        }
 
         Box(
             modifier = Modifier
@@ -799,8 +820,8 @@ fun BounzeReplayStoryOverlay(
                 if (packState == "STORY_OPEN") {
                     Row(
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .widthIn(max = replayMaxW),
+                            .widthIn(max = replayMaxW)
+                            .fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         for (i in 0 until totalSlides) {
@@ -836,8 +857,8 @@ fun BounzeReplayStoryOverlay(
                 // 2. solid neo-brutal stamp header + mechanical keycap controls
                 Row(
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .widthIn(max = replayMaxW),
+                        .widthIn(max = replayMaxW)
+                        .fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -956,13 +977,81 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // Automatic Date-Driven Replay Edition — NO manual Weekly/Monthly/Quarterly/Yearly buttons
-                Spacer(modifier = Modifier.height(10.dp))
+                // Interactive Period & Year Switcher (Weekly / Monthly / Quarterly / Yearly / All-Time + Any Year)
+                Spacer(modifier = Modifier.height(8.dp))
+                Row(
+                    modifier = Modifier
+                        .widthIn(max = replayMaxW)
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        ReplayPeriod.WEEKLY to "WEEKLY",
+                        ReplayPeriod.MONTHLY to "MONTHLY",
+                        ReplayPeriod.QUARTERLY to "QUARTERLY",
+                        ReplayPeriod.YEARLY to "YEARLY",
+                        ReplayPeriod.ALL_TIME to "ALL-TIME"
+                    ).forEach { (per, lbl) ->
+                        val active = selectedPeriod == per
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (active) Color(0xFF111111) else Color(0xFFFFFBF0))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .clickable {
+                                    selectedPeriod = per
+                                    slideIndex = 0
+                                    slideProgress = 0f
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 9.sp
+                                ),
+                                color = if (active) Color(0xFFCCFF00) else Color(0xFF111111)
+                            )
+                        }
+                    }
+                    if (selectedPeriod == ReplayPeriod.YEARLY && availableYears.size > 1) {
+                        availableYears.forEach { yr ->
+                            val yrActive = selectedYear == yr
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (yrActive) Color(0xFFFF9DE2) else Color(0xFFFFFBF0))
+                                    .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                    .clickable {
+                                        selectedYear = yr
+                                        slideIndex = 0
+                                        slideProgress = 0f
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = "$yr",
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.sp
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxWidth()
                         .widthIn(max = replayMaxW)
+                        .fillMaxWidth()
                         .then(
                             if (packState == "STORY_OPEN" && slideIndex < totalSlides - 1) {
                                 Modifier.pointerInput(slideIndex) {

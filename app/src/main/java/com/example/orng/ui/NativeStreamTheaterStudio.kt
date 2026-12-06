@@ -1126,13 +1126,13 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    // full-SCREEN SYNCED LYRICS OVERLAY: Video stays 100% mounted and playing continuously underneath
     AnimatedVisibility(
         visible = showFullLyricsOverlay,
         enter = fadeIn(tween(180)),
         exit = fadeOut(tween(150)),
         modifier = Modifier.fillMaxSize()
     ) {
+        androidx.activity.compose.BackHandler(enabled = true) { showFullLyricsOverlay = false }
         val theaterLyricsListState = rememberLazyListState()
         LaunchedEffect(activeTheaterLyricIdx) {
             val total = parsedTheaterLyrics?.lines?.size ?: 0
@@ -1146,6 +1146,11 @@ fun NativeStreamTheaterOverlay(
             modifier = Modifier
                 .fillMaxSize()
                 .background(tokens.palette.bg)
+                .clickable(
+                    interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
                 .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {

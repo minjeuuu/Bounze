@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -189,6 +190,8 @@ fun BrutalistCommandPaletteOverlay(
         }
     }
 
+    BackHandler(enabled = true) { onDismiss() }
+
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -203,6 +206,7 @@ fun BrutalistCommandPaletteOverlay(
     ) {
         Box(
             modifier = Modifier
+                .widthIn(max = 620.dp)
                 .fillMaxWidth()
                 .padding(top = 18.dp, end = 5.dp, bottom = 5.dp)
                 .clickable(enabled = false) {}

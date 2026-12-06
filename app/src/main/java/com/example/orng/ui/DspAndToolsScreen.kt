@@ -14,6 +14,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -185,7 +186,10 @@ fun DspAndToolsScreen(
         val isTablet = maxWidth >= 680.dp
         val horizPad = if (isTablet) 22.dp else 14.dp
 
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -227,29 +231,12 @@ fun DspAndToolsScreen(
                                 .testTag("dsp_seg_${key.lowercase(Locale.US)}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Icon(
-                                    imageVector = icon,
-                                    contentDescription = key,
-                                    tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                                Text(
-                                    text = segLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 10.sp
-                                    ),
-                                    color = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                    maxLines = 1,
-                                    softWrap = false,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
+                            Icon(
+                                imageVector = icon,
+                                contentDescription = segLabel,
+                                tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                modifier = Modifier.size(22.dp)
+                            )
                         }
                     }
                 }
@@ -265,7 +252,7 @@ fun DspAndToolsScreen(
 
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1360.dp)
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 userScrollEnabled = !isKnobInteracting,
@@ -798,8 +785,116 @@ fun DspAndToolsScreen(
                                                 )
                                             }
                                         }
+
+                                        // 14 Studio Karaoke Presets strip
+                                        Text(
+                                            "Studio Karaoke Presets (14)",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = tokens.palette.inkMuted
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            com.example.orng.audio.KaraokeStudioPreset.entries.forEach { preset ->
+                                                val isPresetPicked = settings.karaokePresetId.equals(preset.id, ignoreCase = true)
+                                                NeoBrutalOptionPill(
+                                                    label = preset.label,
+                                                    selected = isPresetPicked,
+                                                    selectedColor = Color(0xFFFF9DE2),
+                                                    onClick = {
+                                                        onUpdateSettings {
+                                                            it.copy(
+                                                                karaokePresetId = preset.id,
+                                                                karaokeMode = preset.mode.name,
+                                                                karaokeStrength = preset.defaultStrength,
+                                                                karaokeBassPreserve = preset.bassPreserve,
+                                                                karaokeAirPreserve = preset.airPreserve,
+                                                                karaokeFormantDepth = preset.formantNotchDepth,
+                                                                karaokeTransientGuard = preset.transientGuardAmount
+                                                            )
+                                                        }
+                                                    }
+                                                )
+                                            }
+                                        }
+
+                                        // Live Karaoke STFT telemetry diagnostics
+                                        val kSnap = remember(telemetry.overallEnergy, settings.karaokeStrength, settings.karaokeMode) {
+                                            com.example.orng.audio.OrngPlaybackService.karaokeProcessor.getTelemetry()
+                                        }
+                                        if (settings.karaokeStrength > 0.04f) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFF141621))
+                                                    .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 7.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = String.format(Locale.US, "NULL -%.1fdB · CTR %d%% · MAKEUP +%.1fdB", kSnap.vocalSuppressionDb, (kSnap.centerCorrelation * 100f).toInt(), kSnap.makeupGainDb),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                                                    color = Color(0xFFCCFF00),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (kSnap.transientGuardActive > 0.25f) {
+                                                    Text(
+                                                        text = "DRUM GUARD",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                                        color = Color(0xFF7CD4FF)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        var showKaraokeMatrix by remember { mutableStateOf(false) }
+                                        NeoBrutalOptionPill(
+                                            label = if (showKaraokeMatrix) "HIDE KARAOKE FINE-TUNE MATRIX" else "SHOW KARAOKE FINE-TUNE MATRIX",
+                                            selected = showKaraokeMatrix,
+                                            selectedColor = Color(0xFFC7B8FF),
+                                            onClick = { showKaraokeMatrix = !showKaraokeMatrix },
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                        AnimatedVisibility(visible = showKaraokeMatrix) {
+                                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                                DspSliderRow("Kick & Bass Preserve", "${(settings.karaokeBassPreserve * 100).toInt()}%", settings.karaokeBassPreserve, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeBassPreserve = v) }
+                                                }
+                                                DspSliderRow("Vocal Formant Cut", "${(settings.karaokeFormantDepth * 100).toInt()}%", settings.karaokeFormantDepth, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeFormantDepth = v) }
+                                                }
+                                                DspSliderRow("Hi-Hat & Air Clarity", "${(settings.karaokeAirPreserve * 100).toInt()}%", settings.karaokeAirPreserve, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeAirPreserve = v) }
+                                                }
+                                                DspSliderRow("Snare Transient Guard", "${(settings.karaokeTransientGuard * 100).toInt()}%", settings.karaokeTransientGuard, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeTransientGuard = v) }
+                                                }
+                                                DspSliderRow("Backing Harmony Boost", "${(settings.karaokeHarmonyBoost * 100).toInt()}%", settings.karaokeHarmonyBoost, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeHarmonyBoost = v) }
+                                                }
+                                                DspSliderRow("Studio Hall Ambience Fill", "${(settings.karaokeHallFill * 100).toInt()}%", settings.karaokeHallFill, 0f..1f) { v ->
+                                                    onUpdateSettings { it.copy(karaokeHallFill = v) }
+                                                }
+                                            }
+                                        }
+
                                         DspSliderRow("Stereo Echo / Delay", "${(settings.echoWet * 100).toInt()}%", settings.echoWet, 0f..0.75f) { v ->
                                             onUpdateSettings { it.copy(echoWet = v) }
+                                        }
+                                        if (settings.echoWet > 0.02f) {
+                                            DspSliderRow("Echo Delay Time", "${settings.echoDelayMs} ms", settings.echoDelayMs.toFloat(), 80f..650f) { v ->
+                                                onUpdateSettings { it.copy(echoDelayMs = v.toInt().coerceIn(80, 650)) }
+                                            }
+                                            DspSliderRow("Echo Feedback", "${(settings.echoFeedback * 100).toInt()}%", settings.echoFeedback, 0.05f..0.68f) { v ->
+                                                onUpdateSettings { it.copy(echoFeedback = v.coerceIn(0.05f, 0.68f)) }
+                                            }
                                         }
                                         DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.6f) { v ->
                                             onUpdateSettings { it.copy(stereoWidth = v) }
@@ -812,13 +907,23 @@ fun DspAndToolsScreen(
                                         }
                                         DspToggleRow("Mono Downmix", settings.monoDownmix) { m -> onUpdateSettings { it.copy(monoDownmix = m) } }
 
-                                        Text("Reverb Environment", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                        Text("Reverb Environment (8 Rooms)", style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
                                         FlowRow(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
-                                            listOf("Off", "Small Room", "Concert Hall", "Cathedral", "Dreamy Cloud").forEach { rev ->
+                                            listOf(
+                                                "Off",
+                                                "Small Room",
+                                                "Studio Booth",
+                                                "Plate Studio",
+                                                "Tape Spring",
+                                                "Concert Stage",
+                                                "Concert Hall",
+                                                "Dreamy Cloud",
+                                                "Cathedral"
+                                            ).forEach { rev ->
                                                 NeoBrutalOptionPill(
                                                     label = rev,
                                                     selected = settings.reverbPreset == rev,
@@ -858,20 +963,25 @@ fun DspAndToolsScreen(
 
                     else -> {
                         item {
+                            var focusTag by remember { mutableStateOf("DEEP WORK") }
+                            var showZenFocusFullscreen by remember { mutableStateOf(false) }
+
+                            val remaining = playback.pomodoroRemainingSec.coerceAtLeast(0)
+                            val totalRefSec = playback.pomodoroTotalSec.coerceAtLeast(remaining.coerceAtLeast(60))
+                            val timerFrac = (remaining.toFloat() / totalRefSec.toFloat()).coerceIn(0f, 1f)
+                            val timerRingAnim by animateFloatAsState(
+                                targetValue = timerFrac,
+                                animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
+                                label = "study_ring"
+                            )
+                            val activeStudyMood = when {
+                                settings.ambientRain > 0.15f -> BounzyMood.RAINY_LOFI
+                                settings.ambientCafe > 0.15f -> BounzyMood.COFFEE_MORNING_VIBE
+                                playback.pomodoroRunning -> BounzyMood.FLOATING_ZEN
+                                else -> BounzyMood.READING_BOOK
+                            }
+
                             val timerCard: @Composable () -> Unit = {
-                                val remaining = playback.pomodoroRemainingSec.coerceAtLeast(0)
-                                val totalRefSec = when {
-                                    remaining > 50 * 60 -> 90 * 60
-                                    remaining > 25 * 60 -> 50 * 60
-                                    remaining > 15 * 60 -> 25 * 60
-                                    else -> 25 * 60
-                                }
-                                val timerFrac = (remaining.toFloat() / totalRefSec.toFloat()).coerceIn(0f, 1f)
-                                val timerRingAnim by animateFloatAsState(
-                                    targetValue = timerFrac,
-                                    animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessLow),
-                                    label = "study_ring"
-                                )
                                 OrngCard(
                                     windowTitle = "STUDIO FOCUS DESK TIMER",
                                     modifier = Modifier.coachAnchor("coach_dsp_focus_timer")
@@ -882,51 +992,87 @@ fun DspAndToolsScreen(
                                             verticalAlignment = Alignment.CenterVertically,
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                                                Text(
-                                                    text = if (playback.pomodoroRunning) "DEEP FOCUS LIVE" else "STUDY & FOCUS TIMER",
-                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                    color = tokens.palette.ink,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Text(
-                                                    text = "Streak: ${playback.pomodoroSessionsCompleted} completed sessions",
-                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                                                    color = tokens.palette.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
                                             Row(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(999.dp))
-                                                    .background(if (playback.pomodoroRunning) Color(0xFFCCFF00) else tokens.palette.surface2)
-                                                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(999.dp))
-                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                modifier = Modifier.weight(1f).padding(end = 8.dp),
                                                 verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                                             ) {
-                                                if (playback.pomodoroRunning) {
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .size(8.dp)
-                                                            .clip(CircleShape)
-                                                            .background(Color(0xFFFF3B5C))
+                                                BounzeMascotCanvas(
+                                                    mood = activeStudyMood,
+                                                    accentColor = Color(0xFFCCFF00),
+                                                    secondaryColor = Color(0xFFFF4D9E),
+                                                    forceLightRim = tokens.palette.isDark,
+                                                    modifier = Modifier.size(44.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "$focusTag LIVE" else "STUDY & FOCUS DESK",
+                                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                        color = tokens.palette.ink,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = "Streak: ${playback.pomodoroSessionsCompleted} sessions · ${totalRefSec / 60}m block",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                                        color = tokens.palette.inkMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFF111111))
+                                                    .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                                    .bouncyClick { showZenFocusFullscreen = true }
+                                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                            ) {
                                                 Text(
-                                                    text = if (playback.pomodoroRunning) "LIVE" else "READY",
+                                                    text = "ZEN",
                                                     style = MaterialTheme.typography.labelSmall.copy(
                                                         fontFamily = tokens.monoFont,
-                                                        fontWeight = FontWeight.Black
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 0.8.sp
                                                     ),
-                                                    color = if (playback.pomodoroRunning) Color(0xFF111111) else tokens.palette.ink
+                                                    color = Color(0xFFCCFF00)
                                                 )
                                             }
                                         }
 
-                                        // Circular Neo-Brutal Desk Clock Dial (clean centered layout, zero mascot collision!)
+                                        // Session Intent Tag Pills
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            listOf("DEEP WORK", "STUDY", "CODE", "READ").forEach { tag ->
+                                                val sel = focusTag == tag
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (sel) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                                        .border(1.5.dp, if (sel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                                        .bouncyClick { focusTag = tag }
+                                                        .padding(vertical = 5.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text(
+                                                        text = tag,
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 8.5.sp
+                                                        ),
+                                                        color = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                                        maxLines = 1
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        // Precision 60-Tick Circular Neo-Brutal Desk Clock Dial
                                         Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
@@ -935,18 +1081,33 @@ fun DspAndToolsScreen(
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             Box(
-                                                modifier = Modifier.size(172.dp),
+                                                modifier = Modifier.size(182.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val cx = size.width * 0.5f
+                                                    val cy = size.height * 0.5f
                                                     val strokePx = 12.dp.toPx()
-                                                    val inset = strokePx * 0.7f
+                                                    val inset = strokePx * 0.85f
                                                     val arcSize = Size(size.width - inset * 2f, size.height - inset * 2f)
                                                     val topLeft = Offset(inset, inset)
                                                     drawCircle(
                                                         color = if (tokens.palette.isDark) Color(0xFF141724) else Color(0xFFFAF8F0),
                                                         radius = size.minDimension * 0.44f
                                                     )
+                                                    // 60 radial precision clock ticks
+                                                    val tickOuter = size.minDimension * 0.40f
+                                                    for (t in 0 until 60) {
+                                                        val ang = Math.toRadians((t * 6.0) - 90.0)
+                                                        val isMajor = t % 5 == 0
+                                                        val tickInner = tickOuter - (if (isMajor) 6.dp.toPx() else 3.dp.toPx())
+                                                        drawLine(
+                                                            color = tokens.palette.ink.copy(alpha = if (isMajor) 0.34f else 0.14f),
+                                                            start = Offset(cx + (kotlin.math.cos(ang) * tickInner).toFloat(), cy + (kotlin.math.sin(ang) * tickInner).toFloat()),
+                                                            end = Offset(cx + (kotlin.math.cos(ang) * tickOuter).toFloat(), cy + (kotlin.math.sin(ang) * tickOuter).toFloat()),
+                                                            strokeWidth = if (isMajor) 1.8.dp.toPx() else 1.dp.toPx()
+                                                        )
+                                                    }
                                                     drawArc(
                                                         color = tokens.palette.ink.copy(alpha = 0.14f),
                                                         startAngle = -90f,
@@ -975,7 +1136,7 @@ fun DspAndToolsScreen(
                                                     Text(
                                                         text = String.format(Locale.US, "%02d:%02d", remaining / 60, remaining % 60),
                                                         style = MaterialTheme.typography.displaySmall.copy(
-                                                            fontSize = 38.sp,
+                                                            fontSize = 36.sp,
                                                             fontFamily = tokens.monoFont,
                                                             fontWeight = FontWeight.Black
                                                         ),
@@ -983,7 +1144,7 @@ fun DspAndToolsScreen(
                                                         modifier = Modifier.testTag("pomodoro_clock")
                                                     )
                                                     Text(
-                                                        text = if (playback.pomodoroRunning) "STAY IN FLOW" else "TAP START",
+                                                        text = if (playback.pomodoroRunning) "IN FLOW" else "READY",
                                                         style = MaterialTheme.typography.labelSmall.copy(
                                                             fontFamily = tokens.monoFont,
                                                             fontWeight = FontWeight.Black,
@@ -995,18 +1156,19 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
-                                        // 4 Quick Focus Duration Presets (crisp non-clipping labels on every width!)
+                                        // Duration + Break Presets (5m Break, 15m, 25m, 50m, 90m)
                                         Row(
                                             modifier = Modifier.fillMaxWidth().coachAnchor("coach_dsp_focus_presets"),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
                                             listOf(
+                                                5 to "5m BRK",
                                                 15 to "15m",
                                                 25 to "25m",
                                                 50 to "50m",
                                                 90 to "90m"
                                             ).forEach { (mins, lbl) ->
-                                                val isSel = (remaining / 60) == mins && !playback.pomodoroRunning
+                                                val isSel = (totalRefSec / 60) == mins && !playback.pomodoroRunning
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -1014,7 +1176,7 @@ fun DspAndToolsScreen(
                                                         .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface2)
                                                         .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                                         .bouncyClick { onResetPomodoro(mins) }
-                                                        .padding(vertical = 9.dp, horizontal = 4.dp),
+                                                        .padding(vertical = 8.dp, horizontal = 2.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
@@ -1022,92 +1184,294 @@ fun DspAndToolsScreen(
                                                         style = MaterialTheme.typography.labelMedium.copy(
                                                             fontFamily = tokens.monoFont,
                                                             fontWeight = FontWeight.Black,
-                                                            fontSize = 11.sp
+                                                            fontSize = 10.sp
                                                         ),
                                                         color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
-                                                    )
-                                                }
-                                            }
-                                        }
-
-                                        // Quick Focus Environment Modes (instant ambient pairing for deep study!)
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                        ) {
-                                            listOf(
-                                                Triple("RAIN", "Rain", Color(0xFF7CD4FF)),
-                                                Triple("BROWN", "Brown", Color(0xFFFFD84D)),
-                                                Triple("CAFE", "Cafe", Color(0xFFFF9DE2)),
-                                                Triple("NONE", "Pure", Color(0xFFCCFF00))
-                                            ).forEach { (ambKey, ambLbl, ambCol) ->
-                                                val activeAmb = (ambKey == "RAIN" && settings.ambientRain > 0.1f) ||
-                                                    (ambKey == "BROWN" && settings.ambientNoise > 0.1f) ||
-                                                    (ambKey == "CAFE" && settings.ambientCafe > 0.1f) ||
-                                                    (ambKey == "NONE" && settings.ambientRain <= 0.05f && settings.ambientNoise <= 0.05f && settings.ambientCafe <= 0.05f)
-                                                Box(
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .clip(RoundedCornerShape(9.dp))
-                                                        .background(if (activeAmb) ambCol else tokens.palette.surface2)
-                                                        .border(1.8.dp, if (activeAmb) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(9.dp))
-                                                        .bouncyClick {
-                                                            when (ambKey) {
-                                                                "RAIN" -> onUpdateSettings { it.copy(ambientRain = 0.42f, ambientNoise = 0f, ambientCafe = 0f) }
-                                                                "BROWN" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0.38f, ambientCafe = 0f) }
-                                                                "CAFE" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0f, ambientCafe = 0.40f) }
-                                                                else -> onUpdateSettings { it.copy(ambientRain = 0f, ambientNoise = 0f, ambientCafe = 0f, ambientVinyl = 0f) }
-                                                            }
-                                                        }
-                                                        .padding(vertical = 7.dp, horizontal = 4.dp),
-                                                    contentAlignment = Alignment.Center
-                                                ) {
-                                                    Text(
-                                                        text = ambLbl.uppercase(Locale.US),
-                                                        style = MaterialTheme.typography.labelSmall.copy(
-                                                            fontFamily = tokens.monoFont,
-                                                            fontWeight = FontWeight.Black,
-                                                            fontSize = 8.5.sp
-                                                        ),
-                                                        color = if (activeAmb) Color(0xFF111111) else tokens.palette.ink,
                                                         maxLines = 1
                                                     )
                                                 }
                                             }
                                         }
 
-                                        // Primary Tactile Start / Pause Focus Button
-                                        Box(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(14.dp))
-                                                .background(if (playback.pomodoroRunning) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
-                                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
-                                                .bouncyClick { onTogglePomodoro() }
-                                                .padding(vertical = 14.dp)
-                                                .testTag("pomodoro_toggle"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
+                                        // 6 Complete Curated Multi-Layer Soundscape Scenes (sets ALL 6 channels cleanly!)
+                                        val scenes = listOf(
+                                            Triple("RAIN_CAFE", "Rainy Cafe", Color(0xFF7CD4FF)),
+                                            Triple("LOFI_VINYL", "Lo-Fi Vinyl", Color(0xFFFF9DE2)),
+                                            Triple("CABIN_FIRE", "Cabin Fire", Color(0xFFFFB76B)),
+                                            Triple("OCEAN_FLOW", "Ocean Flow", Color(0xFF4BE3B0)),
+                                            Triple("BROWN", "Brown", Color(0xFFFFD84D)),
+                                            Triple("SILENCE", "Silent", Color(0xFFCCFF00))
+                                        )
+                                        scenes.chunked(3).forEach { rowScenes ->
                                             Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                                             ) {
-                                                Icon(
-                                                    imageVector = if (playback.pomodoroRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                    contentDescription = null,
-                                                    tint = Color(0xFF111111),
-                                                    modifier = Modifier.size(20.dp)
-                                                )
+                                                rowScenes.forEach { (ambKey, ambLbl, ambCol) ->
+                                                    val activeAmb = when (ambKey) {
+                                                        "RAIN_CAFE" -> settings.ambientRain > 0.1f && settings.ambientCafe > 0.1f
+                                                        "LOFI_VINYL" -> settings.ambientVinyl > 0.1f && settings.ambientRain > 0.05f && settings.ambientCafe <= 0.05f
+                                                        "CABIN_FIRE" -> settings.ambientFire > 0.1f
+                                                        "OCEAN_FLOW" -> settings.ambientOcean > 0.1f
+                                                        "BROWN" -> settings.ambientNoise > 0.1f && settings.ambientRain <= 0.05f
+                                                        else -> settings.ambientRain <= 0.02f && settings.ambientNoise <= 0.02f &&
+                                                            settings.ambientCafe <= 0.02f && settings.ambientVinyl <= 0.02f &&
+                                                            settings.ambientOcean <= 0.02f && settings.ambientFire <= 0.02f
+                                                    }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .clip(RoundedCornerShape(9.dp))
+                                                            .background(if (activeAmb) ambCol else tokens.palette.surface2)
+                                                            .border(1.8.dp, if (activeAmb) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(9.dp))
+                                                            .bouncyClick {
+                                                                when (ambKey) {
+                                                                    "RAIN_CAFE" -> onUpdateSettings { it.copy(ambientRain = 0.44f, ambientCafe = 0.34f, ambientVinyl = 0.12f, ambientOcean = 0f, ambientFire = 0f, ambientNoise = 0f) }
+                                                                    "LOFI_VINYL" -> onUpdateSettings { it.copy(ambientRain = 0.24f, ambientCafe = 0f, ambientVinyl = 0.48f, ambientOcean = 0f, ambientFire = 0f, ambientNoise = 0.14f) }
+                                                                    "CABIN_FIRE" -> onUpdateSettings { it.copy(ambientRain = 0.18f, ambientCafe = 0f, ambientVinyl = 0f, ambientOcean = 0f, ambientFire = 0.54f, ambientNoise = 0f) }
+                                                                    "OCEAN_FLOW" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientCafe = 0f, ambientVinyl = 0f, ambientOcean = 0.58f, ambientFire = 0f, ambientNoise = 0.12f) }
+                                                                    "BROWN" -> onUpdateSettings { it.copy(ambientRain = 0f, ambientCafe = 0f, ambientVinyl = 0f, ambientOcean = 0f, ambientFire = 0f, ambientNoise = 0.42f) }
+                                                                    else -> onUpdateSettings { it.copy(ambientRain = 0f, ambientCafe = 0f, ambientVinyl = 0f, ambientOcean = 0f, ambientFire = 0f, ambientNoise = 0f) }
+                                                                }
+                                                            }
+                                                            .padding(vertical = 7.dp, horizontal = 4.dp),
+                                                        contentAlignment = Alignment.Center
+                                                    ) {
+                                                        Text(
+                                                            text = ambLbl.uppercase(Locale.US),
+                                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                                fontFamily = tokens.monoFont,
+                                                                fontWeight = FontWeight.Black,
+                                                                fontSize = 8.5.sp
+                                                            ),
+                                                            color = if (activeAmb) Color(0xFF111111) else tokens.palette.ink,
+                                                            maxLines = 1
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        // Primary Tactile Control Row: START/PAUSE + RESET + +5m
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(if (playback.pomodoroRunning) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
+                                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                                    .bouncyClick { onTogglePomodoro() }
+                                                    .padding(vertical = 13.dp)
+                                                    .testTag("pomodoro_toggle"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(7.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (playback.pomodoroRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                        contentDescription = null,
+                                                        tint = Color(0xFF111111),
+                                                        modifier = Modifier.size(20.dp)
+                                                    )
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "PAUSE" else "START FOCUS",
+                                                        style = MaterialTheme.typography.labelLarge.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            letterSpacing = 1.sp
+                                                        ),
+                                                        color = Color(0xFF111111)
+                                                    )
+                                                }
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(tokens.palette.surface2)
+                                                    .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp))
+                                                    .bouncyClick { onResetPomodoro((totalRefSec / 60).coerceAtLeast(5)) }
+                                                    .padding(horizontal = 12.dp, vertical = 13.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
                                                 Text(
-                                                    text = if (playback.pomodoroRunning) "PAUSE FOCUS SESSION" else "START FOCUS SESSION",
-                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                    text = "RESET",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
                                                         fontFamily = tokens.monoFont,
-                                                        fontWeight = FontWeight.Black,
-                                                        letterSpacing = 1.sp
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = tokens.palette.ink
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0xFF7CD4FF))
+                                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                                    .bouncyClick { onResetPomodoro(((remaining / 60) + 5).coerceAtMost(120)) }
+                                                    .padding(horizontal = 11.dp, vertical = 13.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "+5m",
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black
                                                     ),
                                                     color = Color(0xFF111111)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showZenFocusFullscreen) {
+                                BounzeFullBleedDialog(
+                                    onDismissRequest = { showZenFocusFullscreen = false },
+                                    lightStatusBarIcons = true
+                                ) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color(0xFF0E1018))
+                                            .statusBarsPadding()
+                                            .navigationBarsPadding()
+                                            .padding(horizontal = 24.dp, vertical = 18.dp),
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        verticalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = "BOUNZE ZEN · $focusTag",
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    letterSpacing = 1.2.sp
+                                                ),
+                                                color = Color(0xFFCCFF00)
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(10.dp))
+                                                    .background(Color(0xFF1D2233))
+                                                    .border(1.8.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
+                                                    .bouncyClick { showZenFocusFullscreen = false }
+                                                    .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            ) {
+                                                Text(
+                                                    text = "EXIT",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = Color.White
+                                                )
+                                            }
+                                        }
+
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            verticalArrangement = Arrangement.spacedBy(18.dp)
+                                        ) {
+                                            BounzeMascotCanvas(
+                                                mood = activeStudyMood,
+                                                accentColor = Color(0xFFCCFF00),
+                                                secondaryColor = Color(0xFFFF4D9E),
+                                                forceLightRim = true,
+                                                modifier = Modifier.size(116.dp)
+                                            )
+                                            Box(
+                                                modifier = Modifier.size(240.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Canvas(modifier = Modifier.fillMaxSize()) {
+                                                    val sw = 14.dp.toPx()
+                                                    val ins = sw
+                                                    val sz = Size(size.width - ins * 2f, size.height - ins * 2f)
+                                                    drawArc(
+                                                        color = Color.White.copy(alpha = 0.12f),
+                                                        startAngle = -90f,
+                                                        sweepAngle = 360f,
+                                                        useCenter = false,
+                                                        topLeft = Offset(ins, ins),
+                                                        size = sz,
+                                                        style = Stroke(width = sw, cap = StrokeCap.Round)
+                                                    )
+                                                    drawArc(
+                                                        color = Color(0xFFCCFF00),
+                                                        startAngle = -90f,
+                                                        sweepAngle = 360f * timerRingAnim,
+                                                        useCenter = false,
+                                                        topLeft = Offset(ins, ins),
+                                                        size = sz,
+                                                        style = Stroke(width = sw, cap = StrokeCap.Round)
+                                                    )
+                                                }
+                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                                    Text(
+                                                        text = String.format(Locale.US, "%02d:%02d", remaining / 60, remaining % 60),
+                                                        style = MaterialTheme.typography.displayMedium.copy(
+                                                            fontSize = 48.sp,
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black
+                                                        ),
+                                                        color = Color.White
+                                                    )
+                                                    Text(
+                                                        text = if (playback.pomodoroRunning) "STAY IN FLOW" else "PAUSED",
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            letterSpacing = 1.4.sp
+                                                        ),
+                                                        color = Color(0xFF94A3B8)
+                                                    )
+                                                }
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.widthIn(max = 420.dp).fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(if (playback.pomodoroRunning) Color(0xFFFF9DE2) else Color(0xFFCCFF00))
+                                                    .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                                                    .bouncyClick { onTogglePomodoro() }
+                                                    .padding(vertical = 15.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = if (playback.pomodoroRunning) "PAUSE" else "START FOCUS",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = Color(0xFF111111)
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0xFF1D2233))
+                                                    .border(1.8.dp, Color(0xFF7CD4FF), RoundedCornerShape(14.dp))
+                                                    .bouncyClick { onResetPomodoro((totalRefSec / 60).coerceAtLeast(5)) }
+                                                    .padding(horizontal = 18.dp, vertical = 15.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "RESET",
+                                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                    color = Color(0xFF7CD4FF)
                                                 )
                                             }
                                         }
@@ -1118,14 +1482,51 @@ fun DspAndToolsScreen(
                             val ambientCard: @Composable () -> Unit = {
                                 OrngCard(windowTitle = "AMBIENT MIXER") {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
-                                            Spacer(Modifier.width(8.dp))
-                                            Text(
-                                                "Offline Ambient Sound Mixer",
-                                                style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                                color = tokens.palette.ink
-                                            )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
+                                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                                                Spacer(Modifier.width(8.dp))
+                                                Text(
+                                                    "Offline Ambient Sound Mixer",
+                                                    style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                                    color = tokens.palette.ink,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(tokens.palette.surface2)
+                                                    .border(1.5.dp, tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                                    .bouncyClick {
+                                                        onUpdateSettings {
+                                                            it.copy(
+                                                                ambientRain = 0f,
+                                                                ambientCafe = 0f,
+                                                                ambientVinyl = 0f,
+                                                                ambientOcean = 0f,
+                                                                ambientFire = 0f,
+                                                                ambientNoise = 0f
+                                                            )
+                                                        }
+                                                    }
+                                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                                            ) {
+                                                Text(
+                                                    text = "MUTE ALL",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 8.5.sp
+                                                    ),
+                                                    color = tokens.palette.ink
+                                                )
+                                            }
                                         }
                                         DspSliderRow("Soft Rain", "${(settings.ambientRain * 100).toInt()}%", settings.ambientRain, 0f..1f) { v -> onUpdateSettings { it.copy(ambientRain = v) } }
                                         DspSliderRow("Coffee Shop", "${(settings.ambientCafe * 100).toInt()}%", settings.ambientCafe, 0f..1f) { v -> onUpdateSettings { it.copy(ambientCafe = v) } }
@@ -1209,45 +1610,19 @@ fun DspAndToolsScreen(
 
     if (showSaveEqDialog) {
         var presetName by remember { mutableStateOf("") }
-        BounzeFullBleedDialog(onDismissRequest = { showSaveEqDialog = false }) {
+        BounzeFullBleedDialog(onDismissRequest = { showSaveEqDialog = false }, compactCardMaxWidth = 520.dp) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    BrutalModalTopHeader(
+                        title = "SAVE DSP PROFILE",
+                        subtitle = "10-BAND CUSTOM EQUALIZER CURVE",
+                        headerBg = Color(0xFFCCFF00),
+                        onClose = { showSaveEqDialog = false }
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFCCFF00))
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            NeoBrutalCircleButton(
-                                onClick = { showSaveEqDialog = false },
-                                bgColor = Color(0xFF111111),
-                                size = 42.dp
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = "SAVE DSP PROFILE",
-                                    style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF111111)
-                                )
-                                Text(
-                                    text = "10-BAND CUSTOM EQUALIZER CURVE",
-                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                    color = Color(0xFF282433)
-                                )
-                            }
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1554,9 +1929,18 @@ private fun EqPresetManagerOverlay(
     OrngBackdrop(
         modifier = Modifier
             .fillMaxSize()
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .imePadding()
             .testTag("eq_preset_manager_overlay")
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Column(
+            modifier = Modifier.fillMaxSize(),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1818,38 +2202,19 @@ private fun EqPresetManagerOverlay(
 
     renamingTarget?.let { target ->
         var nextName by remember(target.id) { mutableStateOf(target.name) }
-        BounzeFullBleedDialog(onDismissRequest = { renamingTarget = null }) {
+        BounzeFullBleedDialog(onDismissRequest = { renamingTarget = null }, compactCardMaxWidth = 520.dp) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    BrutalModalTopHeader(
+                        title = "RENAME DSP PROFILE",
+                        subtitle = target.name.uppercase(Locale.US),
+                        headerBg = Color(0xFFFFD84D),
+                        onClose = { renamingTarget = null }
+                    )
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(Color(0xFFFFD84D))
-                            .statusBarsPadding()
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            NeoBrutalCircleButton(
-                                onClick = { renamingTarget = null },
-                                bgColor = Color(0xFF111111),
-                                size = 42.dp
-                            ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color(0xFFCCFF00), modifier = Modifier.size(20.dp))
-                            }
-                            Text(
-                                text = "RENAME DSP PROFILE",
-                                style = MaterialTheme.typography.titleLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                                color = Color(0xFF111111)
-                            )
-                        }
-                        Box(modifier = Modifier.fillMaxWidth().height(2.6.dp).background(Color(0xFF111111)))
-                    }
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
                             .navigationBarsPadding()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)

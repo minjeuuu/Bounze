@@ -250,12 +250,15 @@ fun LyricsAndStudioScreen(
     val isTrustedLocalLrc = (lyricsEntity?.isTrustedLocal == true) ||
         ((track?.isLocalFile == true) && lyricsEntity != null && !lyricsEntity.source.equals("ONLINE", ignoreCase = true))
 
+    var localScanFoundShift by remember(track?.id) { mutableStateOf(false) }
+
     val scanContext = androidx.compose.ui.platform.LocalContext.current
     val vocalTracker = remember(track?.id) { LiveVocalSyncTracker() }
     LaunchedEffect(track?.id, parsed, offsetMs, isTrustedLocalLrc) {
         vocalTracker.reset()
+        localScanFoundShift = false
         if (parsed.isSynced && track != null) {
-            if (isTrustedLocalLrc || offsetMs != 0L) {
+            if (offsetMs != 0L) {
                 vocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
             } else {
                 val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
@@ -264,7 +267,13 @@ fun LyricsAndStudioScreen(
                     uriString = track.uriString,
                     parsedLyrics = parsed
                 )
-                if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
+                val decisiveForLocal = scan != null && scan.isSignificantShift &&
+                    kotlin.math.abs(scan.offsetMs) >= 450L &&
+                    scan.peakScore >= 0.30f &&
+                    (scan.peakScore - scan.zeroScore) >= 0.08f
+                val acceptShift = scan != null && (if (isTrustedLocalLrc) decisiveForLocal else scan.isSignificantShift)
+                if (acceptShift && scan != null) {
+                    localScanFoundShift = true
                     vocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
                 } else {
                     vocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
@@ -285,9 +294,9 @@ fun LyricsAndStudioScreen(
     }
 
     // Immediate reactive sync pass on seek/pause/lyrics change
-    LaunchedEffect(parsed, linePlans, offsetMs, isPlaying, voiceSyncEnabled, track?.id, isTrustedLocalLrc) {
+    LaunchedEffect(parsed, linePlans, offsetMs, isPlaying, voiceSyncEnabled, track?.id, isTrustedLocalLrc, localScanFoundShift) {
         if (!isPlaying || !parsed.isSynced) {
-            val allowAuto = voiceSyncEnabled && offsetMs == 0L && !isTrustedLocalLrc
+            val allowAuto = voiceSyncEnabled && offsetMs == 0L && (!isTrustedLocalLrc || localScanFoundShift)
             val autoOff = if (allowAuto) syncSnapshot.recommendedGlobalOffsetMs else 0L
             val currentIdx = LrcParser.activeLineIndex(
                 parsed = parsed,

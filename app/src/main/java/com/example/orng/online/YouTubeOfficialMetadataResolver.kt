@@ -172,11 +172,11 @@ object YouTubeOfficialMetadataResolver {
         }
 
         // Race iTunes & Deezer in parallel on the primary query first
-        val primaryBest = searchParallelProviders(primaryQuery, cleanTitle, cleanArtist)
+        val primaryBest = searchParallelProviders(primaryQuery, cleanTitle, cleanArtist, fallbackThumbnailUrl)
 
         val resolved = primaryBest
             ?: (if (secondaryQuery != primaryQuery && secondaryQuery.length >= 3) {
-                searchParallelProviders(secondaryQuery, simplifiedTitle, simplifiedArtist)
+                searchParallelProviders(secondaryQuery, simplifiedTitle, simplifiedArtist, fallbackThumbnailUrl)
             } else null)
             ?: (if (simplifiedArtist.isBlank() && simplifiedTitle.length >= 3 && simplifiedTitle != secondaryQuery) {
                 fetchFromItunes(simplifiedTitle, simplifiedTitle, simplifiedArtist)
@@ -208,7 +208,8 @@ object YouTubeOfficialMetadataResolver {
     private suspend fun searchParallelProviders(
         query: String,
         expectedTitle: String,
-        expectedArtist: String
+        expectedArtist: String,
+        fallbackThumbnailUrl: String = ""
     ): OfficialTrackMetadata? = coroutineScope {
         if (query.isBlank()) return@coroutineScope null
         val itunesDef = async { fetchFromItunes(query, expectedTitle, expectedArtist) }
@@ -218,7 +219,6 @@ object YouTubeOfficialMetadataResolver {
         val deezerRes = deezerDef.await()
         val mbRes = mbDef.await()
 
-        // Prefer Deezer / MusicBrainz canonical capitalization (Spotify-grade casing), never Apple title when available
         val titleSource = when {
             deezerRes != null && deezerRes.confidenceScore >= 12 -> deezerRes
             mbRes != null && mbRes.confidenceScore >= 14 -> mbRes
@@ -227,12 +227,16 @@ object YouTubeOfficialMetadataResolver {
             else -> itunesRes
         } ?: return@coroutineScope null
 
-        // Prefer the track's OWN release artwork (never overwrite with Eurovision/compilation artwork unless explicitly requested!)
+        // Never overwrite a track's own square YouTube Music cover with Eurovision/compilation artwork
         val itunesIsComp = itunesRes != null && isCompilationAlbumName(itunesRes.album, expectedTitle)
         val deezerIsComp = deezerRes != null && isCompilationAlbumName(deezerRes.album, expectedTitle)
+        val cleanFallbackSquare = if (fallbackThumbnailUrl.contains("googleusercontent.com") || fallbackThumbnailUrl.contains("ggpht.com")) {
+            YouTubeCatalogService.upgradeArtworkUrl(fallbackThumbnailUrl, 1200)
+        } else ""
         val bestArtwork = when {
             itunesRes != null && !itunesIsComp && itunesRes.artworkUrl.startsWith("http") -> itunesRes.artworkUrl
             deezerRes != null && !deezerIsComp && deezerRes.artworkUrl.startsWith("http") -> deezerRes.artworkUrl
+            cleanFallbackSquare.startsWith("http") -> cleanFallbackSquare
             itunesRes != null && itunesRes.artworkUrl.startsWith("http") -> itunesRes.artworkUrl
             deezerRes != null && deezerRes.artworkUrl.startsWith("http") -> deezerRes.artworkUrl
             else -> titleSource.artworkUrl
@@ -311,6 +315,27 @@ object YouTubeOfficialMetadataResolver {
 
     private fun upgradeYouTubeThumbnailToSquareHint(url: String): String {
         if (url.isBlank()) return ""
+        if (url.contains("googleusercontent.com") || url.contains("ggpht.com")) {
+            return YouTubeCatalogService.upgradeArtworkUrl(url, 1200)
+        }
+        val vidMatch = Regex("""(?:i\.ytimg\.com|img\.youtube\.com)/vi/([A-Za-z0-9_-]{11})/""").find(url)
+        if (vidMatch != null) {
+            val vid = vidMatch.groupValues[1]
+            // Probe maxresdefault -> sddefault -> hqdefault so unofficial uploads always get the crispest real thumbnail
+            val candidates = listOf(
+                "https://i.ytimg.com/vi/$vid/maxresdefault.jpg",
+                "https://i.ytimg.com/vi/$vid/sddefault.jpg",
+                "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+            )
+            for (cand in candidates) {
+                val ok = runCatching {
+                    val req = Request.Builder().url(cand).head().build()
+                    client.newCall(req).execute().use { resp -> resp.isSuccessful && (resp.body?.contentLength() ?: 1L) != 1097L }
+                }.getOrDefault(false)
+                if (ok) return cand
+            }
+            return "https://i.ytimg.com/vi/$vid/hqdefault.jpg"
+        }
         return url
             .replace("default.jpg", "hqdefault.jpg")
             .replace("mqdefault.jpg", "hqdefault.jpg")
@@ -347,11 +372,10 @@ object YouTubeOfficialMetadataResolver {
                 val albName = obj.optString("collectionName")
                 val albArtist = obj.optString("collectionArtistName")
                 var score = matchScore(tName, aName, expectedTitle, expectedArtist)
-                // Keep the track's OWN release cover (e.g. "Liekinheitin" single/album art) instead of Eurovision/compilation covers
                 if (isCompilationAlbumName(albName, expectedTitle) || albArtist.equals("Various Artists", ignoreCase = true)) {
-                    score -= 32
+                    score -= 75
                 } else if (albName.isNotBlank() && normalizeText(albName).contains(normalizeText(expectedTitle))) {
-                    score += 16
+                    score += 22
                 }
                 if (score > bestScore) {
                     bestScore = score
@@ -411,9 +435,9 @@ object YouTubeOfficialMetadataResolver {
                 val albName = obj.optJSONObject("album")?.optString("title").orEmpty()
                 var score = matchScore(tName, aName, expectedTitle, expectedArtist)
                 if (isCompilationAlbumName(albName, expectedTitle)) {
-                    score -= 32
+                    score -= 75
                 } else if (albName.isNotBlank() && normalizeText(albName).contains(normalizeText(expectedTitle))) {
-                    score += 16
+                    score += 22
                 }
                 if (score > bestScore) {
                     bestScore = score
@@ -456,9 +480,8 @@ object YouTubeOfficialMetadataResolver {
         val tokens = rawTokens.filter { it.length >= 2 }.ifEmpty { rawTokens }
         if (tokens.isEmpty()) return 0f
         val candWords = candidateNorm.split(" ").filter { it.isNotBlank() }.toSet()
-        val hits = tokens.count { tok ->
-            if (tok.length == 1) tok in candWords else candidateNorm.contains(tok)
-        }
+        // Whole-word match prevents "star" from falsely matching "start", "starlight", or "superstar"
+        val hits = tokens.count { tok -> tok in candWords }
         return hits.toFloat() / tokens.size.toFloat()
     }
 
@@ -493,7 +516,9 @@ object YouTubeOfficialMetadataResolver {
         val extraCount = candWords.count { w ->
             w !in expSet && w !in artSet && w !in benignTags && !w.all { it.isDigit() }
         }
-        return (extraCount * 24).coerceAtMost(84)
+        val perWordWeight = if (expSet.size <= 2) 72 else 36
+        val extraPenalty = extraCount * perWordWeight
+        return if (expSet.size <= 2 && extraCount >= 2) (extraPenalty + 95).coerceAtMost(280) else extraPenalty.coerceAtMost(210)
     }
 
     private fun matchScore(
@@ -508,13 +533,13 @@ object YouTubeOfficialMetadataResolver {
         val ea = normalizeText(expectedArtist)
         var score = 0
 
-        if (ct == et && et.isNotBlank()) score += 32
-        else if (et.isNotBlank() && (ct.contains(et) || et.contains(ct))) score += 12
+        if (ct == et && et.isNotBlank()) score += 36
+        else if (et.isNotBlank() && (ct.contains(et) || et.contains(ct))) score += 10
         else score += (tokenOverlap(et, ct) * 8f).toInt()
 
-        // Penalize extra words so "Wish upon a star" never beats exact "Star"
+        // Strictly penalize extra title words so "Wish upon a star" never overrides "Star"
         if (et.isNotBlank() && ct != et) {
-            score -= (extraTitleWordPenalty(et, ct, ea) / 2)
+            score -= extraTitleWordPenalty(et, ct, ea)
         }
 
         if (ea.isNotBlank() && ea != "youtube music") {
@@ -1160,7 +1185,7 @@ object YouTubeStreamVersionRouter {
             YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(item.title, item.artist).first
         )
         if (cleanCandTitle == normExpectedTitle && normExpectedTitle.isNotBlank()) {
-            score += 68
+            score += 96
         } else if (normExpectedTitle.isNotBlank()) {
             score -= YouTubeOfficialMetadataResolver.extraTitleWordPenalty(normExpectedTitle, cleanCandTitle, normExpectedArtist)
         }

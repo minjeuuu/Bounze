@@ -149,6 +149,7 @@ data class PlaybackUiState(
     val isMuted: Boolean = false,
     val sleepRemainingSec: Int = 0,
     val pomodoroRemainingSec: Int = 25 * 60,
+    val pomodoroTotalSec: Int = 25 * 60,
     val pomodoroRunning: Boolean = false,
     val pomodoroSessionsCompleted: Int = 0
 )
@@ -200,8 +201,14 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private val streamErrorRetryIds = ConcurrentHashMap<String, Int>()
     private val silentTrackRecoveryIds = ConcurrentHashMap<String, Int>()
 
-    val settings: StateFlow<OrngSettingsState> = prefs.settingsFlow
-        .stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
+    // Optimistic synchronous settings stream so font/theme/dark-mode taps recompose on the very next frame (<16ms!)
+    private val _optimisticSettings = MutableStateFlow<OrngSettingsState?>(null)
+    val settings: StateFlow<OrngSettingsState> = combine(
+        prefs.settingsFlow,
+        _optimisticSettings
+    ) { persisted, optimistic ->
+        optimistic ?: persisted
+    }.stateIn(viewModelScope, SharingStarted.Eagerly, OrngSettingsState())
 
     val tracks: StateFlow<List<TrackEntity>> = combine(
         db.trackDao().observeAllTracks(),
@@ -326,8 +333,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 inkMuted = Color(0xFFB8C0D4),
                 accent = Color(0xFFCCFF00),
                 accent2 = Color(0xFFC7B8FF),
-                cardHighlight = Color(0xFF282C3E),
-                borderColor = Color(0xFFCCFF00)
+                cardHighlight = Color(0xFF323952),
+                borderColor = Color(0xFFCCFF00),
+                fontWeightBoost = true
             )
             forceDark == false && tinted.isDark -> tinted.copy(
                 isDark = false,
@@ -548,13 +556,32 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                     lastWidgetParsedLrc = it
                                 }
                             }
-                            val idx = LrcParser.activeLineIndex(parsed, pos, lyr.offsetMs)
+                            val effectivePosForLyrics = if (curTrack.id.startsWith("stream_")) {
+                                com.example.orng.lyrics.LiveRadioLyricsBus.currentSongClockMs()
+                            } else {
+                                pos
+                            }
+                            val idx = if (effectivePosForLyrics >= 0L) {
+                                LrcParser.activeLineIndex(parsed, effectivePosForLyrics, lyr.offsetMs)
+                            } else -1
                             val l1 = parsed.lines.getOrNull(idx)?.text.orEmpty()
                             val l2 = parsed.lines.getOrNull(idx + 1)?.text.orEmpty()
                             if (l1 != WidgetSyncManager.liveLyricCurrent || l2 != WidgetSyncManager.liveLyricNext) {
                                 WidgetSyncManager.updateLiveLyricsBuffer(l1, l2)
+                                pushWidgets()
                             }
+                            com.example.orng.wearable.SmartwatchLiveLyricBus.publish(
+                                trackId = curTrack.id,
+                                currentLine = l1,
+                                nextLine = l2,
+                                energy = com.example.orng.audio.AudioAnalysisBus.telemetry.value.overallEnergy,
+                                progressFrac = if (dur > 0L && effectivePosForLyrics >= 0L) (effectivePosForLyrics.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
+                            )
+                        } else {
+                            com.example.orng.wearable.SmartwatchLiveLyricBus.clear()
                         }
+                    } else if (!playing) {
+                        com.example.orng.wearable.SmartwatchLiveLyricBus.clear()
                     }
                 }
             }
@@ -737,18 +764,25 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     /**
-     * Smart Video -> Audio switch:
-     * If the user was watching an explicitly chosen UNOFFICIAL YouTube upload (cover, fancam, remix, etc.),
-     *   keeps that exact upload's audio playing smoothly.
-     * If the user was watching an OFFICIAL Music Video, switches cleanly to the OFFICIAL AUDIO / Topic
-     *   track (different videoId — no MV intro skits or crowd SFX!).
-     * If the current track is already official audio or local audio, simply resumes audio playback.
+     * Seamlessly hands off the exact audio of the currently playing video (official MV, cover,
+     * unofficial upload, or local/offline video) to the foreground OrngPlaybackService at the exact
+     * playback position so users can keep listening while navigating anywhere in the app or outside it.
      */
-    fun switchCurrentTrackToOfficialAudio(resumePositionMs: Long = -1L) {
-        ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
-        StreamPlaybackModeController.lockAudioOnly(mediaController)
+    fun continueVideoAudioInBackground(
+        resumePositionMs: Long = -1L,
+        onlyIfPlaying: Boolean = false
+    ) {
+        val handover = ActiveNativePlayerCoordinator.captureAndStopActiveVideoPlayer()
+        if (onlyIfPlaying && handover?.wasPlaying != true) return
         val curTrack = _playback.value.currentTrack
         val curSession = _nativeStreamSession.value
+        val exactPos = when {
+            resumePositionMs > 0L -> resumePositionMs
+            handover != null && handover.positionMs > 0L -> handover.positionMs
+            else -> 0L
+        }
+
+        StreamPlaybackModeController.lockAudioOnly(mediaController)
         _nativeStreamSession.value = curSession.copy(
             isTheaterOpen = false,
             isVideoMode = false,
@@ -756,28 +790,50 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         )
         if (curTrack == null) return
 
-        // Local file or non-YouTube track: simply resume audio playback at the matching position
-        if (!curTrack.id.startsWith("yt_")) {
-            if (resumePositionMs > 0L) seekTo(resumePositionMs)
-            if (!_playback.value.isPlaying) togglePlayPause()
-            return
-        }
-
-        val currentVid = curTrack.id.removePrefix("yt_")
-        val isUnofficialLocked = com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(currentVid)
-        val wasPlayingVideoTrack = curTrack.genre.equals("Music Video", ignoreCase = true) ||
-            curTrack.codec.equals("NATIVE HD", ignoreCase = true) ||
-            curSession.activeItem?.isVideo == true
-
-        if (!wasPlayingVideoTrack) {
-            // Current track is ALREADY the Official Audio track — just resume it
-            if (resumePositionMs > 0L && curTrack.durationMs > 0L && resumePositionMs < curTrack.durationMs - 1500L) {
-                seekTo(resumePositionMs)
+        // Direct handoff URL from active video player, cached resolved streams, or local video URI
+        val directAudioUrl = handover?.audioUrl?.takeIf { it.isNotBlank() }
+            ?: curSession.resolvedStreams?.audioStreamUrl?.takeIf { it.isNotBlank() }
+            ?: curSession.resolvedStreams?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl?.takeIf { it.isNotBlank() }
+            ?: curTrack.uriString.takeIf {
+                it.startsWith("content://") || it.startsWith("file://") || it.contains("googlevideo.com", ignoreCase = true)
             }
+
+        if (!directAudioUrl.isNullOrBlank()) {
+            val myToken = playbackRequestToken.incrementAndGet()
+            val bgTrack = curTrack.copy(
+                uriString = directAudioUrl,
+                durationMs = handover?.durationMs?.takeIf { it > 0L } ?: curTrack.durationMs,
+                codec = if (curTrack.id.startsWith("yt_")) "VIDEO AUDIO" else curTrack.codec
+            )
+            playTrackInternal(bgTrack, listOf(bgTrack), expectedToken = myToken)
+            if (exactPos > 1_200L) {
+                viewModelScope.launch {
+                    delay(260L)
+                    if (myToken == playbackRequestToken.get()) {
+                        seekTo(exactPos)
+                    }
+                }
+            }
+            return
+        }
+
+        // Local file or non-YouTube track fallback
+        if (!curTrack.id.startsWith("yt_")) {
+            if (exactPos > 0L) seekTo(exactPos)
             if (!_playback.value.isPlaying) togglePlayPause()
             return
         }
 
+        val currentVid = handover?.videoId?.takeIf { it.length == 11 } ?: curTrack.id.removePrefix("yt_")
+        if (currentVid.length == 11) {
+            com.example.orng.online.ExactVideoSelectionLock.lock(
+                videoId = currentVid,
+                title = curTrack.title,
+                artist = curTrack.artist,
+                thumbnailUrl = curTrack.artUri.orEmpty(),
+                isUnofficialUpload = true
+            )
+        }
         val baseItem = curSession.activeItem ?: YtMusicItem(
             videoId = currentVid,
             title = curTrack.title,
@@ -785,18 +841,28 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             album = curTrack.album,
             durationSec = (curTrack.durationMs / 1000L).coerceAtLeast(180L),
             thumbnailUrl = curTrack.artUri.orEmpty(),
-            isVideo = true
+            isVideo = false
         )
-
-        // If unofficial upload, keep exact videoId in audio mode; if Official MV, switch to Official Audio
         playYouTubeMusicItem(
-            item = baseItem.copy(isVideo = !isUnofficialLocked),
+            item = baseItem.copy(videoId = currentVid, isVideo = false),
             openVideo = false
         )
+        if (exactPos > 1_200L) {
+            viewModelScope.launch {
+                delay(900L)
+                if (_playback.value.currentTrack?.id == "yt_$currentVid") {
+                    seekTo(exactPos)
+                }
+            }
+        }
+    }
+
+    fun switchCurrentTrackToOfficialAudio(resumePositionMs: Long = -1L) {
+        continueVideoAudioInBackground(resumePositionMs = resumePositionMs, onlyIfPlaying = false)
     }
 
     fun closeNativeStreamTheater() {
-        switchCurrentTrackToOfficialAudio()
+        continueVideoAudioInBackground(resumePositionMs = -1L, onlyIfPlaying = false)
     }
 
     fun setNativeStreamFullscreen(enabled: Boolean) {
@@ -812,50 +878,107 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val probe = BounzeOnlineService.probeStreamHealth(streamUrl)
             _nativeStreamSession.value = _nativeStreamSession.value.copy(streamHealth = probe)
             var lastMatchedSongKey = ""
+            var lastInStreamEventAt = 0L
 
+            suspend fun handleDetectedIcySong(
+                rawStreamTitle: String,
+                icyArtist: String,
+                icyTitle: String,
+                stationNameFallback: String,
+                songAnchorWallMs: Long,
+                isExactTransition: Boolean
+            ) {
+                val curTrack = _playback.value.currentTrack ?: return
+                if (!curTrack.id.startsWith("stream_")) return
+                val stationName = _nativeStreamSession.value.activeRadioStation?.name
+                    ?: stationNameFallback.ifBlank { curTrack.title }
+                val exactSong = OnlineLyricsRepository.extractExactRadioSong(
+                    icyRawTitle = rawStreamTitle,
+                    icyArtist = icyArtist,
+                    stationName = stationName
+                ) ?: return
+                val key = "${exactSong.artist.lowercase(Locale.US)}|${exactSong.title.lowercase(Locale.US)}"
+                if (key == lastMatchedSongKey) return
+                lastMatchedSongKey = key
+
+                // Clear stale previous-song lyrics IMMEDIATELY on song change so old lyrics never linger
+                com.example.orng.lyrics.LiveRadioLyricsBus.clearSongLyrics(streamUrl)
+                runCatching { dao.upsertLyrics(LyricsEntity(trackId = curTrack.id, lrcText = "", translationText = "", pronunciationText = "")) }
+
+                val lyricRes = OnlineLyricsRepository.fetchLyricsForRadioStream(
+                    icyRawTitle = rawStreamTitle,
+                    icyArtist = icyArtist,
+                    stationName = stationName
+                )
+                if (lyricRes != null && lyricRes.lrcText.isNotBlank()) {
+                    persistThreeLineLyricsForTrack(
+                        trackId = curTrack.id,
+                        lrcText = lyricRes.lrcText,
+                        isWordSynced = lyricRes.isWordSynced,
+                        existingOffsetMs = 0L,
+                        forceReTranslate = true
+                    )
+                    val savedEntity = runCatching { allLyrics.value.firstOrNull { it.trackId == curTrack.id } }.getOrNull()
+                    com.example.orng.lyrics.LiveRadioLyricsBus.publish(
+                        streamUrl = streamUrl,
+                        songTitle = exactSong.title,
+                        songArtist = exactSong.artist,
+                        lrcText = lyricRes.lrcText,
+                        translationText = savedEntity?.translationText?.ifBlank { lyricRes.translationText } ?: lyricRes.translationText,
+                        pronunciationText = savedEntity?.pronunciationText.orEmpty(),
+                        initialAnchorSongMs = 0L,
+                        initialAnchorWallMs = songAnchorWallMs,
+                        isAudioLocked = isExactTransition,
+                        startClockImmediately = true
+                    )
+                }
+            }
+
+            // Tier 1: Real-time push collector directly from ExoPlayer in-stream IcyInfo (sub-second transition accuracy!)
+            launch {
+                com.example.orng.lyrics.LiveRadioLyricsBus.icyEvent.collect { ev ->
+                    if (ev == null || ev.streamUrl != streamUrl) return@collect
+                    lastInStreamEventAt = System.currentTimeMillis()
+                    _nativeStreamSession.value = _nativeStreamSession.value.copy(
+                        radioNowPlaying = com.example.orng.online.IcyNowPlayingInfo(
+                            rawStreamTitle = ev.rawTitle,
+                            artist = ev.artist,
+                            title = ev.title,
+                            stationName = _nativeStreamSession.value.activeRadioStation?.name.orEmpty(),
+                            bitrateKbps = _nativeStreamSession.value.streamHealth?.bitrateKbps ?: 0
+                        )
+                    )
+                    val startWall = (ev.receivedWallMs - ev.bufferLeadMs).coerceAtLeast(1L)
+                    handleDetectedIcySong(
+                        rawStreamTitle = ev.rawTitle,
+                        icyArtist = ev.artist,
+                        icyTitle = ev.title,
+                        stationNameFallback = "",
+                        songAnchorWallMs = startWall,
+                        isExactTransition = ev.isSongTransition
+                    )
+                }
+            }
+
+            // Tier 2: HTTP ICY fallback poller when stream doesn't deliver in-band IcyInfo
             while (isActive) {
                 val curTrack = _playback.value.currentTrack
                 if (curTrack == null || !curTrack.id.startsWith("stream_")) break
-                val icy = BounzeOnlineService.fetchIcyNowPlaying(streamUrl)
-                if (icy != null) {
-                    _nativeStreamSession.value = _nativeStreamSession.value.copy(radioNowPlaying = icy)
-                    val stationName = _nativeStreamSession.value.activeRadioStation?.name
-                        ?: curTrack.title
-                    val exactSong = OnlineLyricsRepository.extractExactRadioSong(
-                        icyRawTitle = icy.rawStreamTitle,
-                        icyArtist = icy.artist,
-                        stationName = stationName
-                    )
-                    if (exactSong != null) {
-                        val key = "${exactSong.artist.lowercase(Locale.US)}|${exactSong.title.lowercase(Locale.US)}"
-                        if (key != lastMatchedSongKey) {
-                            lastMatchedSongKey = key
-                            val lyricRes = OnlineLyricsRepository.fetchLyricsForRadioStream(
-                                icyRawTitle = icy.rawStreamTitle,
-                                icyArtist = icy.artist,
-                                stationName = stationName
-                            )
-                            if (lyricRes != null && lyricRes.lrcText.isNotBlank()) {
-                                persistThreeLineLyricsForTrack(
-                                    trackId = curTrack.id,
-                                    lrcText = lyricRes.lrcText,
-                                    isWordSynced = lyricRes.isWordSynced,
-                                    existingOffsetMs = 0L,
-                                    forceReTranslate = true
-                                )
-                                com.example.orng.lyrics.LiveRadioLyricsBus.publish(
-                                    streamUrl = streamUrl,
-                                    songTitle = exactSong.title,
-                                    songArtist = exactSong.artist,
-                                    lrcText = lyricRes.lrcText,
-                                    translationText = lyricRes.translationText
-                                )
-                            }
-                        }
+                if (System.currentTimeMillis() - lastInStreamEventAt > 18_000L) {
+                    val icy = BounzeOnlineService.fetchIcyNowPlaying(streamUrl)
+                    if (icy != null) {
+                        _nativeStreamSession.value = _nativeStreamSession.value.copy(radioNowPlaying = icy)
+                        handleDetectedIcySong(
+                            rawStreamTitle = icy.rawStreamTitle,
+                            icyArtist = icy.artist,
+                            icyTitle = icy.title,
+                            stationNameFallback = icy.stationName,
+                            songAnchorWallMs = System.currentTimeMillis(),
+                            isExactTransition = false
+                        )
                     }
-                    // Never wipe existing radio lyrics on a transient station jingle or empty ICY frame
                 }
-                delay(12_000L)
+                delay(10_000L)
             }
         }
     }
@@ -863,6 +986,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private fun stopIcyMetadataPolling() {
         icyPollJob?.cancel()
         icyPollJob = null
+        com.example.orng.lyrics.LiveRadioLyricsBus.clear()
     }
 
     private fun loadDeletedTrackKeys(): Set<String> = runCatching {
@@ -1493,11 +1617,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         if (mode != null) {
             OrngPlaybackService.karaokeProcessor.setMode(mode)
         }
+        val activeModeName = mode?.name ?: OrngPlaybackService.karaokeProcessor.getConfig().mode.name
         viewModelScope.launch {
             prefs.update {
                 it.copy(
                     karaokeStrength = clamped,
-                    karaokeMode = mode?.name ?: it.karaokeMode
+                    karaokeMode = activeModeName
                 )
             }
         }
@@ -1511,7 +1636,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     karaokeStrength = cfg.strength,
                     karaokeMode = preset.mode.name,
-                    karaokePresetId = preset.id
+                    karaokePresetId = preset.id,
+                    karaokeBassPreserve = preset.bassPreserve,
+                    karaokeAirPreserve = preset.airPreserve,
+                    karaokeFormantDepth = preset.formantNotchDepth,
+                    karaokeTransientGuard = preset.transientGuardAmount
                 )
             }
         }
@@ -1964,7 +2093,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     videoId = qItem.videoId,
                     title = qItem.title,
                     artist = qItem.artist,
-                    thumbnailUrl = qItem.thumbnailUrl
+                    thumbnailUrl = qItem.thumbnailUrl,
+                    isUnofficialUpload = com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(qItem)
                 )
             }
         }
@@ -2131,6 +2261,24 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 volume = restoredVol
             )
 
+            // Lock unofficial / cover / remix / fancam uploads synchronously BEFORE opening player or theater
+            val earlyUnofficialUpload = initialVideoId != null && (
+                com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(initialVideoId) ||
+                    com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(item) ||
+                    com.example.orng.online.TrackVersionGuard.extractVariants(item.title).any {
+                        it in setOf("cover", "remix", "slowed", "sped_up", "acoustic", "live", "instrumental")
+                    }
+                )
+            if (earlyUnofficialUpload && initialVideoId != null) {
+                com.example.orng.online.ExactVideoSelectionLock.lock(
+                    videoId = initialVideoId,
+                    title = item.title,
+                    artist = item.artist,
+                    thumbnailUrl = item.thumbnailUrl,
+                    isUnofficialUpload = true
+                )
+            }
+
             onReadyOpenPlayer(openVideo)
 
             val isSpecificAlbumTrack = !openVideo && !item.isVideo && item.album.isNotBlank() &&
@@ -2197,7 +2345,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         com.example.orng.online.TrackVersionGuard.isVersionCompatible(versionSpec, cVer)
                     }
                     val pool = compatible.ifEmpty { sameArtistSongs }.ifEmpty { songs }
-                    com.example.orng.online.TrackVersionGuard.pickBestVersionMatch(versionSpec, targetArtist, pool)
+                    // Pass pure targetTitle (not album-concatenated versionSpec) so exact single-word titles like "Star" never lose to "Wish Upon a Star"
+                    com.example.orng.online.TrackVersionGuard.pickBestVersionMatch(targetTitle, targetArtist, pool)
                         ?.let { hit ->
                             hit.copy(
                                 title = targetTitle,
@@ -2940,9 +3089,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun updateSettings(transform: (OrngSettingsState) -> OrngSettingsState) {
+        val next = transform(settings.value)
+        _optimisticSettings.value = next
         viewModelScope.launch {
-            prefs.update(transform)
-            pushWidgets()
+            prefs.update { next }
+            _optimisticSettings.value = null
+            launch { pushWidgets() }
         }
     }
 
@@ -2999,13 +3151,52 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun updateArtTintForTrack(track: TrackEntity) {
         viewModelScope.launch(Dispatchers.IO) {
-            val bmp = loadTrackBitmap(track)
+            var activeTrack = track
+            // Automatically upgrade legacy low-res 512px cached local covers to native lossless HD covers
+            if (track.isLocalFile && !track.uriString.isBlank() &&
+                (track.artUri.isNullOrBlank() || !track.artUri.endsWith("_hd.jpg"))
+            ) {
+                runCatching {
+                    val mmr = android.media.MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(context, Uri.parse(track.uriString))
+                        val bytes = mmr.embeddedPicture
+                        if (bytes != null && bytes.size > 1024) {
+                            val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
+                            val hdFile = File(coversDir, "${track.id}_hd.jpg")
+                            val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                            android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                            val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                            if (maxDim in 1..2048 && bytes.size <= 4_500_000) {
+                                java.io.FileOutputStream(hdFile).use { it.write(bytes) }
+                            } else {
+                                com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 1440)?.let { hdBmp ->
+                                    java.io.FileOutputStream(hdFile).use { hdBmp.compress(Bitmap.CompressFormat.JPEG, 95, it) }
+                                    hdBmp.recycle()
+                                }
+                            }
+                            if (hdFile.exists() && hdFile.length() > 1024L) {
+                                val hdUri = Uri.fromFile(hdFile).toString()
+                                val upgraded = track.copy(artUri = hdUri)
+                                db.trackDao().upsertTrack(upgraded)
+                                activeTrack = upgraded
+                                if (_playback.value.currentTrack?.id == track.id) {
+                                    _playback.value = _playback.value.copy(currentTrack = upgraded)
+                                }
+                            }
+                        }
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
+                }
+            }
+            val bmp = loadTrackBitmap(activeTrack)
             val base = activePalette.value
             if (bmp != null) {
                 _extractedArtTheme.value = AlbumArtPastelExtractor.extractPastelTheme(bmp, base)
             } else {
-                val seed = AlbumArtPastelExtractor.hexToColor(track.artSeedColorHex, OrngThemes.LavenderMilk.accent2)
-                val acc = AlbumArtPastelExtractor.hexToColor(track.artAccentColorHex, OrngThemes.LavenderMilk.accent)
+                val seed = AlbumArtPastelExtractor.hexToColor(activeTrack.artSeedColorHex, OrngThemes.LavenderMilk.accent2)
+                val acc = AlbumArtPastelExtractor.hexToColor(activeTrack.artAccentColorHex, OrngThemes.LavenderMilk.accent)
                 _extractedArtTheme.value = base.copy(accent = acc, accent2 = seed)
             }
         }
@@ -3993,22 +4184,31 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             _playback.value = _playback.value.copy(pomodoroRunning = false)
             viewModelScope.launch { pushWidgets() }
         } else {
-            _playback.value = _playback.value.copy(pomodoroRunning = true)
+            val startRem = _playback.value.pomodoroRemainingSec.coerceAtLeast(1)
+            val endRealtimeMs = android.os.SystemClock.elapsedRealtime() + startRem * 1000L
+            _playback.value = _playback.value.copy(
+                pomodoroRunning = true,
+                pomodoroTotalSec = _playback.value.pomodoroTotalSec.coerceAtLeast(startRem)
+            )
             pomodoroJob?.cancel()
             pomodoroJob = viewModelScope.launch {
-                while (_playback.value.pomodoroRemainingSec > 0) {
-                    delay(1000L)
-                    _playback.value = _playback.value.copy(
-                        pomodoroRemainingSec = (_playback.value.pomodoroRemainingSec - 1).coerceAtLeast(0)
-                    )
-                    if (_playback.value.pomodoroRemainingSec % 15 == 0) pushWidgets()
+                while (isActive) {
+                    val leftSec = (((endRealtimeMs - android.os.SystemClock.elapsedRealtime()) + 499L) / 1000L).toInt().coerceAtLeast(0)
+                    if (leftSec != _playback.value.pomodoroRemainingSec) {
+                        _playback.value = _playback.value.copy(pomodoroRemainingSec = leftSec)
+                        if (leftSec % 5 == 0) pushWidgets()
+                    }
+                    if (leftSec <= 0) break
+                    delay(250L)
                 }
+                val defaultSec = settings.value.pomodoroMinutes.coerceAtLeast(1) * 60
                 _playback.value = _playback.value.copy(
                     pomodoroRunning = false,
-                    pomodoroRemainingSec = settings.value.pomodoroMinutes * 60,
+                    pomodoroRemainingSec = defaultSec,
+                    pomodoroTotalSec = defaultSec,
                     pomodoroSessionsCompleted = _playback.value.pomodoroSessionsCompleted + 1
                 )
-                showToast("Study focus session complete!")
+                showToast("Focus session complete! Take a breather.")
                 pushWidgets()
             }
         }
@@ -4016,10 +4216,12 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun resetPomodoro(minutes: Int = settings.value.pomodoroMinutes) {
         pomodoroJob?.cancel()
-        viewModelScope.launch { prefs.update { it.copy(pomodoroMinutes = minutes) } }
+        val safeMins = minutes.coerceIn(1, 180)
+        viewModelScope.launch { prefs.update { it.copy(pomodoroMinutes = safeMins) } }
         _playback.value = _playback.value.copy(
             pomodoroRunning = false,
-            pomodoroRemainingSec = minutes * 60
+            pomodoroRemainingSec = safeMins * 60,
+            pomodoroTotalSec = safeMins * 60
         )
         viewModelScope.launch { pushWidgets() }
     }
@@ -4055,7 +4257,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 } ?: error("Cannot read font file")
                 com.example.ui.theme.OrngFonts.invalidateImportedFontCache()
             }.onSuccess {
-                showToast("Installed TT Bluescreens local font!")
+                updateSettings {
+                    it.copy(
+                        fontPairingId = com.example.ui.theme.FontPairing.TT_BLUESCREENS_INTER.id,
+                        autoThemeFont = false
+                    )
+                }
+                showToast("Installed & activated TT Bluescreens local font!")
             }.onFailure {
                 showToast("Font import failed: ${it.message}")
             }

@@ -162,8 +162,8 @@ fun LaunchWalkthroughScreen(
 
         Column(
             modifier = Modifier
-                .fillMaxSize()
                 .widthIn(max = 860.dp)
+                .fillMaxSize()
         ) {
             // 1. solid neo-brutalist header with interactive step pills
             Column(
@@ -201,7 +201,18 @@ fun LaunchWalkthroughScreen(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    NeoBrutalGeometricWaveRow()
+                    BounzeMascotCanvas(
+                        mood = when (step) {
+                            0 -> BounzyMood.WAVE_GREETING
+                            1 -> BounzyMood.PAINTING_STUDIO
+                            2 -> BounzyMood.DJ_SCRATCH
+                            3 -> BounzyMood.SINGING_KARAOKE
+                            else -> BounzyMood.CELEBRATE
+                        },
+                        accentColor = Color(0xFFCCFF00),
+                        secondaryColor = Color(0xFFFF9DE2),
+                        modifier = Modifier.size(54.dp)
+                    )
                 }
 
                 // Tappable Step Indicators

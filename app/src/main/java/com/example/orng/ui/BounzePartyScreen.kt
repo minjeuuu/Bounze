@@ -47,6 +47,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.SkipNext
+import androidx.compose.material.icons.rounded.SkipPrevious
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -710,9 +711,19 @@ fun BounzePartyScreen(
                                         .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    if (partyState.nowPlaying.artUri.isNotBlank()) {
+                                    val resolvedPartyArt = remember(partyState.nowPlaying.artUri, partyState.role, partyState.hostIp, partyState.hostPort, partyState.nowPlaying.trackId) {
+                                        val raw = partyState.nowPlaying.artUri
+                                        if (partyState.role == BounzePartyRole.GUEST &&
+                                            partyState.hostIp.isNotBlank() &&
+                                            partyState.hostPort > 0 &&
+                                            (raw.isBlank() || raw.startsWith("file://") || raw.startsWith("content://") || raw.startsWith("/"))
+                                        ) {
+                                            "http://${partyState.hostIp}:${partyState.hostPort}/cover?t=${partyState.nowPlaying.trackId.hashCode()}"
+                                        } else raw
+                                    }
+                                    if (resolvedPartyArt.isNotBlank()) {
                                         AsyncImage(
-                                            model = partyState.nowPlaying.artUri,
+                                            model = resolvedPartyArt,
                                             contentDescription = partyState.nowPlaying.title,
                                             contentScale = ContentScale.Crop,
                                             modifier = Modifier.fillMaxSize()
@@ -740,6 +751,17 @@ fun BounzePartyScreen(
                                 if (partyState.role == BounzePartyRole.HOST || partyState.allowGuestControl) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                                         NeoBrutalCircleButton(
+                                            onClick = { BounzePartyEngine.sendGuestPlaybackControl("PREV") },
+                                            bgColor = tokens.palette.surface2,
+                                            size = 38.dp
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.SkipPrevious,
+                                                contentDescription = "Previous",
+                                                tint = tokens.palette.ink
+                                            )
+                                        }
+                                        NeoBrutalCircleButton(
                                             onClick = {
                                                 BounzePartyEngine.sendGuestPlaybackControl(
                                                     if (partyState.nowPlaying.isPlaying) "PAUSE" else "PLAY"
@@ -757,7 +779,7 @@ fun BounzePartyScreen(
                                         NeoBrutalCircleButton(
                                             onClick = { BounzePartyEngine.sendGuestPlaybackControl("NEXT") },
                                             bgColor = Color(0xFFFFD84D),
-                                            size = 42.dp
+                                            size = 38.dp
                                         ) {
                                             Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color(0xFF111111))
                                         }
@@ -797,7 +819,37 @@ fun BounzePartyScreen(
                                 }
                             }
 
-                            // Live Reaction Stamps (Zero Emojis — Crisp Neo-Brutal Comic Pills!)
+                            val livePartyLyric = com.example.orng.widgets.WidgetSyncManager.liveLyricCurrent
+                            if (partyState.nowPlaying.durationMs > 0L) {
+                                val prog = (partyState.nowPlaying.positionMs.toFloat() / partyState.nowPlaying.durationMs.toFloat()).coerceIn(0f, 1f)
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    androidx.compose.material3.LinearProgressIndicator(
+                                        progress = { prog },
+                                        modifier = Modifier.fillMaxWidth().height(6.dp).clip(RoundedCornerShape(3.dp)),
+                                        color = Color(0xFFCCFF00),
+                                        trackColor = tokens.palette.surface2
+                                    )
+                                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+                                        Text(
+                                            text = if (partyState.role == BounzePartyRole.GUEST) "SYNC DRIFT: ${kotlin.math.abs(partyState.lastSyncDriftMs)}ms" else "HOST MASTER CLOCK",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 9.sp),
+                                            color = tokens.palette.inkMuted
+                                        )
+                                        if (livePartyLyric.isNotBlank()) {
+                                            Text(
+                                                text = livePartyLyric,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                                color = tokens.palette.accent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.weight(1f).padding(start = 10.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Live Reaction Stamps
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)

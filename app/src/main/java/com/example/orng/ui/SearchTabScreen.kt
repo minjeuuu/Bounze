@@ -44,10 +44,12 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
@@ -334,7 +336,11 @@ private object SearchRelevanceRanker {
                 upgradedItem.isVideo ||
                 videoIndicatorTerms.any { kw -> rawLower.contains(kw) }
 
-            val normalizedKey = "${normArtist.take(24)}|${normTitle.take(36)}|$looksLikeVideo"
+            val normalizedKey = if (upgradedItem.videoId.length == 11) {
+                "vid_${upgradedItem.videoId}|$looksLikeVideo"
+            } else {
+                "${normArtist.take(24)}|${normTitle.take(36)}|$looksLikeVideo"
+            }
             if (!seenTrackKeys.add(normalizedKey)) return@mapNotNull null
 
             Triple(upgradedItem.copy(isVideo = looksLikeVideo), score, looksLikeVideo)
@@ -347,13 +353,11 @@ private object SearchRelevanceRanker {
             return emptyList<YtMusicItem>() to vids
         }
 
+        // Keep both official studio releases (ranked highest) and non-official covers/live/alternates accessible
         val tracks = scored
-            .filter { !it.third && it.second > 0 }
+            .filter { !it.third }
             .sortedByDescending { it.second }
             .map { it.first }
-            .ifEmpty {
-                scored.filter { !it.third }.sortedByDescending { it.second }.map { it.first }
-            }
 
         val videos = scored
             .filter { it.third }
@@ -2562,56 +2566,70 @@ fun SearchTabScreen(
             item { Spacer(Modifier.height(28.dp)) }
         }
 
-        // Full-bleed online album detail overlay
+        // Full-screen online album detail modal
         activeOnlineAlbum?.let { album ->
-            StreamAlbumDetailScreen(
-                album = album,
-                onBack = {
+            BounzeFullBleedDialog(
+                onDismissRequest = {
                     activeOnlineAlbum = null
                     if (albumReturnArtist != null) {
                         activeOnlineArtist = albumReturnArtist
                         albumReturnArtist = null
                     }
-                },
-                onPlayTrack = { track, _ ->
-                    onPlayYouTubeAudio(track)
-                },
-                onPlayVideo = { video ->
-                    onWatchYouTubeVideo(video.copy(isVideo = true))
-                },
-                onOpenArtist = { artist ->
-                    albumReturnArtist = null
-                    activeOnlineAlbum = null
-                    activeOnlineArtist = artist
-                },
-                onLongPressTrack = { track ->
-                    longPressedItem = track
                 }
-            )
+            ) {
+                StreamAlbumDetailScreen(
+                    album = album,
+                    onBack = {
+                        activeOnlineAlbum = null
+                        if (albumReturnArtist != null) {
+                            activeOnlineArtist = albumReturnArtist
+                            albumReturnArtist = null
+                        }
+                    },
+                    onPlayTrack = { track, _ ->
+                        onPlayYouTubeAudio(track)
+                    },
+                    onPlayVideo = { video ->
+                        onWatchYouTubeVideo(video.copy(isVideo = true))
+                    },
+                    onOpenArtist = { artist ->
+                        albumReturnArtist = null
+                        activeOnlineAlbum = null
+                        activeOnlineArtist = artist
+                    },
+                    onLongPressTrack = { track ->
+                        longPressedItem = track
+                    }
+                )
+            }
         }
 
-        // Full-bleed online artist detail overlay
+        // Full-screen online artist detail modal
         activeOnlineArtist?.let { artist ->
-            StreamArtistDetailScreen(
-                artist = artist,
-                onBack = {
-                    activeOnlineArtist = null
-                },
-                onPlayTrack = { track, _ ->
-                    onPlayYouTubeAudio(track)
-                },
-                onOpenAlbum = { album ->
-                    albumReturnArtist = artist
-                    activeOnlineArtist = null
-                    activeOnlineAlbum = album
-                },
-                onPlayVideo = { video ->
-                    onWatchYouTubeVideo(video.copy(isVideo = true))
-                },
-                onLongPressTrack = { track ->
-                    longPressedItem = track
-                }
-            )
+            BounzeFullBleedDialog(
+                onDismissRequest = { activeOnlineArtist = null }
+            ) {
+                StreamArtistDetailScreen(
+                    artist = artist,
+                    onBack = {
+                        activeOnlineArtist = null
+                    },
+                    onPlayTrack = { track, _ ->
+                        onPlayYouTubeAudio(track)
+                    },
+                    onOpenAlbum = { album ->
+                        albumReturnArtist = artist
+                        activeOnlineArtist = null
+                        activeOnlineAlbum = album
+                    },
+                    onPlayVideo = { video ->
+                        onWatchYouTubeVideo(video.copy(isVideo = true))
+                    },
+                    onLongPressTrack = { track ->
+                        longPressedItem = track
+                    }
+                )
+            }
         }
 
         // Loading overlay while resolving album / artist from long-press
@@ -2646,16 +2664,24 @@ fun SearchTabScreen(
         ModalBottomSheet(
             onDismissRequest = { longPressedItem = null },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+            sheetMaxWidth = 620.dp,
             containerColor = tokens.palette.bg,
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            dragHandle = null
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0) }
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
-                    .padding(16.dp)
-                    .navigationBarsPadding(),
+                    .verticalScroll(rememberScrollState())
+                    .navigationBarsPadding()
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(
@@ -2934,6 +2960,7 @@ fun SearchTabScreen(
                 }
 
                 Spacer(Modifier.height(6.dp))
+            }
             }
         }
     }

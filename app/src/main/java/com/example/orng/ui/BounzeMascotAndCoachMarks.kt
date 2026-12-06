@@ -964,8 +964,7 @@ fun BounzeMascotCanvas(
                 else -> accentColor
             }
         }
-        // Never allow a dark/black accentColor to vanish Bounzy's body in dark mode
-        val effectiveBodyColor = if (isDarkMode && (rawBodyColor.red * 0.299f + rawBodyColor.green * 0.587f + rawBodyColor.blue * 0.114f) < 0.35f) {
+        val effectiveBodyColor = if (isDarkMode && (rawBodyColor.red * 0.299f + rawBodyColor.green * 0.587f + rawBodyColor.blue * 0.114f) < 0.48f) {
             Color(0xFFCCFF00)
         } else {
             rawBodyColor
@@ -1152,10 +1151,10 @@ fun BounzeMascotCanvas(
             if (isDarkMode) {
                 drawRoundRect(
                     color = limbStrokeColor,
-                    topLeft = Offset(bodyLeft - strokeW * 0.32f, bodyTop - strokeW * 0.32f),
-                    size = Size(bodyW + strokeW * 0.64f, bodyH + strokeW * 0.64f),
+                    topLeft = Offset(bodyLeft - strokeW * 0.62f, bodyTop - strokeW * 0.62f),
+                    size = Size(bodyW + strokeW * 1.24f, bodyH + strokeW * 1.24f),
                     cornerRadius = bodyCorner,
-                    style = Stroke(width = strokeW * 0.72f)
+                    style = Stroke(width = strokeW * 1.15f)
                 )
             }
             drawRoundRect(
@@ -2096,12 +2095,20 @@ fun BounzeMascotNavPeek(
 
 // Real target-anchored poweramp-style coach marks with exact curved arrows
 
-object BounzeCoachAnchorRegistry {
-    private val anchors = mutableStateMapOf<String, Rect>()
+data class CoachAnchorBounds(
+    val rect: Rect,
+    val unclippedW: Float,
+    val unclippedH: Float
+)
 
-    fun register(id: String, rect: Rect) {
-        if (rect.width > 1f && rect.height > 1f) {
-            anchors[id] = rect
+object BounzeCoachAnchorRegistry {
+    private val anchors = mutableStateMapOf<String, CoachAnchorBounds>()
+
+    fun register(id: String, rect: Rect, unclippedW: Float, unclippedH: Float) {
+        if (rect.width > 2f && rect.height > 2f && unclippedW > 2f && unclippedH > 2f) {
+            anchors[id] = CoachAnchorBounds(rect, unclippedW, unclippedH)
+        } else {
+            anchors.remove(id)
         }
     }
 
@@ -2109,7 +2116,9 @@ object BounzeCoachAnchorRegistry {
         anchors.remove(id)
     }
 
-    fun get(id: String?): Rect? = if (id.isNullOrBlank()) null else anchors[id]
+    fun get(id: String?): Rect? = if (id.isNullOrBlank()) null else anchors[id]?.rect
+
+    fun getBounds(id: String?): CoachAnchorBounds? = if (id.isNullOrBlank()) null else anchors[id]
 }
 
 fun Modifier.coachAnchor(id: String): Modifier = composed {
@@ -2118,7 +2127,16 @@ fun Modifier.coachAnchor(id: String): Modifier = composed {
     }
     this.onGloballyPositioned { coords ->
         if (coords.isAttached) {
-            BounzeCoachAnchorRegistry.register(id, coords.boundsInWindow())
+            val r = coords.boundsInWindow()
+            val uw = coords.size.width.toFloat()
+            val uh = coords.size.height.toFloat()
+            if (r.width > 2f && r.height > 2f) {
+                BounzeCoachAnchorRegistry.register(id, r, uw, uh)
+            } else {
+                BounzeCoachAnchorRegistry.unregister(id)
+            }
+        } else {
+            BounzeCoachAnchorRegistry.unregister(id)
         }
     }
 }
@@ -2229,7 +2247,7 @@ object BounzeCoachMarkStore {
         ),
         BounzeCoachStep(
             title = "Bouncy Dock + Dice Drop!",
-            description = "Jump between Library, Equalizer, Search & Studio Hub — or hit the Dice to spin a surprise track anytime!",
+            description = "Jump between Library, Equalizer, Search & Studio Hub, or tap the Dice to spin a surprise track anytime.",
             arrowDirection = CoachArrowDirection.DOWN_CENTER,
             badge = "NAVIGATION",
             anchorId = "coach_bottom_dock",
@@ -2239,12 +2257,20 @@ object BounzeCoachMarkStore {
 
     val libraryEmptySteps = listOf(
         BounzeCoachStep(
-            title = "Scan or Import Your Music!",
-            description = "Tap Scan to instantly index all your local audio tracks, folders, album covers, and synced LRC files!",
+            title = "Scan Your Device Music",
+            description = "Tap Scan to index all local audio tracks, folders, HD covers, and synced LRC files automatically.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
-            badge = "GET STARTED",
+            badge = "SCAN",
             anchorId = "coach_library_scan",
             mascotMood = BounzyMood.EXCITED_JUMP
+        ),
+        BounzeCoachStep(
+            title = "Or Import Individual Files",
+            description = "Pick any FLAC, MP3, WAV, or M4A audio file directly from device storage.",
+            arrowDirection = CoachArrowDirection.UP_CENTER,
+            badge = "IMPORT",
+            anchorId = "coach_library_import",
+            mascotMood = BounzyMood.WINK_GUIDE
         )
     )
 
@@ -2608,8 +2634,8 @@ object BounzeCoachMarkStore {
 
     val creativeStudioSteps = listOf(
         BounzeCoachStep(
-            title = "Artist Filter & Source Cover Picker",
-            description = "Pick an artist chip up top to keep tracks 100% artist-accurate, then search and pick any cover art for Receipts, Obi Strips, Posters & Photocards!",
+            title = "Track, Artist & Album Picker",
+            description = "Choose any Track, Artist, or Album up top to scope all 8 print templates cleanly.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "CREATIVE LAB",
             anchorId = "coach_creative_header",
@@ -2617,7 +2643,7 @@ object BounzeCoachMarkStore {
         ),
         BounzeCoachStep(
             title = "8 Brutalist Print Templates",
-            description = "Switch between Receipt, Photocard, Obi Strip, Poster, Cassette J-Card, Vinyl Label, Ticket Stub & Lyric Card!",
+            description = "Switch between Receipt, Vinyl Obi, Poster, Polaroid, Stickers, Riso Lab, Side A/B & CD Case.",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "TEMPLATES",
             anchorId = "coach_creative_templates",
@@ -2690,9 +2716,10 @@ fun BounzeCoachMarkOverlay(
     ) {
         val rootW = constraints.maxWidth.toFloat().coerceAtLeast(1f)
         val rootH = constraints.maxHeight.toFloat().coerceAtLeast(1f)
-        val safeTopPx = with(density) { 42.dp.toPx() }
+        val safeTopPx = with(density) { 46.dp.toPx() }
         val safeBottomPx = with(density) { 36.dp.toPx() }
-        val safeViewportBottomPx = rootH - with(density) { 96.dp.toPx() }
+        // Account for floating capsule dock + mini-player occlusion so hidden bottom targets never fire early
+        val safeViewportBottomPx = rootH - with(density) { 156.dp.toPx() }
         val gapPx = with(density) { 64.dp.toPx() }
 
         val visibleUnseenSteps = steps.filter { s ->
@@ -2701,17 +2728,21 @@ fun BounzeCoachMarkOverlay(
                 (effectiveNonce == 0 && (BounzeCoachMarkStore.hasSeen(context, stepKey) || BounzeCoachMarkStore.hasSeen(context, screenId)))
             if (alreadySeen) return@filter false
             val aid = s.anchorId ?: return@filter true
-            val r = BounzeCoachAnchorRegistry.get(aid) ?: return@filter false
+            val bounds = BounzeCoachAnchorRegistry.getBounds(aid) ?: return@filter false
+            val r = bounds.rect
             if (r.width <= 4f || r.height <= 4f) return@filter false
             val localTop = r.top - overlayWindowOrigin.y
             val localBottom = r.bottom - overlayWindowOrigin.y
             val localLeft = r.left - overlayWindowOrigin.x
             val localRight = r.right - overlayWindowOrigin.x
-            // Require at least 80% of the target button/knob to be comfortably INSIDE the safe viewport
+            // Compare visible region against UNCLIPPED target dimensions so a 6px scrolled-out peek NEVER passes!
             val visTop = maxOf(localTop, safeTopPx * 0.5f)
             val visBottom = minOf(localBottom, safeViewportBottomPx)
-            val visibleFrac = ((visBottom - visTop) / r.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
-            visibleFrac >= 0.80f && localRight > 12f && localLeft < rootW - 12f
+            val visLeft = maxOf(localLeft, 8f)
+            val visRight = minOf(localRight, rootW - 8f)
+            val visibleHFrac = ((visBottom - visTop).coerceAtLeast(0f) / bounds.unclippedH.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            val visibleWFrac = ((visRight - visLeft).coerceAtLeast(0f) / bounds.unclippedW.coerceAtLeast(1f)).coerceIn(0f, 1f)
+            visibleHFrac >= 0.85f && visibleWFrac >= 0.80f
         }
         if (visibleUnseenSteps.isEmpty()) return@BoxWithConstraints
 
@@ -2720,6 +2751,22 @@ fun BounzeCoachMarkOverlay(
         val stepIndex = 0
         val activeSteps = visibleUnseenSteps
         val rawWindowAnchor = BounzeCoachAnchorRegistry.get(step.anchorId)
+
+        fun advanceCurrentStep() {
+            val stepKey = "${screenId}__${step.anchorId ?: step.title}"
+            BounzeCoachMarkStore.markSeen(context, stepKey)
+            val nextDismissed = dismissedKeys + stepKey
+            dismissedKeys = nextDismissed
+            // Only mark the whole screen complete once ALL steps (including below-the-fold scrolled controls!) are seen
+            val allScreenStepsSeen = steps.all { st ->
+                val k = "${screenId}__${st.anchorId ?: st.title}"
+                k in nextDismissed || BounzeCoachMarkStore.hasSeen(context, k)
+            }
+            if (allScreenStepsSeen) {
+                BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
+                screenDoneLocally = true
+            }
+        }
 
         Box(
             modifier = Modifier
@@ -2730,13 +2777,7 @@ fun BounzeCoachMarkOverlay(
                     indication = null
                 ) {
                     view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
-                    val stepKey = "${screenId}__${step.anchorId ?: step.title}"
-                    BounzeCoachMarkStore.markSeen(context, stepKey)
-                    dismissedKeys = dismissedKeys + stepKey
-                    if (isLast) {
-                        BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
-                        screenDoneLocally = true
-                    }
+                    advanceCurrentStep()
                 }
         ) {
         // Convert window-space anchor rect into this overlay's exact local canvas space
@@ -2884,22 +2925,17 @@ fun BounzeCoachMarkOverlay(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        // Bright warm-cream Neo-Brutalist avatar frame so Bounzy's ink body, headphones,
-                        // arms & legs are 100% vividly visible on the dark coach tooltip in BOTH Light & Dark themes
+                        // Direct Bounzy mascot with white sticker outline (no white box background)
                         Box(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(Color(0xFFFFFBF0))
-                                .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(16.dp)),
+                            modifier = Modifier.size(62.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             BounzeMascotCanvas(
                                 mood = step.mascotMood,
                                 accentColor = Color(0xFFCCFF00),
                                 secondaryColor = Color(0xFFFF9DE2),
-                                forceLightRim = false,
-                                modifier = Modifier.size(52.dp)
+                                forceLightRim = true,
+                                modifier = Modifier.size(58.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
@@ -2977,13 +3013,7 @@ fun BounzeCoachMarkOverlay(
                                 .background(Color(0xFFCCFF00))
                                 .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                                 .bouncyClick {
-                                    val stepKey = "${screenId}__${step.anchorId ?: step.title}"
-                                    BounzeCoachMarkStore.markSeen(context, stepKey)
-                                    dismissedKeys = dismissedKeys + stepKey
-                                    if (isLast) {
-                                        BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
-                                        screenDoneLocally = true
-                                    }
+                                    advanceCurrentStep()
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {

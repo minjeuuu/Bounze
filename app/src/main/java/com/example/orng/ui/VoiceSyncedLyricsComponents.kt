@@ -283,21 +283,30 @@ fun VoiceSyncedSyllableLine(
 
     val progress = snapshot.voiceAdjustedProgress
     val horizontalArrangement = when (textAlign) {
-        TextAlign.Center -> Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally)
-        TextAlign.End -> Arrangement.spacedBy(6.dp, Alignment.End)
-        else -> Arrangement.spacedBy(6.dp, Alignment.Start)
+        TextAlign.Center -> Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+        TextAlign.End -> Arrangement.spacedBy(4.dp, Alignment.End)
+        else -> Arrangement.spacedBy(4.dp, Alignment.Start)
     }
 
     FlowRow(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = horizontalArrangement,
-        verticalArrangement = Arrangement.spacedBy(4.dp)
+        verticalArrangement = Arrangement.spacedBy(3.dp)
     ) {
+        var flatSylCounter = 0
         plan.words.forEach { word ->
-            val wordIsActive = word.wordIndex == snapshot.activeWordIndex
-            val wordIsSung = progress >= word.endFrac && !wordIsActive
+            val wordStartFlat = flatSylCounter
+            val wordEndFlat = wordStartFlat + word.syllables.size - 1
+            flatSylCounter += word.syllables.size
+
+            val wordIsActive = word.wordIndex == snapshot.activeWordIndex ||
+                (snapshot.activeSyllableIndex in wordStartFlat..wordEndFlat)
+            val wordIsSung = !wordIsActive && (
+                (snapshot.activeWordIndex > word.wordIndex) ||
+                    progress >= word.endFrac
+                )
             val wordScale by animateFloatAsState(
-                targetValue = if (wordIsActive) 1.07f + (snapshot.vocalEnergy * 0.05f) else 1.0f,
+                targetValue = if (wordIsActive) 1.05f + (snapshot.vocalEnergy * 0.04f) else 1.0f,
                 animationSpec = spring(
                     dampingRatio = Spring.DampingRatioMediumBouncy,
                     stiffness = Spring.StiffnessMedium
@@ -314,7 +323,7 @@ fun VoiceSyncedSyllableLine(
                         }
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = word.text,
@@ -332,19 +341,29 @@ fun VoiceSyncedSyllableLine(
                     )
                 }
             } else {
-                // Whole-word highlight pill + smooth internal syllable illumination:
-                // Eliminates mid-syllable BackgroundColorSpan glyph clipping and kerning jitter (e.g. "Qa|mi")
+                // Smooth continuous per-syllable sweep using snapshot.activeSyllableIndex + activeSyllableFill
+                // Unified with activeWordIndex so Viterbi lock and visual sweep never desync
                 val styledWord = buildAnnotatedString {
-                    word.syllables.forEach { syl ->
-                        val sylSung = progress >= syl.endFrac
-                        val sylActive = progress >= syl.startFrac && progress < syl.endFrac
+                    word.syllables.forEachIndexed { localIdx, syl ->
+                        val flatIdx = wordStartFlat + localIdx
+                        val sylSung = flatIdx < snapshot.activeSyllableIndex || progress >= syl.endFrac
+                        val sylCurrent = flatIdx == snapshot.activeSyllableIndex ||
+                            (progress >= syl.startFrac && progress < syl.endFrac)
+                        val fillFrac = when {
+                            sylSung -> 1f
+                            sylCurrent -> snapshot.activeSyllableFill.coerceIn(0.25f, 1f)
+                            else -> 0f
+                        }
                         val sylColor = when {
-                            wordIsActive && (sylSung || sylActive) -> activePillInk
-                            wordIsActive -> activePillInk.copy(alpha = 0.42f)
+                            wordIsActive -> androidx.compose.ui.graphics.lerp(
+                                activePillInk.copy(alpha = 0.36f),
+                                activePillInk,
+                                fillFrac
+                            )
                             wordIsSung || sylSung -> activeColor
                             else -> upcomingColor
                         }
-                        val sylWeight = if (wordIsActive || wordIsSung || sylSung) FontWeight.Black else FontWeight.Bold
+                        val sylWeight = if (wordIsActive && fillFrac >= 0.4f || wordIsSung || sylSung) FontWeight.Black else FontWeight.Bold
                         withStyle(SpanStyle(color = sylColor, fontWeight = sylWeight)) {
                             append(syl.text)
                         }
@@ -359,7 +378,7 @@ fun VoiceSyncedSyllableLine(
                         }
                         .clip(RoundedCornerShape(7.dp))
                         .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
                 ) {
                     Text(
                         text = styledWord,

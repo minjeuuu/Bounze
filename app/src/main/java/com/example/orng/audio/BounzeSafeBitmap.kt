@@ -12,16 +12,13 @@ object BounzeSafeBitmap {
     fun calcSampleSize(rawW: Int, rawH: Int, maxPx: Int): Int {
         if (rawW <= 0 || rawH <= 0 || maxPx <= 0) return 1
         var sample = 1
-        while ((rawW / sample) > maxPx * 2 || (rawH / sample) > maxPx * 2) {
-            sample *= 2
-        }
-        if ((rawW / sample) > maxPx || (rawH / sample) > maxPx) {
+        while ((rawW / (sample * 2)) >= maxPx || (rawH / (sample * 2)) >= maxPx) {
             sample *= 2
         }
         return sample.coerceAtLeast(1)
     }
 
-    fun decodeByteArray(bytes: ByteArray?, maxPx: Int = 512): Bitmap? {
+    fun decodeByteArray(bytes: ByteArray?, maxPx: Int = 1024): Bitmap? {
         if (bytes == null || bytes.isEmpty()) return null
         return try {
             val bounds = BitmapFactory.Options().apply {

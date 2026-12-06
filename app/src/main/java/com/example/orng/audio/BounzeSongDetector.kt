@@ -1327,6 +1327,26 @@ object BounzeSongDetector {
             val label = res.optString("label").trim()
             val isrc = res.optString("isrc").trim()
             val songLink = res.optString("song_link").trim()
+            val timecodeRaw = res.optString("timecode").trim()
+            val timecodeMs = runCatching {
+                val tcParts = timecodeRaw.split(':')
+                when (tcParts.size) {
+                    2 -> (tcParts[0].toLong() * 60L + tcParts[1].toLong()) * 1000L
+                    3 -> (tcParts[0].toLong() * 3600L + tcParts[1].toLong() * 60L + tcParts[2].toLong()) * 1000L
+                    else -> 0L
+                }
+            }.getOrDefault(0L)
+            if (timecodeMs > 0L) {
+                val liveRadioUrl = com.example.orng.lyrics.LiveRadioLyricsBus.state.value.streamUrl
+                if (liveRadioUrl.isNotBlank()) {
+                    com.example.orng.lyrics.LiveRadioLyricsBus.updateClock(
+                        streamUrl = liveRadioUrl,
+                        anchorSongMs = timecodeMs,
+                        anchorWallMs = System.currentTimeMillis(),
+                        isAudioLocked = true
+                    )
+                }
+            }
 
             val appleObj = res.optJSONObject("apple_music")
             val spotifyObj = res.optJSONObject("spotify")

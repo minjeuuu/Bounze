@@ -2829,7 +2829,7 @@ class LiveVocalSyncTracker {
         val totalAutoDriftMs = if (isRadioMode || !allowAutoGlobalOffset) {
             0L
         } else {
-            (macroDriftMs + calibratedDriftMs.toLong().coerceIn(-260L, 260L)).coerceIn(-90_000L, 20_000L)
+            (macroDriftMs + calibratedDriftMs.toLong().coerceIn(-260L, 260L)).coerceIn(-90_000L, 45_000L)
         }
         val effectiveDriftForWords = if (!voiceSyncEnabled || !allowAutoGlobalOffset) {
             0L

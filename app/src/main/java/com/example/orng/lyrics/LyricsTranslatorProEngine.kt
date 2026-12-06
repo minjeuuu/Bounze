@@ -1086,7 +1086,8 @@ object LyricsTranslatorProEngine {
             // Never persist offline fallback into translationCache so it auto-upgrades once online
             postProcessTranslation(clean, fallbackSmartFilipinoTranslate(clean))
         } else {
-            clean
+            // Return empty on total provider failure so raw untranslated source text is never saved as a translation
+            ""
         }
 
         finalResult

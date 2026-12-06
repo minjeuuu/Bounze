@@ -226,7 +226,7 @@ fun BounzeSongDetectorModal(
 
     BounzeFullBleedDialog(
         onDismissRequest = onDismiss,
-        lightStatusBarIcons = true
+        compactCardMaxWidth = 620.dp
     ) {
         BackHandler(enabled = true) { onDismiss() }
 
@@ -238,7 +238,6 @@ fun BounzeSongDetectorModal(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 680.dp)
                 ) {
                     // Zero-Crop Full-Bleed Header extending seamlessly behind status bar & display cutout
                     Box(modifier = Modifier.fillMaxWidth().coachAnchor("coach_radar_header")) {

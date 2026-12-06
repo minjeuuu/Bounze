@@ -206,7 +206,10 @@ object OfficialAudioPriorityService {
             val normTargetTitle = YouTubeOfficialMetadataResolver.normalizeText(cTitle)
             val normHitArtist = YouTubeOfficialMetadataResolver.normalizeText(hit.artist)
             val normTargetArtist = YouTubeOfficialMetadataResolver.normalizeText(cArtist)
-            normHitTitle.contains(normTargetTitle) &&
+            val extraPen = YouTubeOfficialMetadataResolver.extraTitleWordPenalty(normTargetTitle, normHitTitle, normTargetArtist)
+            val titleExact = normHitTitle == normTargetTitle ||
+                (YouTubeOfficialMetadataResolver.tokenOverlap(normTargetTitle, normHitTitle) >= 0.99f && extraPen <= 30)
+            titleExact &&
                 TrackVersionGuard.isVersionCompatible(title, hit.title) &&
                 (normTargetArtist.isBlank() || normHitArtist.contains(normTargetArtist))
         }

@@ -124,8 +124,18 @@ fun BounzeDropModalScreen(
         BounzeFastThrowEngine.startNearbyRadar(context, displayName)
     }
 
+    LaunchedEffect(activeTab) {
+        if (activeTab == 1 && !dropState.isCatchingMode) {
+            BounzeFastThrowEngine.startCatchMode(context, displayName)
+        } else if (activeTab == 0 && dropState.isCatchingMode) {
+            BounzeFastThrowEngine.stopCatchMode()
+        }
+    }
+
     LaunchedEffect(dropState.nearbyPeers) {
-        if (selectedPeer == null && dropState.nearbyPeers.isNotEmpty()) {
+        if (selectedPeer != null && dropState.nearbyPeers.none { it.id == selectedPeer?.id }) {
+            selectedPeer = dropState.nearbyPeers.firstOrNull()
+        } else if (selectedPeer == null && dropState.nearbyPeers.isNotEmpty()) {
             selectedPeer = dropState.nearbyPeers.first()
         }
     }
@@ -145,6 +155,7 @@ fun BounzeDropModalScreen(
     )
 
     fun performLaunchBounce() {
+        if (dropState.isTransferring) return
         val t = track ?: run {
             onShowToast("Pick a local track to bounce!")
             return
@@ -158,8 +169,9 @@ fun BounzeDropModalScreen(
 
         scope.launch {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            // Elastic upward launch animation
-            dragOffsetY.animateTo(-420f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
+            // Snappy launch recoil then settle back immediately so live transfer progress remains visible
+            dragOffsetY.animateTo(-140f, spring(dampingRatio = 0.65f, stiffness = Spring.StiffnessMedium))
+            dragOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
             if (targetPair != null) {
                 val res = BounzeFastThrowEngine.throwTrackToEndpoint(
                     context = context,
@@ -173,7 +185,6 @@ fun BounzeDropModalScreen(
                 res.onSuccess { onShowToast(it) }
                     .onFailure { onShowToast(it.message ?: "Could not reach peer") }
             } else {
-                // No Wi-Fi peer open? Launch instant system Share Sheet with complete embedded tags + cover art + LRC
                 val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(
                     context = context,
                     track = t,
@@ -183,21 +194,27 @@ fun BounzeDropModalScreen(
                 res.onSuccess { onShowToast(it) }
                     .onFailure { onShowToast(it.message ?: "Share failed") }
             }
-            dragOffsetY.animateTo(0f, spring(dampingRatio = Spring.DampingRatioMediumBouncy))
         }
     }
+
+    androidx.activity.compose.BackHandler(enabled = true) { onDismiss() }
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.bg)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.TopCenter
     ) {
         Column(
             modifier = Modifier
-                .widthIn(max = 680.dp)
+                .widthIn(max = 920.dp)
                 .fillMaxSize()
                 .padding(horizontal = 16.dp, vertical = 10.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -347,7 +364,7 @@ fun BounzeDropModalScreen(
 
                             if (dropState.nearbyPeers.isEmpty()) {
                                 Text(
-                                    text = "Tell your friend to tap CATCH BOUNZE on the same Wi-Fi/hotspot — OR swipe up right now to instant-share via Quick Share / Nearby Share!",
+                                    text = "Have a friend open CATCH BOUNZE on the same Wi-Fi or hotspot, or swipe up to share directly via Quick Share / Nearby Share.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFCBD5E1)
                                 )
@@ -675,7 +692,7 @@ fun BounzeDropModalScreen(
                             }
 
                             Text(
-                                text = if (dropState.isCatchingMode) "RADAR OPEN — READY TO CATCH!" else "TAP BELOW TO OPEN CATCH RADAR",
+                                text = if (dropState.isCatchingMode) "RADAR OPEN · READY TO CATCH" else "TAP BELOW TO OPEN CATCH RADAR",
                                 style = MaterialTheme.typography.titleMedium.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black
@@ -704,7 +721,7 @@ fun BounzeDropModalScreen(
                             }
 
                             Text(
-                                text = "Caught audio files arrive with complete embedded tags, cover art, and synced .lrc — automatically imported straight into your BOUNZE! Library.",
+                                text = "Caught audio files arrive with full embedded tags, cover art, and synced .lrc, imported straight into your BOUNZE! Library.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = Color(0xFFCBD5E1),
                                 textAlign = TextAlign.Center

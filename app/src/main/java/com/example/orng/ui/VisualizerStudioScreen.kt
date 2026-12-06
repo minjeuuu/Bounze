@@ -15,12 +15,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Casino
@@ -650,56 +654,111 @@ fun VisualizerTunerSheetContent(
 
     if (showSaveDialog) {
         var name by remember { mutableStateOf("") }
-        AlertDialog(
-            onDismissRequest = { showSaveDialog = false },
-            title = { Text("Save Visualizer Favorite") },
-            text = {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    label = { Text("Preset Name") },
-                    singleLine = true
-                )
-            },
-            confirmButton = {
-                Button(onClick = {
-                    onSaveFavorite(name.ifBlank { "Pastel Pulse" })
-                    showSaveDialog = false
-                }) { Text("Save") }
-            },
-            dismissButton = { TextButton(onClick = { showSaveDialog = false }) { Text("Cancel") } }
-        )
+        BounzeFullBleedDialog(onDismissRequest = { showSaveDialog = false }, compactCardMaxWidth = 500.dp) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    BrutalModalTopHeader(
+                        title = "SAVE VISUALIZER FAVORITE",
+                        subtitle = "CUSTOM VISUAL PRESET",
+                        headerBg = Color(0xFFCCFF00),
+                        onClose = { showSaveDialog = false }
+                    )
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = { name = it },
+                            label = { Text("Preset Name") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BrutalMechanicalButton(
+                                onClick = { showSaveDialog = false },
+                                containerColor = tokens.palette.surface,
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("CANCEL", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                            }
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    onSaveFavorite(name.ifBlank { "Pastel Pulse" })
+                                    showSaveDialog = false
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("SAVE", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if (showCodeDialog) {
         var inputCode by remember { mutableStateOf(config.toShareCode()) }
-        AlertDialog(
-            onDismissRequest = { showCodeDialog = false },
-            title = { Text("Shareable Preset Code") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Text("Copy or paste a preset share code:", style = MaterialTheme.typography.labelSmall)
-                    OutlinedTextField(
-                        value = inputCode,
-                        onValueChange = { inputCode = it },
-                        singleLine = false
+        BounzeFullBleedDialog(onDismissRequest = { showCodeDialog = false }, compactCardMaxWidth = 520.dp) {
+            OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+                Column(modifier = Modifier.fillMaxSize().imePadding()) {
+                    BrutalModalTopHeader(
+                        title = "PRESET SHARE CODE",
+                        subtitle = "COPY OR IMPORT VISUALIZER CONFIG",
+                        headerBg = Color(0xFFC7B8FF),
+                        onClose = { showCodeDialog = false }
                     )
-                }
-            },
-            confirmButton = {
-                Button(onClick = {
-                    val parsed = VisualizerConfig.fromShareCode(inputCode)
-                    if (parsed != null) {
-                        onUpdateConfig { parsed }
-                        onShowToast("Applied preset code!")
-                        showCodeDialog = false
-                    } else {
-                        onShowToast("Invalid preset share code")
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Text("Copy or paste a preset share code:", style = MaterialTheme.typography.labelSmall, color = tokens.palette.inkMuted)
+                        OutlinedTextField(
+                            value = inputCode,
+                            onValueChange = { inputCode = it },
+                            singleLine = false,
+                            maxLines = 5,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            BrutalMechanicalButton(
+                                onClick = { showCodeDialog = false },
+                                containerColor = tokens.palette.surface,
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("CLOSE", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
+                            }
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    val parsed = VisualizerConfig.fromShareCode(inputCode)
+                                    if (parsed != null) {
+                                        onUpdateConfig { parsed }
+                                        onShowToast("Applied preset code!")
+                                        showCodeDialog = false
+                                    } else {
+                                        onShowToast("Invalid preset share code")
+                                    }
+                                },
+                                containerColor = Color(0xFFCCFF00),
+                                modifier = Modifier.weight(1f).height(48.dp)
+                            ) {
+                                Text("APPLY CODE", style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                            }
+                        }
                     }
-                }) { Text("Apply Code") }
-            },
-            dismissButton = { TextButton(onClick = { showCodeDialog = false }) { Text("Close") } }
-        )
+                }
+            }
+        }
     }
 }
 

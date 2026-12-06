@@ -49,6 +49,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.layout
 import coil.compose.AsyncImage
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -848,7 +849,12 @@ fun LibraryAndShelvesScreen(
                                             color = emptyInk.copy(alpha = 0.82f)
                                         )
                                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                            Button(onClick = onPickFiles, modifier = Modifier.testTag("import_files_button")) {
+                                            Button(
+                                                onClick = onPickFiles,
+                                                modifier = Modifier
+                                                    .testTag("import_files_button")
+                                                    .coachAnchor("coach_library_import")
+                                            ) {
                                                 Text("Import")
                                             }
                                             OutlinedButton(
@@ -1118,6 +1124,8 @@ fun LibraryAndShelvesScreen(
                                     shelfStyleId = shelfStyleId,
                                     spineView = spineViewEnabled,
                                     sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet).coerceAtLeast(2),
+                                    currentTrackId = currentTrackId,
+                                    isPlaying = isPlaying,
                                     onInspectItem = { inspectedItem = it },
                                     onPlayShelf = { shelfTracks ->
                                         shelfTracks.firstOrNull()?.let { onPlayTrack(it, shelfTracks) }
@@ -1708,6 +1716,8 @@ fun LibraryAndShelvesScreen(
                                         shelfStyleId = shelfStyleId,
                                         spineView = spineViewEnabled,
                                         sleevesPerRow = resolveShelfSleevesPerRow(shelvesViewMode, isTablet, isLargeTablet).coerceAtLeast(2),
+                                        currentTrackId = currentTrackId,
+                                        isPlaying = isPlaying,
                                         onInspectItem = { inspectedItem = it },
                                         onPlayShelf = { shelfTracks ->
                                             shelfTracks.firstOrNull()?.let { onPlayTrack(it, shelfTracks) }
@@ -2284,18 +2294,26 @@ fun LibraryAndShelvesScreen(
         ModalBottomSheet(
             onDismissRequest = { showStudioToolsSheet = false },
             sheetState = studioSheetState,
+            sheetMaxWidth = 640.dp,
             containerColor = tokens.palette.bg,
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            dragHandle = null
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0) }
         ) {
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
                     .border(
                         width = 2.6.dp,
                         color = tokens.palette.borderColor,
                         shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
                     )
+            ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
             ) {
                 Row(
@@ -2446,6 +2464,7 @@ fun LibraryAndShelvesScreen(
                         }
                     }
                 }
+            }
             }
         }
     }
@@ -3095,10 +3114,9 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // zero-CROP full-BLEED BATCH TAG FOLDER MODAL
     batchTagFolderTarget?.let { folder ->
         val moodOptions = listOf("Cozy", "Focus", "Dreamy", "Hype", "Midnight", "Retro", "Workout", "Chill")
-        BounzeFullBleedDialog(onDismissRequest = { batchTagFolderTarget = null }, lightStatusBarIcons = true) {
+        BounzeFullBleedDialog(onDismissRequest = { batchTagFolderTarget = null }, compactCardMaxWidth = 500.dp) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     LibraryModalHeader(
@@ -3108,7 +3126,11 @@ fun LibraryAndShelvesScreen(
                         onClose = { batchTagFolderTarget = null }
                     )
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Text("Tap a mood badge to tag every track in this folder:", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
@@ -4085,49 +4107,129 @@ private fun ShelfControlsBar(
 private fun ShelfLedgeWithBrackets(
     ledgeTop: Color,
     ledgeBottom: Color,
-    isDark: Boolean
+    isDark: Boolean,
+    shelfStyleId: String = ShelfStyle.PASTEL_WOOD.id,
+    unlockedDecorLabels: List<String> = emptyList()
 ) {
     Column(modifier = Modifier.fillMaxWidth()) {
-        // Main shelf plank with top bevel highlight
+        // 3D perspective shelf deck top surface (with subtle depth shadow where books rest + mini decor bookends)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(15.dp)
-                .clip(RoundedCornerShape(4.dp))
-                .background(Brush.verticalGradient(listOf(ledgeTop, ledgeBottom)))
-                .border(2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                .height(9.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(Color.White.copy(alpha = 0.42f))
-            )
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                val deckPath = androidx.compose.ui.graphics.Path().apply {
+                    moveTo(6.dp.toPx(), 0f)
+                    lineTo(size.width - 6.dp.toPx(), 0f)
+                    lineTo(size.width, size.height)
+                    lineTo(0f, size.height)
+                    close()
+                }
+                drawPath(
+                    path = deckPath,
+                    brush = Brush.verticalGradient(
+                        listOf(
+                            ledgeTop.copy(alpha = 0.72f),
+                            ledgeTop
+                        )
+                    )
+                )
+                drawLine(
+                    color = Color(0xFF111111),
+                    start = androidx.compose.ui.geometry.Offset(6.dp.toPx(), 0f),
+                    end = androidx.compose.ui.geometry.Offset(size.width - 6.dp.toPx(), 0f),
+                    strokeWidth = 1.6.dp.toPx()
+                )
+            }
+            if (unlockedDecorLabels.isNotEmpty()) {
+                Row(
+                    modifier = Modifier
+                        .align(Alignment.BottomEnd)
+                        .padding(end = 10.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    unlockedDecorLabels.take(3).forEachIndexed { i, _ ->
+                        Box(
+                            modifier = Modifier
+                                .size(width = 12.dp, height = 7.dp)
+                                .clip(RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                                .background(
+                                    when (i % 3) {
+                                        0 -> Color(0xFFCCFF00)
+                                        1 -> Color(0xFFFF9DE2)
+                                        else -> Color(0xFF7CD4FF)
+                                    }
+                                )
+                                .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 3.dp, topEnd = 3.dp))
+                        )
+                    }
+                }
+            }
         }
-        // Under-shelf cast shadow + neo-brutal support brackets
+        // Front beveled fascia plank with procedural wood grain / frosted glass sheen / brutalist rivets
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(17.dp)
+                .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp, topStart = 2.dp, topEnd = 2.dp))
+                .background(Brush.verticalGradient(listOf(ledgeTop, ledgeBottom)))
+                .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp, topStart = 2.dp, topEnd = 2.dp))
+        ) {
+            androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                drawRect(
+                    color = Color.White.copy(alpha = 0.36f),
+                    size = androidx.compose.ui.geometry.Size(size.width, 3.dp.toPx())
+                )
+                val isWood = shelfStyleId == ShelfStyle.PASTEL_WOOD.id ||
+                    shelfStyleId == ShelfStyle.VINYL_CRATE.id ||
+                    shelfStyleId == ShelfStyle.COZY_HUTCH.id
+                if (isWood) {
+                    for (g in 1..3) {
+                        val gy = size.height * (0.28f + g * 0.21f)
+                        drawLine(
+                            color = Color(0xFF3E2614).copy(alpha = 0.16f),
+                            start = androidx.compose.ui.geometry.Offset(8.dp.toPx(), gy),
+                            end = androidx.compose.ui.geometry.Offset(size.width - 8.dp.toPx(), gy + (if (g % 2 == 0) 1.dp.toPx() else -1.dp.toPx())),
+                            strokeWidth = 1.dp.toPx()
+                        )
+                    }
+                } else if (shelfStyleId == ShelfStyle.BRUTAL_GRID.id) {
+                    val bolts = listOf(0.08f, 0.34f, 0.66f, 0.92f)
+                    bolts.forEach { frac ->
+                        drawCircle(
+                            color = Color(0xFF111111),
+                            radius = 2.4.dp.toPx(),
+                            center = androidx.compose.ui.geometry.Offset(size.width * frac, size.height * 0.56f)
+                        )
+                    }
+                }
+            }
+        }
+        // Under-shelf soft drop shadow + heavy support corbels
         Box(modifier = Modifier.fillMaxWidth()) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 6.dp)
-                    .height(5.dp)
-                    .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
-                    .background(Color.Black.copy(alpha = if (isDark) 0.48f else 0.18f))
+                    .height(6.dp)
+                    .clip(RoundedCornerShape(bottomStart = 5.dp, bottomEnd = 5.dp))
+                    .background(Color.Black.copy(alpha = if (isDark) 0.52f else 0.22f))
             )
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 18.dp),
+                    .padding(horizontal = 22.dp),
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 repeat(2) {
                     Box(
                         modifier = Modifier
-                            .width(12.dp)
-                            .height(7.dp)
-                            .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                            .width(14.dp)
+                            .height(8.dp)
+                            .clip(RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
                             .background(Color(0xFF14151D))
-                            .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                            .border(1.5.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 4.dp, bottomEnd = 4.dp))
                     )
                 }
             }
@@ -4146,32 +4248,45 @@ private fun LazyListScope.RenderLazyShelfCabinet(
     shelfStyleId: String,
     spineView: Boolean,
     sleevesPerRow: Int = 3,
+    currentTrackId: String? = null,
+    isPlaying: Boolean = false,
     onInspectItem: (ShelfItemEntity) -> Unit,
     onPlayShelf: (List<TrackEntity>) -> Unit = {},
     onUnlockDecor: (ShelfDecorEntity) -> Unit
 ) {
     val safePerRow = sleevesPerRow.coerceIn(2, 6)
+    val tracksByAlbumArtist = allTracks.groupBy { "${it.album.lowercase(Locale.US)}__${it.artist.lowercase(Locale.US)}" }
     val tracksByAlbum = allTracks.groupBy { it.album }
     val matchedFromItems = items
-        .flatMap { item -> sortAlbumTracks(tracksByAlbum[item.title].orEmpty()) }
+        .flatMap { item ->
+            val key = "${item.title.lowercase(Locale.US)}__${item.artist.lowercase(Locale.US)}"
+            sortAlbumTracks(tracksByAlbumArtist[key].orEmpty().ifEmpty { tracksByAlbum[item.title].orEmpty() })
+        }
         .distinctBy { it.id }
-    val allShelfTracks = if (matchedFromItems.isNotEmpty()) {
-        matchedFromItems
-    } else if (shelf.id.startsWith("virtual_all_books")) {
-        allTracks.filter { trk ->
+    val allShelfTracks = when {
+        matchedFromItems.isNotEmpty() -> matchedFromItems
+        shelf.category.equals("Favorites", ignoreCase = true) -> allTracks.filter { trk ->
+            trk.isFavorite && (
+                searchQuery.isBlank() ||
+                    trk.title.contains(searchQuery, ignoreCase = true) ||
+                    trk.artist.contains(searchQuery, ignoreCase = true) ||
+                    trk.album.contains(searchQuery, ignoreCase = true)
+                )
+        }
+        shelf.id.startsWith("virtual_all_books") -> allTracks.filter { trk ->
             searchQuery.isBlank() ||
                 trk.title.contains(searchQuery, ignoreCase = true) ||
                 trk.artist.contains(searchQuery, ignoreCase = true) ||
                 trk.album.contains(searchQuery, ignoreCase = true)
         }
-    } else {
-        emptyList()
+        else -> emptyList()
     }
 
     val perRowCount = if (spineView) (safePerRow * 2).coerceIn(5, 8) else safePerRow
     val bookRows = allShelfTracks.chunked(perRowCount)
+    val unlockedDecorNames = decor.filter { it.isUnlocked }.map { it.label }
 
-    // 1. Shelf Cabinet Header (lightweight lazy item)
+    // 1. Shelf Cabinet Header
     item(key = "${keyPrefix}_header") {
         val tokens = LocalOrngTokens.current
         val (_, _, _, headerBg) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
@@ -4246,7 +4361,7 @@ private fun LazyListScope.RenderLazyShelfCabinet(
         }
     }
 
-    // 2. Empty shelf message OR Lazy row-by-row 3D Hardcover Bookshelf (zero Constraints overflow or OOM!)
+    // 2. Empty shelf message OR Interactive 3D Physical Bookcase with Spring Pull-Out & Neighbor Lean Physics
     if (bookRows.isEmpty()) {
         item(key = "${keyPrefix}_empty") {
             val tokens = LocalOrngTokens.current
@@ -4266,7 +4381,7 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                     accentColor = Color(0xFFFFD84D)
                 )
                 Text(
-                    text = "No books on this shelf yet — import music to auto-shelve tracks here.",
+                    text = "No books on this shelf yet. Import or favorite tracks to shelve them here.",
                     style = MaterialTheme.typography.bodySmall,
                     color = tokens.palette.inkMuted,
                     textAlign = TextAlign.Center
@@ -4274,7 +4389,9 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                 ShelfLedgeWithBrackets(
                     ledgeTop = ledgeTop,
                     ledgeBottom = ledgeBottom,
-                    isDark = tokens.palette.isDark
+                    isDark = tokens.palette.isDark,
+                    shelfStyleId = shelfStyleId,
+                    unlockedDecorLabels = unlockedDecorNames
                 )
             }
         }
@@ -4282,9 +4399,14 @@ private fun LazyListScope.RenderLazyShelfCabinet(
         itemsIndexed(
             items = bookRows,
             key = { rowIdx, _ -> "${keyPrefix}_row_$rowIdx" }
-        ) { _, rowTracks ->
+        ) { rowIdx, rowTracks ->
             val tokens = LocalOrngTokens.current
+            val context = LocalContext.current
+            val view = LocalView.current
             val (ledgeTop, ledgeBottom, cabinetBg, _) = resolveShelfPalette(shelfStyleId, tokens.palette.surface)
+            // Per-row tactile spring physics state: 1st tap pulls book out & leans neighbors away, 2nd tap spins track!
+            var pulledBookIdx by remember(keyPrefix, rowIdx) { mutableStateOf<Int?>(null) }
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4298,76 +4420,195 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                         horizontalArrangement = Arrangement.spacedBy(5.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
-                        val spineColors = listOf(
+                        val fallbackColors = listOf(
                             Color(0xFFE07A5F), Color(0xFF3D405B), Color(0xFF81B29A),
                             Color(0xFFF2CC8F), Color(0xFF7CD4FF), Color(0xFFFF9DE2),
                             Color(0xFFCCFF00), Color(0xFFC7B8FF)
                         )
                         rowTracks.forEachIndexed { idx, trk ->
+                            val isNowPlayingBook = trk.id == currentTrackId
+                            val isPulled = pulledBookIdx == idx
                             val safeHash = trk.id.hashCode() and 0x7FFFFFFF
-                            val spineBg = spineColors[safeHash % spineColors.size]
+                            val spineBg = runCatching {
+                                if (trk.artSeedColorHex.startsWith("#")) Color(android.graphics.Color.parseColor(trk.artSeedColorHex))
+                                else fallbackColors[safeHash % fallbackColors.size]
+                            }.getOrDefault(fallbackColors[safeHash % fallbackColors.size])
                             val spineInk = AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), spineBg)
-                            val h = (132 + ((trk.title.hashCode() and 0x7FFFFFFF) % 24)).dp
-                            val leanDeg = if (idx == rowTracks.lastIndex && rowTracks.size > 3) -3.5f else 0f
+                            val durFactor = ((trk.durationMs / 1000L).coerceIn(120L, 420L) - 120L) / 300f
+                            val h = (146 + (durFactor * 26f).toInt() + (safeHash % 12)).dp
+
+                            // Real neighbor-cascade lean physics when an adjacent book is pulled out
+                            val targetLean = when {
+                                isPulled -> 0f
+                                pulledBookIdx != null -> {
+                                    val dist = idx - (pulledBookIdx ?: idx)
+                                    when {
+                                        dist == -1 -> -5.2f
+                                        dist == 1 -> 5.2f
+                                        dist == -2 -> -2.2f
+                                        dist == 2 -> 2.2f
+                                        else -> 0f
+                                    }
+                                }
+                                idx == rowTracks.lastIndex && rowTracks.size > 3 -> -3.8f
+                                else -> ((safeHash % 3) - 1) * 0.7f
+                            }
+                            val targetLift = when {
+                                isPulled -> -18f
+                                isNowPlayingBook -> -8f
+                                else -> 0f
+                            }
+                            val animLean by animateFloatAsState(
+                                targetValue = targetLean,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "spine_lean_${trk.id}"
+                            )
+                            val animLift by animateFloatAsState(
+                                targetValue = targetLift,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                label = "spine_lift_${trk.id}"
+                            )
+                            val animScale by animateFloatAsState(
+                                targetValue = if (isPulled) 1.07f else 1f,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                label = "spine_scale_${trk.id}"
+                            )
+
+                            val matchingShelfItem = items.firstOrNull { it.title.equals(trk.album, ignoreCase = true) }
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .height(h)
-                                    .graphicsLayer { rotationZ = leanDeg }
+                                    .graphicsLayer {
+                                        cameraDistance = 12f * density
+                                        rotationZ = animLean
+                                        translationY = animLift
+                                        scaleX = animScale
+                                        scaleY = animScale
+                                        rotationY = if (isPulled) -10f else 0f
+                                    }
                                     .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
                                     .background(spineBg)
-                                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
-                                    .bouncyClick { onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id }) }
+                                    .border(
+                                        width = if (isPulled || isNowPlayingBook) 2.5.dp else 1.8.dp,
+                                        color = if (isNowPlayingBook) Color(0xFFCCFF00) else Color(0xFF111111),
+                                        shape = RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp)
+                                    )
+                                    .combinedClickable(
+                                        onClick = {
+                                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                            if (isPulled) {
+                                                pulledBookIdx = null
+                                                onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id })
+                                            } else {
+                                                pulledBookIdx = idx
+                                            }
+                                        },
+                                        onLongClick = {
+                                            val fallback = matchingShelfItem ?: ShelfItemEntity(
+                                                id = "trk_${trk.id}",
+                                                shelfId = shelf.id,
+                                                title = trk.album.ifBlank { trk.title },
+                                                artist = trk.artist,
+                                                releaseYear = trk.year,
+                                                coverColorHex = trk.artSeedColorHex,
+                                                position = idx
+                                            )
+                                            onInspectItem(fallback)
+                                        }
+                                    )
                             ) {
-                                Box(
+                                // Ribbed top cream page block bevel
+                                androidx.compose.foundation.Canvas(
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
                                         .fillMaxWidth()
-                                        .height(4.dp)
-                                        .background(Color(0xFFFFF8E8))
-                                )
+                                        .height(6.dp)
+                                ) {
+                                    drawRect(Color(0xFFF6EFE0))
+                                    for (p in 1..2) {
+                                        val py = size.height * (p / 3f)
+                                        drawLine(
+                                            Color(0xFFD6CBB5),
+                                            androidx.compose.ui.geometry.Offset(2f, py),
+                                            androidx.compose.ui.geometry.Offset(size.width - 2f, py),
+                                            1f
+                                        )
+                                    }
+                                }
+                                // Individual track HD album cover medallion on spine
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.TopCenter)
-                                        .padding(top = 8.dp)
-                                        .size(26.dp)
+                                        .padding(top = 10.dp)
+                                        .size(28.dp)
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(Color(0xFF14151D))
-                                        .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
+                                        .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(4.dp))
                                 ) {
                                     if (!trk.artUri.isNullOrBlank()) {
                                         AsyncImage(
-                                            model = trk.artUri,
+                                            model = coil.request.ImageRequest.Builder(context)
+                                                .data(trk.artUri)
+                                                .size(120)
+                                                .precision(coil.size.Precision.EXACT)
+                                                .crossfade(false)
+                                                .build(),
                                             contentDescription = trk.title,
                                             contentScale = ContentScale.Crop,
+                                            filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                                             modifier = Modifier.fillMaxSize()
                                         )
                                     } else {
-                                        GenerativeAlbumCover(track = trk, size = 26.dp, cornerRadius = 4.dp)
+                                        GenerativeAlbumCover(track = trk, size = 28.dp, cornerRadius = 4.dp)
                                     }
                                 }
+                                // Full vertical spine title using layout rotation (never clipped to 12 chars!)
+                                Box(
+                                    modifier = Modifier
+                                        .align(Alignment.Center)
+                                        .padding(top = 34.dp, bottom = 18.dp)
+                                        .fillMaxHeight(),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = if (isPulled) "SPIN ▶ ${trk.title}" else trk.title,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontSize = 8.5.sp,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = spineInk,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier
+                                            .layout { measurable, constraints ->
+                                                val placeable = measurable.measure(
+                                                    constraints.copy(
+                                                        minWidth = 0,
+                                                        maxWidth = constraints.maxHeight.coerceAtLeast(1),
+                                                        minHeight = 0,
+                                                        maxHeight = constraints.maxWidth.coerceAtLeast(1)
+                                                    )
+                                                )
+                                                layout(placeable.height, placeable.width) {
+                                                    placeable.place(
+                                                        x = -(placeable.width - placeable.height) / 2,
+                                                        y = (placeable.width - placeable.height) / 2
+                                                    )
+                                                }
+                                            }
+                                            .graphicsLayer { rotationZ = -90f }
+                                    )
+                                }
+                                // Embossed gold/ink footer foil band
                                 Box(
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
-                                        .padding(bottom = 12.dp)
+                                        .padding(bottom = 10.dp)
                                         .fillMaxWidth()
-                                        .height(2.dp)
-                                        .background(spineInk.copy(alpha = 0.45f))
-                                )
-                                Text(
-                                    text = trk.title.take(12),
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontSize = 8.sp,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = spineInk,
-                                    modifier = Modifier
-                                        .align(Alignment.Center)
-                                        .padding(top = 24.dp)
-                                        .graphicsLayer { rotationZ = -90f },
-                                    maxLines = 1,
-                                    softWrap = false
+                                        .height(3.dp)
+                                        .background(if (isNowPlayingBook) Color(0xFFCCFF00) else spineInk.copy(alpha = 0.45f))
                                 )
                             }
                         }
@@ -4378,100 +4619,219 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                 } else {
                     Row(
                         modifier = Modifier.fillMaxWidth().padding(horizontal = 2.dp),
-                        horizontalArrangement = Arrangement.spacedBy(11.dp),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
                         verticalAlignment = Alignment.Bottom
                     ) {
                         val ribbonColors = listOf(
                             Color(0xFFFF595E), Color(0xFFCCFF00), Color(0xFF7CD4FF),
                             Color(0xFFFFD84D), Color(0xFFFF9DE2)
                         )
-                        rowTracks.forEach { trk ->
+                        rowTracks.forEachIndexed { idx, trk ->
+                            val isNowPlayingBook = trk.id == currentTrackId
+                            val isPulled = pulledBookIdx == idx
                             val matchingShelfItem = items.firstOrNull { it.title.equals(trk.album, ignoreCase = true) }
                             val safeHash = trk.id.hashCode() and 0x7FFFFFFF
-                            val ribbonColor = ribbonColors[safeHash % ribbonColors.size]
+                            val ribbonColor = if (isNowPlayingBook) Color(0xFFCCFF00) else ribbonColors[safeHash % ribbonColors.size]
+                            val spineClothColor = runCatching {
+                                if (trk.artSeedColorHex.startsWith("#")) Color(android.graphics.Color.parseColor(trk.artSeedColorHex))
+                                else Color(0xFF23273A)
+                            }.getOrDefault(Color(0xFF23273A))
+
+                            val targetLean = when {
+                                isPulled -> 0f
+                                pulledBookIdx != null -> {
+                                    val dist = idx - (pulledBookIdx ?: idx)
+                                    when {
+                                        dist == -1 -> -3.6f
+                                        dist == 1 -> 3.6f
+                                        else -> 0f
+                                    }
+                                }
+                                else -> 0f
+                            }
+                            val animLift by animateFloatAsState(
+                                targetValue = when {
+                                    isPulled -> -14f
+                                    isNowPlayingBook -> -6f
+                                    else -> 0f
+                                },
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                label = "book_lift_${trk.id}"
+                            )
+                            val animRotY by animateFloatAsState(
+                                targetValue = if (isPulled) -12f else -3f,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "book_roty_${trk.id}"
+                            )
+                            val animLean by animateFloatAsState(
+                                targetValue = targetLean,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMediumLow),
+                                label = "book_lean_${trk.id}"
+                            )
+                            val animScale by animateFloatAsState(
+                                targetValue = if (isPulled) 1.05f else 1f,
+                                animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = Spring.StiffnessMedium),
+                                label = "book_scale_${trk.id}"
+                            )
+
                             Column(
                                 modifier = Modifier
                                     .weight(1f)
+                                    .graphicsLayer {
+                                        cameraDistance = 14f * density
+                                        translationY = animLift
+                                        rotationY = animRotY
+                                        rotationZ = animLean
+                                        scaleX = animScale
+                                        scaleY = animScale
+                                    }
                                     .combinedClickable(
-                                        onClick = { onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id }) },
-                                        onLongClick = { matchingShelfItem?.let(onInspectItem) }
+                                        onClick = {
+                                            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                            if (isPulled) {
+                                                pulledBookIdx = null
+                                                onPlayShelf(listOf(trk) + allShelfTracks.filter { it.id != trk.id })
+                                            } else {
+                                                pulledBookIdx = idx
+                                            }
+                                        },
+                                        onLongClick = {
+                                            val fallback = matchingShelfItem ?: ShelfItemEntity(
+                                                id = "trk_${trk.id}",
+                                                shelfId = shelf.id,
+                                                title = trk.album.ifBlank { trk.title },
+                                                artist = trk.artist,
+                                                releaseYear = trk.year,
+                                                coverColorHex = trk.artSeedColorHex,
+                                                position = idx
+                                            )
+                                            onInspectItem(fallback)
+                                        }
                                     ),
                                 horizontalAlignment = Alignment.CenterHorizontally
                             ) {
-                                // Real 3D Hardcover Book (Binding Spine + Individual Track Cover + Cream Page Stack + Silk Ribbon)
+                                // Realistic 3D Hardcover Book (Ribbed Cream Page Edges + Cloth Spine + Individual Track Cover + Silk Bookmark)
                                 Box(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .aspectRatio(0.76f)
-                                        .padding(end = 5.dp, bottom = 3.dp)
+                                        .aspectRatio(0.74f)
+                                        .padding(end = 6.dp, bottom = 4.dp)
                                 ) {
+                                    // Fore-edge & top cream page stack with fine procedural paper lines
                                     Box(
                                         modifier = Modifier
                                             .matchParentSize()
-                                            .offset(x = 5.dp, y = 2.dp)
+                                            .offset(x = 6.dp, y = 3.dp)
                                             .clip(RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp, topStart = 2.dp, bottomStart = 2.dp))
                                             .background(Color(0xFFF6EFE0))
                                             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(topEnd = 6.dp, bottomEnd = 6.dp))
-                                    )
+                                    ) {
+                                        androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
+                                            val lineX = size.width - 4.dp.toPx()
+                                            for (k in 0..2) {
+                                                val lx = lineX + k * 1.4.dp.toPx()
+                                                drawLine(
+                                                    color = Color(0xFFD5C8AE),
+                                                    start = androidx.compose.ui.geometry.Offset(lx, 4.dp.toPx()),
+                                                    end = androidx.compose.ui.geometry.Offset(lx, size.height - 4.dp.toPx()),
+                                                    strokeWidth = 0.8.dp.toPx()
+                                                )
+                                            }
+                                        }
+                                    }
+                                    // Silk bookmark ribbon hanging below book
                                     Box(
                                         modifier = Modifier
                                             .align(Alignment.BottomCenter)
-                                            .offset(x = 8.dp, y = 6.dp)
+                                            .offset(x = 9.dp, y = 7.dp)
                                             .width(10.dp)
-                                            .height(14.dp)
+                                            .height(if (isPulled || isNowPlayingBook) 17.dp else 13.dp)
                                             .clip(RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
                                             .background(ribbonColor)
-                                            .border(1.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
+                                            .border(1.3.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 3.dp, bottomEnd = 3.dp))
                                     )
+                                    // Hardcover front jacket with individual track high-res album art
                                     Box(
                                         modifier = Modifier
                                             .fillMaxSize()
                                             .clip(RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
                                             .background(Color(0xFF181A24))
-                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp))
+                                            .border(
+                                                width = if (isPulled || isNowPlayingBook) 2.6.dp else 2.1.dp,
+                                                color = if (isNowPlayingBook) Color(0xFFCCFF00) else Color(0xFF111111),
+                                                shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 8.dp, bottomEnd = 8.dp)
+                                            )
                                     ) {
                                         if (!trk.artUri.isNullOrBlank()) {
                                             AsyncImage(
-                                                model = trk.artUri,
+                                                model = coil.request.ImageRequest.Builder(context)
+                                                    .data(trk.artUri)
+                                                    .size(360)
+                                                    .precision(coil.size.Precision.EXACT)
+                                                    .crossfade(false)
+                                                    .build(),
                                                 contentDescription = trk.title,
                                                 contentScale = ContentScale.Crop,
+                                                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         } else {
                                             GenerativeAlbumCover(
                                                 track = trk,
-                                                size = 110.dp,
+                                                size = 120.dp,
                                                 cornerRadius = 4.dp,
                                                 modifier = Modifier.fillMaxSize()
                                             )
                                         }
-                                        // Cloth spine binding crease
+                                        // Embossed hardcover cloth spine binding strip tinted from track palette
                                         Box(
                                             modifier = Modifier
                                                 .fillMaxHeight()
-                                                .width(10.dp)
+                                                .width(12.dp)
                                                 .background(
                                                     Brush.horizontalGradient(
                                                         listOf(
-                                                            Color.Black.copy(alpha = 0.52f),
-                                                            Color.White.copy(alpha = 0.16f),
-                                                            Color.Black.copy(alpha = 0.28f),
+                                                            spineClothColor.copy(alpha = 0.88f),
+                                                            Color.White.copy(alpha = 0.24f),
+                                                            Color.Black.copy(alpha = 0.36f),
                                                             Color.Transparent
                                                         )
                                                     )
                                                 )
                                         )
-                                        // Dust-jacket title band
+                                        // Tactile "SPIN" / "PLAYING" badge on pulled or active book
+                                        if (isPulled || (isNowPlayingBook && isPlaying)) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .align(Alignment.TopEnd)
+                                                    .padding(5.dp)
+                                                    .clip(RoundedCornerShape(7.dp))
+                                                    .background(Color(0xFFCCFF00))
+                                                    .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(7.dp))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = if (isPulled) "SPIN ▶" else "LIVE",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = 8.sp
+                                                    ),
+                                                    color = Color(0xFF111111)
+                                                )
+                                            }
+                                        }
+                                        // Crisp dust-jacket footer title plate
                                         Column(
                                             modifier = Modifier
                                                 .align(Alignment.BottomCenter)
                                                 .fillMaxWidth()
                                                 .background(
                                                     Brush.verticalGradient(
-                                                        listOf(Color.Transparent, Color(0xE60F111A))
+                                                        listOf(Color.Transparent, Color(0xEC0D0F18))
                                                     )
                                                 )
-                                                .padding(start = 10.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)
+                                                .padding(start = 11.dp, end = 6.dp, top = 14.dp, bottom = 6.dp)
                                         ) {
                                             Text(
                                                 text = trk.title,
@@ -4494,7 +4854,14 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                                         }
                                     }
                                 }
-                                Spacer(Modifier.height(4.dp))
+                                // Subtle contact shadow directly beneath each resting book
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(0.84f)
+                                        .height(3.dp)
+                                        .clip(CircleShape)
+                                        .background(Color.Black.copy(alpha = if (isPulled) 0.14f else 0.30f))
+                                )
                             }
                         }
                         repeat((perRowCount - rowTracks.size).coerceAtLeast(0)) {
@@ -4505,7 +4872,9 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                 ShelfLedgeWithBrackets(
                     ledgeTop = ledgeTop,
                     ledgeBottom = ledgeBottom,
-                    isDark = tokens.palette.isDark
+                    isDark = tokens.palette.isDark,
+                    shelfStyleId = shelfStyleId,
+                    unlockedDecorLabels = if (rowIdx == 0) unlockedDecorNames else emptyList()
                 )
             }
         }
@@ -5188,14 +5557,22 @@ internal fun TrackRowCard(
         ModalBottomSheet(
             onDismissRequest = { menuOpen = false },
             sheetState = trackSheetState,
+            sheetMaxWidth = 620.dp,
             containerColor = tokens.palette.bg,
             shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp),
-            dragHandle = null
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0) }
         ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+            ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp))
+                    .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
             ) {
                 Row(
@@ -5305,12 +5682,12 @@ internal fun TrackRowCard(
                     }
                 }
             }
+            }
         }
     }
 
-    // zero-CROP full-BLEED DELETE TRACK MODAL
     if (confirmDelete) {
-        BounzeFullBleedDialog(onDismissRequest = { confirmDelete = false }, lightStatusBarIcons = true) {
+        BounzeFullBleedDialog(onDismissRequest = { confirmDelete = false }, compactCardMaxWidth = 480.dp) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize()) {
                     LibraryModalHeader(
@@ -5320,7 +5697,11 @@ internal fun TrackRowCard(
                         onClose = { confirmDelete = false }
                     )
                     Column(
-                        modifier = Modifier.fillMaxWidth().padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         OrngCard(containerColor = tokens.palette.surface) {

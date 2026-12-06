@@ -1,43 +1,60 @@
 # BOUNZE!
 
-BOUNZE! is a native Android music player, studio DSP workstation, synced lyrics engine, and offline-first listening companion built with Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, and Glance.
+BOUNZE! is a native Android music player, studio DSP workstation, synced lyrics engine, and zero-IP Wi-Fi listening companion built with Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, and Glance.
 
-Live showcase: https://minjeuuu.github.io/Bounze/
-Latest APK releases: https://github.com/minjeuuu/Bounze/releases
+- Live showcase: https://minjeuuu.github.io/Bounze/
+- Latest signed APK: https://github.com/minjeuuu/Bounze/releases/latest
 
-## Core Capabilities
+## Feature Overview
 
-- **Playback and Streaming**: Local lossless and compressed playback (FLAC, WAV, ALAC, MP3, AAC, M4A, OGG, OPUS) alongside native YouTube Music audio and video playback with version-aware metadata preservation for covers, live sessions, remixes, and unofficial uploads.
-- **Studio DSP and Karaoke Engine**: Real-time 10-band parametric EQ, stereo width, bass/treble controls, studio reverb profiles, stereo ping-pong echo, tempo and key/pitch transposition (+/-12 semitones), and an STFT vocal isolation engine with Full Instrumental, Vocal Reduce, Guide Vocal, and Acapella modes.
-- **Monotonic Synced Lyrics and MV Alignment**: Support for local `.lrc`, `.srt`, and embedded `USLT`/Vorbis synced lyrics with strict monotonic timing lock for user-timed files, word-level sweep, multilingual translation/romanization, and SponsorBlock + timed-caption music video alignment.
-- **BOUNZE! Party and BOUNZE! It**: Zero-IP local network listening rooms and fast track-plus-lyrics package transfers (`.bounzepack` with embedded tags, artwork, and `.lrc`) powered by Android NSD (`_bounzeparty._tcp.` / `_bounzedrop._tcp.`), Wi-Fi multicast discovery, and 4-character room codes.
-- **Multi-Source Credits and Tagging**: Automatic credit extraction from local ID3v2/Vorbis/MP4/WAV headers plus YouTube Music descriptions, MusicBrainz (including ISRC lookup), Deezer, and iTunes for producer, composer, lyricist, arranger, engineer, label, release date, BPM, and musical key.
-- **Adaptive Phone and Tablet UI**: Dedicated phone and tablet rail/workspace layouts, 42+ visual themes, custom icon packs, fullscreen reactive visualizers, animated Bounzy companion choreography, and 36 real-time Glance home screen widgets driven by live audio telemetry.
+| Area | Capabilities |
+| :--- | :--- |
+| **Audio Playback & Streaming** | Local lossless and compressed audio (FLAC, WAV, ALAC, MP3, AAC, M4A, OGG, OPUS) with native full-resolution embedded album art, plus YouTube Music audio/video streaming with exact-title matching, cover-safe unofficial upload preservation, and non-compilation album artwork matching. |
+| **Studio Karaoke & 32-Bit DSP** | 2048-point STFT center-vocal isolation with 14 genre presets, Full Instrumental / Guide Vocal / Duet / Acapella modes, backing harmony boost, early-reflection hall fill, +/-12 semitone key transpose, 10-band parametric EQ, 8 reverb rooms, stereo ping-pong echo, and 3-2-1 vocal lead-in cues. |
+| **Synced Lyrics & Translation** | Local `.lrc`, `.srt`, and embedded `USLT`/Vorbis lyrics with monotonic timing lock, automatic vocal-envelope offset alignment for badly timed local `.lrc` files, SponsorBlock + timed-caption alignment for YouTube Music Videos, 3-line translation and pronunciation, and smart spacing for enhanced word tags. |
+| **Background Video Audio** | Keep listening to the exact audio of official music videos, covers, and local videos seamlessly while browsing other tabs or after leaving the app. |
+| **BOUNZE! Party & BOUNZE! It** | Zero-IP local Wi-Fi listening rooms and fast track transfers (audio + embedded tags + HD cover art + synced `.lrc`) via Android NSD discovery, Wi-Fi multicast beacons, 4-character room codes, QR invites, and HTTP range streaming. |
+| **Multi-Source Credits** | Automatic credit aggregation from local binary tags, YouTube Topic DDEX descriptions, Genius, MusicBrainz (with ISRC lookup), Deezer, Apple/iTunes, and Wikipedia covering Producer, Composer, Lyricist, Arranger, Engineer, Label, Release Date, BPM, Musical Key, and ISRC. |
+| **Replay, Mascots & 36 Widgets** | Weekly, monthly, quarterly, yearly, and all-time Replay stories with track-matched themes and 9:16 PNG / animated MP4 export, audio-reactive Bounzy companion choreography, full-screen edge-to-edge Artist Profiles, adaptive phone and tablet layouts, and 36 real-time Glance home screen widgets. |
 
 ## Building from Source
 
 ### Requirements
-- JDK 17
-- Android SDK Platform 35 (compileSdk 35, targetSdk 35, minSdk 24)
-- Gradle 8.x (via `./gradlew`)
+- JDK 17 or JDK 21
+- Android SDK Platform 35 (`compileSdk = 35`, `targetSdk = 35`, `minSdk = 24`)
+- Gradle Wrapper (`./gradlew`)
 
-### Commands
+### Build Commands
 
 ```bash
+# Debug build
 ./gradlew assembleDebug
+
+# Unit tests
 ./gradlew testDebugUnitTest
+
+# Release build
 ./gradlew assembleRelease
 ```
 
-Release signing uses environment variables (`KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) when configured, falling back to the local debug keystore for local development builds.
+Release builds sign with `KEYSTORE_FILE`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and `KEY_PASSWORD` when provided in the environment, falling back to `debug.keystore` for local development builds.
 
-## Project Structure
+## Architecture
 
-- `app/src/main/java/com/example/orng/audio/` - ExoPlayer service, real-time PCM analysis bus, parametric DSP, and STFT karaoke processor
-- `app/src/main/java/com/example/orng/data/` - Room database, migrations, audio/LRC importer, and DataStore preferences
-- `app/src/main/java/com/example/orng/lyrics/` - LRC/SRT parser, vocal-sync aligner, YouTube MV aligner, and translation engine
-- `app/src/main/java/com/example/orng/online/` - YouTube Music streaming, version guard, and multi-source credits resolution
-- `app/src/main/java/com/example/orng/party/` - Local network NSD discovery, Party sync room host/guest, and BOUNZE! It transfer engine
-- `app/src/main/java/com/example/orng/ui/` - Compose screens, adaptive tablet workspaces, themes, visualizers, and mascot choreography
-- `app/src/main/java/com/example/orng/widgets/` - Glance home screen widgets and live telemetry renderer
-- `docs/` - GitHub Pages showcase site
+```text
+app/src/main/java/com/example/orng/
+  audio/      ExoPlayer playback service, pre-DSP PCM analysis bus, 10-band DSP, STFT karaoke processor
+  data/       Room database & migrations, binary ID3/Vorbis/MP4/WAV audio & LRC importer, DataStore prefs
+  lyrics/     Enhanced LRC/SRT parser, vocal-envelope aligner, YouTube MV aligner, translation engine
+  online/     YouTube Music streaming, exact-title & version guard, multi-source credit & catalog resolvers
+  party/      Zero-IP NSD/UDP discovery, Party LAN HTTP sync server, BOUNZE! It TCP bundle engine
+  system/     Tag writer, Cast presentation bridge, local track + LRC packager
+  ui/         Compose screens, full-screen artist/album views, Replay Studio, adaptive phone/tablet layouts
+  wearable/   Bluetooth wearable live lyrics & media display bridge
+  widgets/    36 real-time Glance home screen widget providers and telemetry renderers
+docs/         Mobile-first GitHub Pages showcase site and official SVG/PNG assets
+```
+
+## License & Credits
+
+Created and maintained by Anmnso.

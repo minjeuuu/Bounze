@@ -184,7 +184,7 @@ object LrcParser {
                 }
 
                 val cleanText = if (baseWords.isNotEmpty()) {
-                    baseWords.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
+                    joinTimedWordsCleanly(baseWords).replace(Regex("\\s+"), " ").trim()
                 } else {
                     content
                 }
@@ -423,6 +423,43 @@ object LrcParser {
         }
     }
 
+    /**
+     * Joins Enhanced LRC `<ts>word<ts>word` segments cleanly: preserves intentional spaces
+     * and inserts a space between adjacent non-CJK word tokens when the LRC omitted spaces
+     * between timestamps (prevents fused lines like "ineedyouinmyheart").
+     */
+    private fun joinTimedWordsCleanly(words: List<LyricWord>): String {
+        if (words.isEmpty()) return ""
+        val sb = StringBuilder(words.size * 6)
+        for (i in words.indices) {
+            val cur = words[i].text
+            if (cur.isEmpty()) continue
+            if (sb.isNotEmpty()) {
+                val prevCh = sb[sb.length - 1]
+                val nextCh = cur[0]
+                val prevNeedsSpace = !prevCh.isWhitespace() && prevCh != '-' && prevCh != '\'' && prevCh != '’' && prevCh != '(' && prevCh != '[' && prevCh != '"' && !isCjkOrKanaChar(prevCh)
+                val nextNeedsSpace = !nextCh.isWhitespace() && !isCjkOrKanaChar(nextCh) && (nextCh.isLetterOrDigit() || nextCh == '(' || nextCh == '"' || nextCh == '\'')
+                if (prevNeedsSpace && nextNeedsSpace) {
+                    // Only glue together if there are NO spaces anywhere in the raw enhanced line tokens
+                    // or if both tokens look like complete words (not single-char split syllables inside one word)
+                    val curTrim = cur.trim()
+                    val prevWord = words[i - 1].text.trim()
+                    val isLikelyWordBoundary = prevWord.length >= 2 || curTrim.length >= 2 || prevWord.equals("I", ignoreCase = true) || prevWord.equals("a", ignoreCase = true)
+                    if (isLikelyWordBoundary) {
+                        sb.append(' ')
+                    }
+                }
+            }
+            sb.append(cur)
+        }
+        return sb.toString()
+    }
+
+    private fun isCjkOrKanaChar(ch: Char): Boolean {
+        val code = ch.code
+        return code in 0x3040..0x30FF || code in 0x4E00..0x9FFF || code in 0x3400..0x4DBF || code in 0xFF00..0xFFEF
+    }
+
     private fun extractMetadata(raw: String, sourceFormat: String): LrcMetadata {
         val offsetMs = offsetRegex.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
         val title = titleTagRegex.find(raw)?.groupValues?.getOrNull(1)?.trim().orEmpty()
@@ -460,7 +497,7 @@ object LrcParser {
         return map
     }
 
-    private fun findClosestTranslation(map: Map<Long, String>, targetTs: Long, toleranceMs: Long = 450L): String {
+    private fun findClosestTranslation(map: Map<Long, String>, targetTs: Long, toleranceMs: Long = 90L): String {
         if (map.isEmpty()) return ""
         map[targetTs]?.let { exact ->
             return if (exact == KEEP_ENGLISH_SENTINEL) "" else exact

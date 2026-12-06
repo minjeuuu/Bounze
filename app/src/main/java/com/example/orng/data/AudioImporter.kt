@@ -1050,13 +1050,24 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             val embeddedBytes = retriever.embeddedPicture
             embeddedBytes?.let { bytes ->
                 val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
-                val outFile = File(coversDir, "$id.jpg")
-                com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 512)?.let { bmp ->
-                    FileOutputStream(outFile).use { fos ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 90, fos)
+                val outFile = File(coversDir, "${id}_hd.jpg")
+                runCatching {
+                    val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                    android.graphics.BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                    val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                    if (maxDim in 1..2048 && bytes.size <= 4_500_000) {
+                        // Preserve native embedded cover bytes losslessly without blurry downsampling
+                        FileOutputStream(outFile).use { fos -> fos.write(bytes) }
+                        artPath = Uri.fromFile(outFile).toString()
+                    } else {
+                        com.example.orng.audio.BounzeSafeBitmap.decodeByteArray(bytes, 1440)?.let { bmp ->
+                            FileOutputStream(outFile).use { fos ->
+                                bmp.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+                            }
+                            bmp.recycle()
+                            artPath = Uri.fromFile(outFile).toString()
+                        }
                     }
-                    bmp.recycle()
-                    artPath = Uri.fromFile(outFile).toString()
                 }
             }
         }
@@ -1636,17 +1647,24 @@ object AlbumFolderCoverRegistry {
         if (!sourceFile.exists() || !sourceFile.canRead()) return null
         val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
         val hash = abs(sourceFile.absolutePath.lowercase(Locale.US).hashCode())
-        val cached = File(coversDir, "folder_$hash.jpg")
+        val cached = File(coversDir, "folder_hd_$hash.jpg")
         if (!cached.exists() || cached.length() < 1024L) {
             runCatching {
-                val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeFile(sourceFile.absolutePath, 512)
-                if (bmp != null) {
-                    FileOutputStream(cached).use { fos ->
-                        bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
-                    }
-                    bmp.recycle()
-                } else {
+                val bounds = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                android.graphics.BitmapFactory.decodeFile(sourceFile.absolutePath, bounds)
+                val maxDim = maxOf(bounds.outWidth, bounds.outHeight)
+                if (maxDim in 1..2048 && sourceFile.length() <= 4_500_000L) {
                     sourceFile.copyTo(cached, overwrite = true)
+                } else {
+                    val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeFile(sourceFile.absolutePath, 1440)
+                    if (bmp != null) {
+                        FileOutputStream(cached).use { fos ->
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, fos)
+                        }
+                        bmp.recycle()
+                    } else {
+                        sourceFile.copyTo(cached, overwrite = true)
+                    }
                 }
             }.onFailure { return null }
         }
@@ -1666,14 +1684,14 @@ object AlbumFolderCoverRegistry {
         ensureLoaded(context)
         val coversDir = File(context.filesDir, "covers").apply { mkdirs() }
         val hash = abs(imageUri.toString().lowercase(Locale.US).hashCode())
-        val cached = File(coversDir, "folder_u_$hash.jpg")
+        val cached = File(coversDir, "folder_hd_u_$hash.jpg")
         if (!cached.exists() || cached.length() < 1024L) {
             val saved = runCatching {
                 context.contentResolver.openInputStream(imageUri)?.use { inp ->
-                    val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeStream(inp, 512)
+                    val bmp = com.example.orng.audio.BounzeSafeBitmap.decodeStream(inp, 1440)
                     if (bmp != null) {
                         FileOutputStream(cached).use { fos ->
-                            bmp.compress(Bitmap.CompressFormat.JPEG, 92, fos)
+                            bmp.compress(Bitmap.CompressFormat.JPEG, 95, fos)
                         }
                         bmp.recycle()
                         true

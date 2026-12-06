@@ -870,9 +870,14 @@ fun GenerativeAlbumCover(
         contentAlignment = Alignment.Center
     ) {
         if (!track?.artUri.isNullOrBlank()) {
-            val imageRequest = remember(track?.artUri) {
+            val targetPx = with(androidx.compose.ui.platform.LocalDensity.current) {
+                (size.toPx().toInt() * 2).coerceIn(256, 1440)
+            }
+            val imageRequest = remember(track?.artUri, targetPx) {
                 ImageRequest.Builder(context)
                     .data(track?.artUri)
+                    .size(targetPx)
+                    .precision(coil.size.Precision.EXACT)
                     .allowHardware(false)
                     .crossfade(160)
                     .build()
@@ -881,6 +886,7 @@ fun GenerativeAlbumCover(
                 model = imageRequest,
                 contentDescription = "${track?.album ?: "Album"} cover art",
                 contentScale = ContentScale.Crop,
+                filterQuality = androidx.compose.ui.graphics.FilterQuality.High,
                 modifier = Modifier.fillMaxSize()
             )
         } else {

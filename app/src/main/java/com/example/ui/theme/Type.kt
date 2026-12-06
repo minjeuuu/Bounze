@@ -69,13 +69,18 @@ object OrngFonts {
 
     val RubikMonoOneFamily: FontFamily = FontFamily(
         Font(R.font.rubik_mono_one, FontWeight.Normal),
-        Font(R.font.rubik_mono_one, FontWeight.Bold)
+        Font(R.font.rubik_mono_one, FontWeight.Bold),
+        Font(R.font.rubik_mono_one, FontWeight.ExtraBold),
+        Font(R.font.rubik_mono_one, FontWeight.Black)
     )
 
     val SpaceMonoFamily: FontFamily = FontFamily(
         Font(R.font.space_mono, FontWeight.Normal),
         Font(R.font.space_mono, FontWeight.Medium),
-        Font(R.font.space_mono, FontWeight.Bold)
+        Font(R.font.space_mono, FontWeight.SemiBold),
+        Font(R.font.space_mono, FontWeight.Bold),
+        Font(R.font.space_mono, FontWeight.ExtraBold),
+        Font(R.font.space_mono, FontWeight.Black)
     )
 
     val ChakraPetchFamily: FontFamily = FontFamily(
@@ -83,27 +88,33 @@ object OrngFonts {
         Font(R.font.chakra_petch, FontWeight.Medium),
         Font(R.font.chakra_petch, FontWeight.SemiBold),
         Font(R.font.chakra_petch, FontWeight.Bold),
-        Font(R.font.chakra_petch, FontWeight.ExtraBold)
+        Font(R.font.chakra_petch, FontWeight.ExtraBold),
+        Font(R.font.chakra_petch, FontWeight.Black)
     )
 
     val SpaceGroteskFamily: FontFamily = FontFamily(
         Font(R.font.space_grotesk, FontWeight.Normal),
         Font(R.font.space_grotesk, FontWeight.Medium),
         Font(R.font.space_grotesk, FontWeight.SemiBold),
-        Font(R.font.space_grotesk, FontWeight.Bold)
+        Font(R.font.space_grotesk, FontWeight.Bold),
+        Font(R.font.space_grotesk, FontWeight.ExtraBold),
+        Font(R.font.space_grotesk, FontWeight.Black)
     )
 
     val PublicSansFamily: FontFamily = FontFamily(
         Font(R.font.public_sans, FontWeight.Normal),
         Font(R.font.public_sans, FontWeight.Medium),
         Font(R.font.public_sans, FontWeight.SemiBold),
-        Font(R.font.public_sans, FontWeight.Bold)
+        Font(R.font.public_sans, FontWeight.Bold),
+        Font(R.font.public_sans, FontWeight.ExtraBold),
+        Font(R.font.public_sans, FontWeight.Black)
     )
 
     val ArchivoBlackFamily: FontFamily = FontFamily(
         Font(R.font.archivo_black, FontWeight.Normal),
         Font(R.font.archivo_black, FontWeight.Bold),
-        Font(R.font.archivo_black, FontWeight.ExtraBold)
+        Font(R.font.archivo_black, FontWeight.ExtraBold),
+        Font(R.font.archivo_black, FontWeight.Black)
     )
 
     val FredokaFamily: FontFamily = FontFamily(
@@ -142,27 +153,36 @@ object OrngFonts {
         Font(R.font.inter, FontWeight.Normal),
         Font(R.font.inter, FontWeight.Medium),
         Font(R.font.inter, FontWeight.SemiBold),
-        Font(R.font.inter, FontWeight.Bold)
+        Font(R.font.inter, FontWeight.Bold),
+        Font(R.font.inter, FontWeight.ExtraBold),
+        Font(R.font.inter, FontWeight.Black)
     )
 
     val PlusJakartaFamily: FontFamily = FontFamily(
         Font(R.font.plus_jakarta_sans, FontWeight.Normal),
         Font(R.font.plus_jakarta_sans, FontWeight.Medium),
         Font(R.font.plus_jakarta_sans, FontWeight.SemiBold),
-        Font(R.font.plus_jakarta_sans, FontWeight.Bold)
+        Font(R.font.plus_jakarta_sans, FontWeight.Bold),
+        Font(R.font.plus_jakarta_sans, FontWeight.ExtraBold),
+        Font(R.font.plus_jakarta_sans, FontWeight.Black)
     )
 
     val DmSansFamily: FontFamily = FontFamily(
         Font(R.font.dm_sans, FontWeight.Normal),
         Font(R.font.dm_sans, FontWeight.Medium),
         Font(R.font.dm_sans, FontWeight.SemiBold),
-        Font(R.font.dm_sans, FontWeight.Bold)
+        Font(R.font.dm_sans, FontWeight.Bold),
+        Font(R.font.dm_sans, FontWeight.ExtraBold),
+        Font(R.font.dm_sans, FontWeight.Black)
     )
 
     val JetBrainsMonoFamily: FontFamily = FontFamily(
         Font(R.font.jetbrains_mono, FontWeight.Normal),
         Font(R.font.jetbrains_mono, FontWeight.Medium),
-        Font(R.font.jetbrains_mono, FontWeight.Bold)
+        Font(R.font.jetbrains_mono, FontWeight.SemiBold),
+        Font(R.font.jetbrains_mono, FontWeight.Bold),
+        Font(R.font.jetbrains_mono, FontWeight.ExtraBold),
+        Font(R.font.jetbrains_mono, FontWeight.Black)
     )
 
     val SilkscreenFamily: FontFamily = FontFamily(
@@ -237,6 +257,9 @@ object OrngFonts {
     @Volatile
     private var cachedImportedTt: FontFamily? = null
 
+    private val _importedFontVersion = kotlinx.coroutines.flow.MutableStateFlow(0)
+    val importedFontVersion: kotlinx.coroutines.flow.StateFlow<Int> = _importedFontVersion
+
     fun pairingById(id: String): FontPairing =
         FontPairing.entries.firstOrNull { it.id == id } ?: FontPairing.AUTO_THEME
 
@@ -244,21 +267,25 @@ object OrngFonts {
         "paper_grid", "brodish_cream_poster", "brain_orely_grid", "student_grid_desk",
         "lilac_cream_neobrutal", "moon_drop_cream_brutal" ->
             FontPairing.BRODISH_GROTESQUE
-        "industrial_concrete", "structure_cobalt_brutal", "diner_alien_fries" ->
+        "industrial_concrete", "structure_cobalt_brutal", "diner_alien_fries",
+        "poweramp_dark_pro", "apple_liquid_glass" ->
             FontPairing.ARCHIVO_INTER
-        "electric_neon", "sector_tech_brutal", "dark_elements_brutal", "handdrawn_brutal_windows" ->
+        "electric_neon", "sector_tech_brutal", "dark_elements_brutal", "handdrawn_brutal_windows",
+        "game_cyber_arcade" ->
             FontPairing.BRUTALISME_TECH
-        "acid_lime_brutal", "bubblegum_comic_zine", "apricot_analytics_brutal", "split_pink_brutal" ->
+        "acid_lime_brutal", "bubblegum_comic_zine", "apricot_analytics_brutal", "split_pink_brutal",
+        "midnight_editorial_lime" ->
             FontPairing.UNBOUNDED_PUBLIC
-        "brutalism_fest", "newsprint_zine_brutal" ->
+        "brutalism_fest", "newsprint_zine_brutal", "vinyl_espresso_desk", "mocha_latte_dark" ->
             FontPairing.BEBAS_PUBLIC
-        "lavender_lime_brutal", "y2k_popup_window" ->
+        "lavender_lime_brutal", "y2k_popup_window", "pastel_dark" ->
             FontPairing.SYNE_SPACE_MONO
         else -> FontPairing.BRODISH_GROTESQUE
     }
 
     fun invalidateImportedFontCache() {
         cachedImportedTt = null
+        _importedFontVersion.value = _importedFontVersion.value + 1
     }
 
     fun hasImportedTtFont(context: Context): Boolean {
@@ -306,17 +333,27 @@ object OrngFonts {
     }
 
     fun bodyFontFor(pairing: FontPairing): FontFamily = when (pairing) {
-        FontPairing.BRODISH_GROTESQUE, FontPairing.BRICOLAGE_DM -> SpaceGroteskFamily
-        FontPairing.BRUTALISME_TECH, FontPairing.RUBIK_MONO_SPACE, FontPairing.SYNE_SPACE_MONO -> SpaceMonoFamily
-        FontPairing.LEXEND_PUBLIC, FontPairing.UNBOUNDED_PUBLIC, FontPairing.BEBAS_PUBLIC,
-        FontPairing.ARCHIVO_INTER, FontPairing.TT_BLUESCREENS_INTER -> PublicSansFamily
+        FontPairing.BRODISH_GROTESQUE -> SpaceGroteskFamily
+        FontPairing.BRUTALISME_TECH -> ChakraPetchFamily
+        FontPairing.LEXEND_PUBLIC -> OutfitFamily
+        FontPairing.UNBOUNDED_PUBLIC -> PlusJakartaFamily
+        FontPairing.BEBAS_PUBLIC -> DmSansFamily
+        FontPairing.ARCHIVO_INTER, FontPairing.TT_BLUESCREENS_INTER -> InterFamily
+        FontPairing.SYNE_SPACE_MONO -> SyneFamily
+        FontPairing.RUBIK_MONO_SPACE -> SpaceMonoFamily
+        FontPairing.BRICOLAGE_DM -> BricolageFamily
         FontPairing.PLUS_JAKARTA_MONO -> PlusJakartaFamily
-        else -> SpaceGroteskFamily
+        else -> PublicSansFamily
     }
 
     fun monoFontFor(pairing: FontPairing): FontFamily = when (pairing) {
         FontPairing.VT323_CRT -> Vt323Family
         FontPairing.PRESS_START_ARCADE, FontPairing.SILKSCREEN_RETRO -> SilkscreenFamily
+        FontPairing.BRUTALISME_TECH -> ChakraPetchFamily
+        FontPairing.ARCHIVO_INTER, FontPairing.BEBAS_PUBLIC, FontPairing.TT_BLUESCREENS_INTER -> JetBrainsMonoFamily
+        FontPairing.LEXEND_PUBLIC, FontPairing.UNBOUNDED_PUBLIC -> SpaceGroteskFamily
+        FontPairing.SYNE_SPACE_MONO -> SpaceMonoFamily
+        FontPairing.BRODISH_GROTESQUE -> JetBrainsMonoFamily
         else -> SpaceMonoFamily
     }
 }
@@ -339,12 +376,39 @@ fun buildOrngTypography(
             lineHeight = (36 * s).sp,
             letterSpacing = (-0.4).sp
         ),
+        displayMedium = TextStyle(
+            fontFamily = displayFont,
+            fontWeight = FontWeight.Black,
+            fontSize = (28 * s).sp,
+            lineHeight = (32 * s).sp,
+            letterSpacing = (-0.3).sp
+        ),
+        displaySmall = TextStyle(
+            fontFamily = displayFont,
+            fontWeight = FontWeight.Black,
+            fontSize = (24 * s).sp,
+            lineHeight = (28 * s).sp,
+            letterSpacing = (-0.2).sp
+        ),
+        headlineLarge = TextStyle(
+            fontFamily = displayFont,
+            fontWeight = FontWeight.Black,
+            fontSize = (26 * s).sp,
+            lineHeight = (30 * s).sp,
+            letterSpacing = (-0.25).sp
+        ),
         headlineMedium = TextStyle(
             fontFamily = displayFont,
             fontWeight = FontWeight.Black,
             fontSize = (23 * s).sp,
             lineHeight = (27 * s).sp,
             letterSpacing = (-0.2).sp
+        ),
+        headlineSmall = TextStyle(
+            fontFamily = displayFont,
+            fontWeight = FontWeight.ExtraBold,
+            fontSize = (20 * s).sp,
+            lineHeight = (24 * s).sp
         ),
         titleLarge = TextStyle(
             fontFamily = displayFont,

@@ -198,15 +198,19 @@ object TriLineLyricsResolver {
             // 4. Latin foreign line -> Original -> Translation
             // 5. Filipino/Tagalog line -> Filipino -> Baybayin -> Translation
             val lineHasNonLatin = LyricsTranslator.hasNonLatinScript(orig)
-            val lineHasFilipinoWords = !lineHasNonLatin &&
-                com.example.orng.lyrics.LyricsTranslatorProEngine.isLikelyFilipino(orig)
             val lineIsPureEnglish = !lineHasNonLatin &&
-                !lineHasFilipinoWords &&
                 (LyricsMultilingualBrain.isDefinitelyEnglishLine(orig) || LyricsTranslator.isPureEnglishLine(orig))
+            // Only apply Baybayin when song is Filipino OR line is clearly non-English & strongly Filipino
+            // (prevents short Spanish "Para ti" or Indonesian "Saya cinta kamu" from being misclassified as Tagalog)
+            val lineHasFilipinoWords = !lineHasNonLatin && !lineIsPureEnglish && (
+                songRule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE ||
+                    (orig.split(Regex("\\s+")).size >= 4 &&
+                        com.example.orng.lyrics.LyricsTranslatorProEngine.isLikelyFilipino(orig))
+                )
 
             val effectiveLineRule: LyricDisplayRule = when {
-                lineHasFilipinoWords -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
                 lineIsPureEnglish && targetIsEnglish -> LyricDisplayRule.ENGLISH_ONLY
+                lineHasFilipinoWords -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
                 lineHasNonLatin -> LyricDisplayRule.NON_LATIN_TRILINE
                 songRule == LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE
                 songRule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE -> LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE
@@ -325,8 +329,9 @@ object TriLineLyricsResolver {
     ): String {
         if (pronParsed == null || pronParsed.lines.isEmpty()) return ""
         val candidate = if (pronParsed.isSynced && timestampMs > 0L) {
-            val closest = pronParsed.lines.minByOrNull { abs(it.timestampMs - timestampMs) }
-            if (closest != null && abs(closest.timestampMs - timestampMs) <= 450L) {
+            val exactByIdx = pronParsed.lines.getOrNull(idx)?.takeIf { abs(it.timestampMs - timestampMs) <= 85L }
+            val closest = exactByIdx ?: pronParsed.lines.minByOrNull { abs(it.timestampMs - timestampMs) }
+            if (closest != null && abs(closest.timestampMs - timestampMs) <= 85L) {
                 closest.text.trim()
             } else ""
         } else {
@@ -1356,17 +1361,37 @@ fun RadioTriLineLyricsCard(
         isHealingRadio = false
     }
 
-    // Real-Time Radio Mid-Song Position Detector (automatically finds the real airing verse/chorus/bridge!)
+    // Real-Time Radio Mid-Song Position Detector + LiveRadioLyricsBus reactive clock synchronization
+    val busRadioState by com.example.orng.lyrics.LiveRadioLyricsBus.state.collectAsState()
     val radioDetector = remember(songTitle, songArtist, lrcText) { RadioSongPositionDetector() }
     var radioPositionLock by remember(songTitle, songArtist, lrcText) { mutableStateOf(RadioPositionLockResult()) }
-    var hasAutoLockedRadio by remember(songTitle, songArtist, lrcText) { mutableStateOf(false) }
+    var hasAutoLockedRadio by remember(songTitle, songArtist, lrcText) {
+        mutableStateOf(busRadioState.isClockActive || busRadioState.isAudioLocked)
+    }
     var userManuallyAnchored by remember(songTitle, songArtist, lrcText) { mutableStateOf(false) }
 
-    var radioSyncAnchorSongMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
-    var radioSyncAnchorWallMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
+    var radioSyncAnchorSongMs by remember(songTitle, songArtist, lrcText) {
+        mutableLongStateOf(if (busRadioState.isClockActive) busRadioState.anchorSongMs else 0L)
+    }
+    var radioSyncAnchorWallMs by remember(songTitle, songArtist, lrcText) {
+        mutableLongStateOf(if (busRadioState.anchorWallMs > 0L) busRadioState.anchorWallMs else System.currentTimeMillis())
+    }
     var radioAutoScrollOn by remember(songTitle, songArtist, lrcText) { mutableStateOf(bundle.parsed.isSynced) }
     var radioDriftOffsetMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
     var radioClockMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
+
+    LaunchedEffect(
+        busRadioState.anchorSongMs,
+        busRadioState.anchorWallMs,
+        busRadioState.isAudioLocked,
+        busRadioState.isClockActive
+    ) {
+        if (busRadioState.isClockActive && !userManuallyAnchored) {
+            radioSyncAnchorSongMs = busRadioState.anchorSongMs.coerceAtLeast(0L)
+            radioSyncAnchorWallMs = busRadioState.anchorWallMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            hasAutoLockedRadio = true
+        }
+    }
 
     fun triggerRadioPositionRescan() {
         view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)

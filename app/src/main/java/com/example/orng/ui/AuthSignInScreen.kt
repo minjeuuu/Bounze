@@ -224,7 +224,7 @@ fun AuthSignInDialog(
         }
     }
 
-    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, compactCardMaxWidth = 580.dp) {
         BackHandler(enabled = true) { onDismiss() }
 
         OrngBackdrop(
@@ -241,7 +241,6 @@ fun AuthSignInDialog(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .widthIn(max = 640.dp)
                 ) {
                     // Clean Zero-Crop Header — no exposed backend config or API keys
                     BrutalModalTopHeader(

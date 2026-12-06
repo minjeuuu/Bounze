@@ -252,7 +252,7 @@ private fun ResponsiveStudioViewport(
     controlsContent: @Composable () -> Unit
 ) {
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-        val isWide = maxWidth >= 640.dp
+        val isWide = maxWidth >= 880.dp
         if (isWide) {
             Row(
                 modifier = Modifier
@@ -427,7 +427,12 @@ fun BrutalistCreativeStudioScreen(
     val tokens = LocalOrngTokens.current
     val navBottomInset = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
     var activeTool by remember(initialTool) { mutableStateOf(initialTool) }
+    var sourceScopeKind by remember { mutableStateOf("ALL") } // "ALL", "ARTIST", "ALBUM", "TRACK"
     var selectedArtistFilter by remember { mutableStateOf<String?>(null) }
+    var selectedAlbumFilter by remember { mutableStateOf<String?>(null) }
+    var selectedTrackIdFilter by remember { mutableStateOf<String?>(null) }
+    var sourceSearchQuery by remember { mutableStateOf("") }
+    var showSourceChooser by remember { mutableStateOf(false) }
 
     BackHandler(enabled = true) { onDismiss() }
 
@@ -440,25 +445,51 @@ fun BrutalistCreativeStudioScreen(
             .sortedByDescending { it.value }
             .map { it.key }
     }
+    val availableAlbums = remember(tracks) {
+        tracks.filter { it.album.isNotBlank() && !it.album.equals("Unknown Album", ignoreCase = true) }
+            .groupBy { it.album.trim() }
+            .entries
+            .sortedByDescending { it.value.size }
+            .map { it.key to it.value.first() }
+    }
 
-    // Strict artist-scoped tracks: when an artist is chosen, zero songs from other artists appear
-    val scopedTracks = remember(tracks, selectedArtistFilter) {
-        val filter = selectedArtistFilter?.trim()
-        if (filter.isNullOrBlank()) {
-            tracks
-        } else {
-            tracks.filter { it.artist.trim().equals(filter, ignoreCase = true) }
+    // Unified Track / Artist / Album scope feeding ALL 8 studio tools accurately
+    val scopedTracks = remember(tracks, sourceScopeKind, selectedArtistFilter, selectedAlbumFilter, selectedTrackIdFilter) {
+        when (sourceScopeKind) {
+            "ARTIST" -> {
+                val f = selectedArtistFilter?.trim()
+                if (f.isNullOrBlank()) tracks else tracks.filter { it.artist.trim().equals(f, ignoreCase = true) }
+            }
+            "ALBUM" -> {
+                val f = selectedAlbumFilter?.trim()
+                if (f.isNullOrBlank()) tracks else tracks.filter { it.album.trim().equals(f, ignoreCase = true) }
+                    .sortedWith(compareBy<TrackEntity> { it.discNumber }.thenBy { it.trackNumber }.thenBy { it.title })
+            }
+            "TRACK" -> {
+                val picked = tracks.firstOrNull { it.id == selectedTrackIdFilter }
+                if (picked != null) listOf(picked) + tracks.filter { it.id != picked.id && it.artist.equals(picked.artist, true) }
+                else tracks
+            }
+            else -> tracks
         }
     }
 
-    val topTracks = remember(scopedTracks, listeningEvents) {
-        val counts = listeningEvents.groupingBy { it.trackId }.eachCount()
-        scopedTracks.sortedByDescending { counts[it.id] ?: it.playCount }.take(10)
+    val topTracks = remember(scopedTracks, listeningEvents, sourceScopeKind) {
+        if (sourceScopeKind == "ALBUM") {
+            scopedTracks.take(12)
+        } else {
+            val counts = listeningEvents.groupingBy { it.trackId }.eachCount()
+            scopedTracks.sortedByDescending { counts[it.id] ?: it.playCount }.take(10)
+        }
     }
-    val heroTrack = remember(scopedTracks, currentTrack, topTracks, selectedArtistFilter) {
-        val filter = selectedArtistFilter?.trim()
-        val curMatches = currentTrack != null && (filter.isNullOrBlank() || currentTrack.artist.trim().equals(filter, ignoreCase = true))
-        if (curMatches) currentTrack else topTracks.firstOrNull() ?: scopedTracks.firstOrNull()
+    val heroTrack = remember(scopedTracks, currentTrack, topTracks, sourceScopeKind, selectedTrackIdFilter) {
+        if (sourceScopeKind == "TRACK") {
+            scopedTracks.firstOrNull { it.id == selectedTrackIdFilter } ?: scopedTracks.firstOrNull()
+        } else if (sourceScopeKind != "ALL") {
+            topTracks.firstOrNull() ?: scopedTracks.firstOrNull()
+        } else {
+            currentTrack ?: topTracks.firstOrNull() ?: scopedTracks.firstOrNull()
+        }
     }
 
     val studioTabs = remember {
@@ -483,8 +514,8 @@ fun BrutalistCreativeStudioScreen(
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
+                    .widthIn(max = 1240.dp)
                     .fillMaxSize()
-                    .widthIn(max = 1040.dp)
             ) {
                 // Solid Neo-Brutalist Dynamic-Color Header
                 Column(
@@ -526,7 +557,7 @@ fun BrutalistCreativeStudioScreen(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
-                                text = "PRINT STUDIO · SAVE ULTRA-HD PNG OR SHARE",
+                                text = "PRINT & EXPORT PNG",
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black
@@ -587,24 +618,31 @@ fun BrutalistCreativeStudioScreen(
                         }
                     }
                 }
-                // Compact Artist Scope Selector (zero left-right horizontal scroll — clean vertical FlowRow picker!)
-                if (availableArtists.isNotEmpty()) {
-                    var showArtistPicker by remember { mutableStateOf(false) }
+                // Unified Track / Artist / Album Source Chooser (applies to ALL 8 Export Studio templates!)
+                if (tracks.isNotEmpty()) {
+                    val activeSourceSummary = when (sourceScopeKind) {
+                        "ARTIST" -> "ARTIST: ${(selectedArtistFilter ?: "ALL").uppercase(Locale.US)}"
+                        "ALBUM" -> "ALBUM: ${(selectedAlbumFilter ?: "ALL").uppercase(Locale.US)}"
+                        "TRACK" -> "TRACK: ${(heroTrack?.title ?: "AUTO").uppercase(Locale.US)}"
+                        else -> "SOURCE: FULL LIBRARY (${tracks.size})"
+                    }
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .background(tokens.palette.surface2)
-                            .padding(horizontal = 14.dp, vertical = 7.dp),
+                            .padding(horizontal = 14.dp, vertical = 8.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
+                            heroTrack?.let { ht ->
+                                GenerativeAlbumCover(track = ht, size = 28.dp, cornerRadius = 6.dp)
+                            }
                             Text(
-                                text = selectedArtistFilter?.let { "ARTIST: ${it.uppercase(Locale.US)}" }
-                                    ?: "SCOPE: ALL ARTISTS (${tracks.size})",
+                                text = activeSourceSummary,
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontFamily = tokens.monoFont,
                                     fontWeight = FontWeight.Black,
@@ -618,67 +656,196 @@ fun BrutalistCreativeStudioScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (showArtistPicker || selectedArtistFilter != null) Color(0xFFFFD84D) else tokens.palette.surface)
+                                    .background(if (showSourceChooser || sourceScopeKind != "ALL") Color(0xFFFFD84D) else tokens.palette.surface)
                                     .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                    .clickable { showArtistPicker = !showArtistPicker }
+                                    .clickable { showSourceChooser = !showSourceChooser }
                                     .padding(horizontal = 10.dp, vertical = 5.dp)
                             ) {
                                 Text(
-                                    text = if (showArtistPicker) "HIDE ARTISTS ▲" else "FILTER ARTIST ▾",
+                                    text = if (showSourceChooser) "CLOSE ▲" else "CHOOSE SOURCE ▾",
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black,
                                         fontSize = 9.sp
                                     ),
-                                    color = if (showArtistPicker || selectedArtistFilter != null) Color(0xFF111111) else tokens.palette.ink
+                                    color = if (showSourceChooser || sourceScopeKind != "ALL") Color(0xFF111111) else tokens.palette.ink
                                 )
                             }
                         }
-                        if (showArtistPicker) {
-                            FlowRow(
+                        if (showSourceChooser) {
+                            // 4-Mode Segment Strip: ALL | ARTIST | ALBUM | TRACK
+                            Row(
                                 modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val allSel = selectedArtistFilter == null
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (allSel) Color(0xFFCCFF00) else tokens.palette.surface)
-                                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            selectedArtistFilter = null
-                                            showArtistPicker = false
-                                        }
-                                        .padding(horizontal = 10.dp, vertical = 5.dp)
-                                ) {
-                                    Text(
-                                        text = "ALL ARTISTS (${tracks.size})",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                        color = if (allSel) Color(0xFF111111) else tokens.palette.ink,
-                                        maxLines = 1
-                                    )
-                                }
-                                availableArtists.take(24).forEach { artist ->
-                                    val isSel = selectedArtistFilter.equals(artist, ignoreCase = true)
-                                    val count = tracks.count { it.artist.trim().equals(artist, ignoreCase = true) }
+                                listOf(
+                                    "ALL" to "ALL",
+                                    "ARTIST" to "ARTIST",
+                                    "ALBUM" to "ALBUM",
+                                    "TRACK" to "TRACK"
+                                ).forEach { (kind, lbl) ->
+                                    val sel = sourceScopeKind == kind
                                     Box(
                                         modifier = Modifier
+                                            .weight(1f)
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface)
-                                            .border(1.8.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                            .background(if (sel) Color(0xFFCCFF00) else tokens.palette.surface)
+                                            .border(1.8.dp, if (sel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
                                             .clickable {
-                                                selectedArtistFilter = if (isSel) null else artist
-                                                showArtistPicker = false
+                                                sourceScopeKind = kind
+                                                sourceSearchQuery = ""
+                                                if (kind == "ALL") {
+                                                    selectedArtistFilter = null
+                                                    selectedAlbumFilter = null
+                                                    selectedTrackIdFilter = null
+                                                    showSourceChooser = false
+                                                }
                                             }
-                                            .padding(horizontal = 10.dp, vertical = 5.dp)
+                                            .padding(vertical = 6.dp),
+                                        contentAlignment = Alignment.Center
                                     ) {
                                         Text(
-                                            text = "${artist.uppercase(Locale.US)} ($count)",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                            text = lbl,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.5.sp
+                                            ),
+                                            color = if (sel) Color(0xFF111111) else tokens.palette.ink,
                                             maxLines = 1
                                         )
+                                    }
+                                }
+                            }
+
+                            if (sourceScopeKind != "ALL") {
+                                // Compact instant search field
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(tokens.palette.surface)
+                                        .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 7.dp)
+                                ) {
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = sourceSearchQuery,
+                                        onValueChange = { sourceSearchQuery = it },
+                                        singleLine = true,
+                                        textStyle = MaterialTheme.typography.bodySmall.copy(
+                                            color = tokens.palette.ink,
+                                            fontFamily = tokens.monoFont
+                                        ),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(tokens.palette.ink),
+                                        decorationBox = { inner ->
+                                            if (sourceSearchQuery.isBlank()) {
+                                                Text(
+                                                    text = "Search ${sourceScopeKind.lowercase(Locale.US)}...",
+                                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = tokens.monoFont),
+                                                    color = tokens.palette.inkMuted
+                                                )
+                                            }
+                                            inner()
+                                        },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+
+                                val q = sourceSearchQuery.trim()
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    when (sourceScopeKind) {
+                                        "ARTIST" -> {
+                                            availableArtists
+                                                .filter { q.isBlank() || it.contains(q, ignoreCase = true) }
+                                                .take(20)
+                                                .forEach { artist ->
+                                                    val isSel = selectedArtistFilter.equals(artist, ignoreCase = true)
+                                                    val cnt = tracks.count { it.artist.trim().equals(artist, ignoreCase = true) }
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface)
+                                                            .border(1.6.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                                            .clickable {
+                                                                selectedArtistFilter = artist
+                                                                showSourceChooser = false
+                                                            }
+                                                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                                                    ) {
+                                                        Text(
+                                                            text = "$artist ($cnt)",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                        }
+                                        "ALBUM" -> {
+                                            availableAlbums
+                                                .filter { (alb, sample) -> q.isBlank() || alb.contains(q, true) || sample.artist.contains(q, true) }
+                                                .take(16)
+                                                .forEach { (alb, sample) ->
+                                                    val isSel = selectedAlbumFilter.equals(alb, ignoreCase = true)
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(if (isSel) Color(0xFF7CD4FF) else tokens.palette.surface)
+                                                            .border(1.6.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                                            .clickable {
+                                                                selectedAlbumFilter = alb
+                                                                showSourceChooser = false
+                                                            }
+                                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        GenerativeAlbumCover(track = sample, size = 20.dp, cornerRadius = 4.dp)
+                                                        Text(
+                                                            text = alb,
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                        }
+                                        "TRACK" -> {
+                                            tracks
+                                                .filter { q.isBlank() || it.title.contains(q, true) || it.artist.contains(q, true) || it.album.contains(q, true) }
+                                                .take(16)
+                                                .forEach { trk ->
+                                                    val isSel = selectedTrackIdFilter == trk.id
+                                                    Row(
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(8.dp))
+                                                            .background(if (isSel) Color(0xFFFF9DE2) else tokens.palette.surface)
+                                                            .border(1.6.dp, if (isSel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                                            .clickable {
+                                                                selectedTrackIdFilter = trk.id
+                                                                showSourceChooser = false
+                                                            }
+                                                            .padding(horizontal = 7.dp, vertical = 4.dp),
+                                                        verticalAlignment = Alignment.CenterVertically,
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                                    ) {
+                                                        GenerativeAlbumCover(track = trk, size = 20.dp, cornerRadius = 4.dp)
+                                                        Text(
+                                                            text = "${trk.title} · ${trk.artist}",
+                                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                                            color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
+                                                            maxLines = 1,
+                                                            overflow = TextOverflow.Ellipsis
+                                                        )
+                                                    }
+                                                }
+                                        }
                                     }
                                 }
                             }
@@ -837,7 +1004,15 @@ private fun ReceiptAndTicketGeneratorTab(
                                     textAlign = TextAlign.Center,
                                     modifier = Modifier.fillMaxWidth()
                                 )
-                                Text("----------------------------------------", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF111111), maxLines = 1)
+                                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+                                    drawLine(
+                                        color = Color(0xFF111111),
+                                        start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+                                        end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
+                                        strokeWidth = 1.6.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                                    )
+                                }
                                 if (topTracks.isEmpty()) {
                                     Text(
                                         text = "IMPORT MUSIC TO PRINT RECEIPT",
@@ -863,7 +1038,15 @@ private fun ReceiptAndTicketGeneratorTab(
                                         }
                                     }
                                 }
-                                Text("----------------------------------------", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = Color(0xFF111111), maxLines = 1)
+                                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxWidth().height(2.dp)) {
+                                    drawLine(
+                                        color = Color(0xFF111111),
+                                        start = androidx.compose.ui.geometry.Offset(0f, size.height / 2f),
+                                        end = androidx.compose.ui.geometry.Offset(size.width, size.height / 2f),
+                                        strokeWidth = 1.6.dp.toPx(),
+                                        pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(10f, 8f), 0f)
+                                    )
+                                }
                                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                                     Text("ITEM COUNT:", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = Color(0xFF111111))
                                     Text("${topTracks.size} TRACKS", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
@@ -1020,7 +1203,7 @@ private fun ReceiptAndTicketGeneratorTab(
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text("PASSENGER TRACK", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp), color = Color(0xFF555555))
                                             Text((headliner?.title ?: "NO TRACK").uppercase(Locale.US), style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black), color = Color(0xFF111111), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            Text(headliner?.artist ?: "BOUNZE! Audio", style = MaterialTheme.typography.labelSmall, color = Color(0xFF333333), maxLines = 1)
+                                            Text(headliner?.artist ?: "BOUNZE! Audio", style = MaterialTheme.typography.labelSmall, color = Color(0xFF333333), maxLines = 1, overflow = TextOverflow.Ellipsis)
                                         }
                                     }
                                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1509,7 +1692,7 @@ private fun PolaroidZineStudioTab(
                                 overflow = TextOverflow.Ellipsis
                             )
                             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                                Text(selectedTrack?.artist ?: "Artist", style = MaterialTheme.typography.labelSmall, color = frameInk.copy(alpha = 0.72f), maxLines = 1)
+                                Text(selectedTrack?.artist ?: "Artist", style = MaterialTheme.typography.labelSmall, color = frameInk.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f).padding(end = 6.dp))
                                 Text("$today · ${selectedTrack?.bpm ?: 120} BPM", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold), color = frameInk.copy(alpha = 0.72f))
                             }
                         }
@@ -2010,7 +2193,7 @@ private fun RisographFilterStudioTab(
                                             text = profile.name,
                                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                                             color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
+                                            maxLines = 2,
                                             overflow = TextOverflow.Ellipsis
                                         )
                                         Text(

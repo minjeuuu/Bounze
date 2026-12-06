@@ -37,9 +37,15 @@
         android:name="android.hardware.microphone"
         android:required="false" />
 
-    <!-- Allow direct Instagram Story & Media Output Switcher intent resolution on Android 11+ -->
+    <!-- Allow direct Instagram Story, Samsung Wearable/Fit3, and Media Output Switcher intent resolution on Android 11+ -->
     <queries>
         <package android:name="com.instagram.android" />
+        <package android:name="com.samsung.android.app.watchmanager" />
+        <package android:name="com.samsung.android.geargplugin" />
+        <package android:name="com.samsung.android.waterplugin" />
+        <package android:name="com.samsung.android.heartplugin" />
+        <package android:name="com.samsung.android.modenaplugin" />
+        <package android:name="com.samsung.wearable.fit3plugin" />
         <intent>
             <action android:name="com.instagram.share.ADD_TO_STORY" />
         </intent>

@@ -86,16 +86,60 @@ data class LiveRadioSyncedLyricsState(
     val anchorSongMs: Long = 0L,
     val anchorWallMs: Long = 0L,
     val isAudioLocked: Boolean = false,
+    val isClockActive: Boolean = false,
     val updatedAtMs: Long = 0L
 )
 
+data class LiveRadioIcyEvent(
+    val streamUrl: String,
+    val rawTitle: String,
+    val artist: String,
+    val title: String,
+    val receivedWallMs: Long,
+    val bufferLeadMs: Long,
+    val isSongTransition: Boolean
+)
+
 /**
- * Shared real-time bridge so synced lyrics fetched in Live Web Radio (auto ICY, manual search,
- * or Song Detector) appear immediately and stay synced inside the Player Tab Lyrics screen
+ * Shared real-time bridge so synced lyrics fetched in Live Web Radio (in-stream ExoPlayer ICY,
+ * HTTP fallback, manual search, or Song Detector timecode) appear immediately and stay synced
+ * across Player Tab, Explore Radio Card, Widgets, and Galaxy Fit3.
  */
 object LiveRadioLyricsBus {
     private val _state = MutableStateFlow(LiveRadioSyncedLyricsState())
     val state: StateFlow<LiveRadioSyncedLyricsState> = _state.asStateFlow()
+
+    private val _icyEvent = MutableStateFlow<LiveRadioIcyEvent?>(null)
+    val icyEvent: StateFlow<LiveRadioIcyEvent?> = _icyEvent.asStateFlow()
+
+    private var lastIcyStreamUrl: String = ""
+    private var lastIcyRawTitle: String = ""
+
+    fun publishIcyEvent(
+        streamUrl: String,
+        rawTitle: String,
+        artist: String,
+        title: String,
+        receivedWallMs: Long = System.currentTimeMillis(),
+        bufferLeadMs: Long = 0L
+    ) {
+        val cleanRaw = rawTitle.trim()
+        if (cleanRaw.isBlank()) return
+        val isTransition = lastIcyStreamUrl == streamUrl &&
+            lastIcyRawTitle.isNotBlank() &&
+            !lastIcyRawTitle.equals(cleanRaw, ignoreCase = true)
+        lastIcyStreamUrl = streamUrl
+        lastIcyRawTitle = cleanRaw
+        _icyEvent.value = LiveRadioIcyEvent(
+            streamUrl = streamUrl,
+            rawTitle = cleanRaw,
+            artist = artist.trim(),
+            title = title.trim(),
+            receivedWallMs = receivedWallMs,
+            bufferLeadMs = bufferLeadMs.coerceIn(0L, 6_000L),
+            isSongTransition = isTransition
+        )
+    }
 
     fun publish(
         streamUrl: String,
@@ -103,7 +147,11 @@ object LiveRadioLyricsBus {
         songArtist: String,
         lrcText: String,
         translationText: String = "",
-        pronunciationText: String = ""
+        pronunciationText: String = "",
+        initialAnchorSongMs: Long = 0L,
+        initialAnchorWallMs: Long = System.currentTimeMillis(),
+        isAudioLocked: Boolean = false,
+        startClockImmediately: Boolean = true
     ) {
         if (lrcText.isBlank()) return
         val prev = _state.value
@@ -117,25 +165,51 @@ object LiveRadioLyricsBus {
             lrcText = lrcText,
             translationText = translationText.ifBlank { if (sameSong) prev.translationText else "" },
             pronunciationText = pronunciationText.ifBlank { if (sameSong) prev.pronunciationText else "" },
-            anchorSongMs = if (sameSong) prev.anchorSongMs else 0L,
-            anchorWallMs = if (sameSong) prev.anchorWallMs else System.currentTimeMillis(),
-            isAudioLocked = if (sameSong) prev.isAudioLocked else false,
+            anchorSongMs = if (sameSong && prev.isClockActive) prev.anchorSongMs else initialAnchorSongMs.coerceAtLeast(0L),
+            anchorWallMs = if (sameSong && prev.isClockActive) prev.anchorWallMs else initialAnchorWallMs,
+            isAudioLocked = if (sameSong) (prev.isAudioLocked || isAudioLocked) else isAudioLocked,
+            isClockActive = if (sameSong) (prev.isClockActive || startClockImmediately) else startClockImmediately,
             updatedAtMs = System.currentTimeMillis()
         )
     }
 
     fun updateClock(streamUrl: String, anchorSongMs: Long, anchorWallMs: Long, isAudioLocked: Boolean) {
         val cur = _state.value
-        if (cur.streamUrl != streamUrl || cur.lrcText.isBlank()) return
+        if (cur.streamUrl.isNotBlank() && streamUrl.isNotBlank() && cur.streamUrl != streamUrl) return
+        if (cur.lrcText.isBlank()) return
         _state.value = cur.copy(
-            anchorSongMs = anchorSongMs,
+            anchorSongMs = anchorSongMs.coerceAtLeast(0L),
             anchorWallMs = anchorWallMs,
-            isAudioLocked = isAudioLocked
+            isAudioLocked = isAudioLocked,
+            isClockActive = true
         )
+    }
+
+    fun currentSongClockMs(nowWallMs: Long = System.currentTimeMillis()): Long {
+        val cur = _state.value
+        if (!cur.isClockActive || cur.lrcText.isBlank() || cur.anchorWallMs <= 0L) return -1L
+        return (cur.anchorSongMs + (nowWallMs - cur.anchorWallMs).coerceAtLeast(0L)).coerceAtLeast(0L)
+    }
+
+    fun clearSongLyrics(streamUrl: String) {
+        val cur = _state.value
+        if (cur.streamUrl == streamUrl || streamUrl.isBlank()) {
+            _state.value = LiveRadioSyncedLyricsState(streamUrl = streamUrl)
+        }
+    }
+
+    fun clear() {
+        lastIcyStreamUrl = ""
+        lastIcyRawTitle = ""
+        _icyEvent.value = null
+        _state.value = LiveRadioSyncedLyricsState()
     }
 
     fun clearIfDifferentStream(newStreamUrl: String) {
         if (_state.value.streamUrl != newStreamUrl) {
+            lastIcyStreamUrl = newStreamUrl
+            lastIcyRawTitle = ""
+            _icyEvent.value = null
             _state.value = LiveRadioSyncedLyricsState(streamUrl = newStreamUrl)
         }
     }

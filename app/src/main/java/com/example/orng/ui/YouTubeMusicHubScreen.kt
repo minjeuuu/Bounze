@@ -440,7 +440,7 @@ fun YouTubeMusicHubScreen(
                 throw ce
             } catch (t: Throwable) {
                 feedError = t.localizedMessage ?: "Couldn't load feed right now"
-                onShowToast("Feed refresh hit a snag — tap Retry")
+                onShowToast("Feed refresh hit a snag. Tap Retry")
             } finally {
                 isLoading = false
             }
@@ -466,50 +466,73 @@ fun YouTubeMusicHubScreen(
         }
     }
 
-    // Full-screen Album / Artist Detail Modals right inside YouTubeMusicHub
+    // True Full-Screen Edge-to-Edge Album / Artist Detail Modals
     activeHubAlbum?.let { alb ->
-        StreamAlbumDetailScreen(
-            album = alb,
-            onBack = {
+        BounzeFullBleedDialog(
+            onDismissRequest = {
                 activeHubAlbum = null
                 albumReturnArtist?.let { ret ->
                     activeHubArtist = ret
                     albumReturnArtist = null
                 }
-            },
-            onPlayTrack = { track, _ -> onPlayAudio(track) },
-            onPlayVideo = { vid -> onWatchVideo(vid.copy(isVideo = true)) },
-            onOpenArtist = { art ->
-                activeHubAlbum = null
-                albumReturnArtist = null
-                activeHubArtist = art
-            },
-            onLongPressTrack = { trk ->
-                onSaveToLibrary(trk)
-                onShowToast("Saved \"${trk.title}\" to Library")
             }
-        )
-        return
+        ) {
+            androidx.activity.compose.BackHandler(enabled = true) {
+                activeHubAlbum = null
+                albumReturnArtist?.let { ret ->
+                    activeHubArtist = ret
+                    albumReturnArtist = null
+                }
+            }
+            StreamAlbumDetailScreen(
+                album = alb,
+                onBack = {
+                    activeHubAlbum = null
+                    albumReturnArtist?.let { ret ->
+                        activeHubArtist = ret
+                        albumReturnArtist = null
+                    }
+                },
+                onPlayTrack = { track, _ -> onPlayAudio(track) },
+                onPlayVideo = { vid -> onWatchVideo(vid.copy(isVideo = true)) },
+                onOpenArtist = { art ->
+                    activeHubAlbum = null
+                    albumReturnArtist = null
+                    activeHubArtist = art
+                },
+                onLongPressTrack = { trk ->
+                    onSaveToLibrary(trk)
+                    onShowToast("Saved \"${trk.title}\" to Library")
+                }
+            )
+        }
     }
 
     activeHubArtist?.let { art ->
-        StreamArtistDetailScreen(
-            artist = art,
-            onBack = { activeHubArtist = null },
-            onPlayTrack = { track, _ -> onPlayAudio(track) },
-            onOpenAlbum = { alb ->
-                albumReturnArtist = art
+        BounzeFullBleedDialog(
+            onDismissRequest = { activeHubArtist = null },
+            lightStatusBarIcons = false
+        ) {
+            androidx.activity.compose.BackHandler(enabled = true) {
                 activeHubArtist = null
-                activeHubAlbum = alb
-            },
-            onPlayVideo = { vid -> onWatchVideo(vid.copy(isVideo = true)) },
-            onLongPressTrack = { trk ->
-                onSaveToLibrary(trk)
-                onShowToast("Saved \"${trk.title}\" to Library")
-            },
-            onOpenRelatedArtist = { rel -> activeHubArtist = rel }
-        )
-        return
+            }
+            StreamArtistDetailScreen(
+                artist = art,
+                onBack = { activeHubArtist = null },
+                onPlayTrack = { track, _ -> onPlayAudio(track) },
+                onOpenAlbum = { alb ->
+                    albumReturnArtist = art
+                    activeHubArtist = null
+                    activeHubAlbum = alb
+                },
+                onPlayVideo = { vid -> onWatchVideo(vid.copy(isVideo = true)) },
+                onLongPressTrack = { trk ->
+                    onSaveToLibrary(trk)
+                    onShowToast("Saved \"${trk.title}\" to Library")
+                },
+                onOpenRelatedArtist = { rel -> activeHubArtist = rel }
+            )
+        }
     }
 
     val displayedItems = remember(items, quickFilter) {
@@ -727,63 +750,54 @@ fun YouTubeMusicHubScreen(
 
                     val tabs = listOf(
                         Quad("YT_HOME", Icons.Rounded.Home, "HOME", Color(0xFFCCFF00)),
-                        Quad("ALBUMS", Icons.Rounded.Album, "ALBUMS", Color(0xFFFFD84D)),
-                        Quad("ARTISTS", Icons.Rounded.Groups, "ARTISTS", Color(0xFFFF9DE2)),
-                        Quad("PLAYLISTS", Icons.Rounded.QueueMusic, "PLAYLISTS", Color(0xFF7CD4FF)),
-                        Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY HUB", Color(0xFF8CFF9B)),
-                        Quad("FOR_YOU", Icons.Rounded.AutoAwesome, "FOR YOU", Color(0xFFFF9F68)),
+                        Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFFC7B8FF)),
                         Quad("CHARTS", Icons.Rounded.Leaderboard, "CHARTS", Color(0xFFFDA4AF)),
+                        Quad("ARTISTS", Icons.Rounded.Groups, "ARTISTS", Color(0xFFFF9DE2)),
+                        Quad("ALBUMS", Icons.Rounded.Album, "ALBUMS", Color(0xFFFFD84D)),
+                        Quad("PLAYLISTS", Icons.Rounded.QueueMusic, "PLAYLISTS", Color(0xFF7CD4FF)),
                         Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "VIDEOS", Color(0xFFA8F5D4)),
-                        Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFFC7B8FF))
+                        Quad("FOR_YOU", Icons.Rounded.AutoAwesome, "FOR YOU", Color(0xFFFF9F68)),
+                        Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY HUB", Color(0xFF8CFF9B))
                     )
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        tabs.chunked(ytTabCols).forEach { rowTabs ->
+                    LazyRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                    ) {
+                        items(tabs, key = { it.first }) { tab ->
+                            val active = section == tab.first
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(11.dp))
+                                    .background(if (active) tab.fourth else tokens.palette.surface2)
+                                    .border(
+                                        width = if (active) 2.4.dp else 1.6.dp,
+                                        color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                        shape = RoundedCornerShape(11.dp)
+                                    )
+                                    .bouncyClick { section = tab.first }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp)
+                                    .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
+                                horizontalArrangement = Arrangement.Center,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                rowTabs.forEach { tab ->
-                                    val active = section == tab.first
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(10.dp))
-                                            .background(if (active) tab.fourth else tokens.palette.surface2)
-                                            .border(
-                                                width = if (active) 2.4.dp else 1.6.dp,
-                                                color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                                shape = RoundedCornerShape(10.dp)
-                                            )
-                                            .bouncyClick { section = tab.first }
-                                            .padding(horizontal = if (ytIsCompact) 4.dp else 6.dp, vertical = 9.dp)
-                                            .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(
-                                            tab.second,
-                                            contentDescription = tab.third,
-                                            tint = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            modifier = Modifier.size(if (ytIsCompact) 14.dp else 16.dp)
-                                        )
-                                        Spacer(Modifier.size(if (ytIsCompact) 3.dp else 4.dp))
-                                        Text(
-                                            text = tab.third,
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = if (ytIsCompact) 8.5.sp else 9.sp
-                                            ),
-                                            color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1,
-                                            softWrap = false,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
-                                    }
-                                }
-                                repeat((ytTabCols - rowTabs.size).coerceAtLeast(0)) {
-                                    Spacer(Modifier.weight(1f))
-                                }
+                                Icon(
+                                    tab.second,
+                                    contentDescription = tab.third,
+                                    tint = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.size(5.dp))
+                                Text(
+                                    text = tab.third,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 9.5.sp
+                                    ),
+                                    color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                     }
@@ -1877,7 +1891,7 @@ fun YouTubeMusicHubScreen(
                                     if (ok) {
                                         "Exported to ${if (dl.isVideo) "Movies/BOUNZE" else "Music/BOUNZE"}!"
                                     } else {
-                                        "Could not export ${dl.title} — try again"
+                                        "Could not export ${dl.title}. Try again"
                                     }
                                 )
                             }

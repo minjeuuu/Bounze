@@ -9,6 +9,7 @@ import android.graphics.Canvas
 import android.graphics.Color as AColor
 import android.graphics.LinearGradient
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.graphics.Shader
 import android.graphics.Typeface
@@ -16,10 +17,23 @@ import android.hardware.display.DisplayManager
 import android.media.MediaRouter
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.Settings
+import android.text.Layout
+import android.text.StaticLayout
+import android.text.TextPaint
 import android.view.Display
 import android.view.View
 import android.widget.Toast
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
+import java.net.URL
+import kotlin.math.PI
+import kotlin.math.cos
+import kotlin.math.sin
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -29,13 +43,16 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Cast
 import androidx.compose.material.icons.rounded.CastConnected
@@ -82,8 +99,10 @@ data class CastDeviceItem(
 data class CastStagePayload(
     val trackTitle: String = "BOUNZE! TV STAGE",
     val trackArtist: String = "Ready to cast local audio or video",
-    val stageStyleId: String = "VINYL",
+    val stageStyleId: String = "VINYL_TURNTABLE",
     val activeLyricLine: String = "",
+    val nextLyricLine: String = "",
+    val progressFrac: Float = 0f,
     val artUri: String? = null,
     val isPlaying: Boolean = false,
     val isVideoMode: Boolean = false
@@ -91,8 +110,9 @@ data class CastStagePayload(
 
 /**
  * Native Android TV Cast / Chromecast / Wireless Display Manager + Secondary-Display Stage Presentation.
- * Projects the user's chosen BOUNZE! Stage Style (Spinning Vinyl, Cassette, CD Jewel, Bauhaus, etc.),
- * album artwork, and live synced lyrics directly onto connected Cast/Miracast/HDMI TV screens
+ * Projects the user's EXACT chosen BOUNZE! Stage Style (Spinning Vinyl, Cassette, CD Jewel, iPod Classic,
+ * Boombox, VU Console, CRT Scope, Swiss/Bauhaus/Riso Poster, etc.), HD artwork, and live synced lyrics
+ * onto connected TV screens for local audio, and hands over cleanly to full-screen video when watching video.
  */
 object BounzeCastManager {
     private val _devices = MutableStateFlow<List<CastDeviceItem>>(emptyList())
@@ -106,8 +126,39 @@ object BounzeCastManager {
 
     private var activePresentation: BounzeTvStagePresentation? = null
     private var lastPayload: CastStagePayload = CastStagePayload()
+    private var displayListenerRegistered = false
+    private var appContextRef: Context? = null
+
+    private fun ensureDisplayListener(context: Context) {
+        if (displayListenerRegistered) return
+        val appCtx = context.applicationContext
+        appContextRef = appCtx
+        runCatching {
+            val dm = appCtx.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager ?: return
+            dm.registerDisplayListener(
+                object : DisplayManager.DisplayListener {
+                    override fun onDisplayAdded(displayId: Int) {
+                        appContextRef?.let { refreshDevices(it) }
+                    }
+                    override fun onDisplayRemoved(displayId: Int) {
+                        if (activePresentation?.display?.displayId == displayId) {
+                            runCatching { activePresentation?.dismiss() }
+                            activePresentation = null
+                        }
+                        appContextRef?.let { refreshDevices(it) }
+                    }
+                    override fun onDisplayChanged(displayId: Int) {
+                        appContextRef?.let { refreshDevices(it) }
+                    }
+                },
+                Handler(Looper.getMainLooper())
+            )
+            displayListenerRegistered = true
+        }
+    }
 
     fun refreshDevices(context: Context) {
+        ensureDisplayListener(context)
         val found = mutableListOf<CastDeviceItem>()
         runCatching {
             val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -117,7 +168,7 @@ object BounzeCastManager {
                     CastDeviceItem(
                         id = "disp_${disp.displayId}",
                         name = disp.name.ifBlank { "TV / Wireless Display" },
-                        description = "Secondary TV Stage · Stage Style & Lyrics Ready",
+                        description = "Secondary TV Stage · Live Stage Style & Lyrics",
                         isConnected = activePresentation?.display?.displayId == disp.displayId,
                         isPresentationDisplay = true
                     )
@@ -138,8 +189,8 @@ object BounzeCastManager {
                             CastDeviceItem(
                                 id = "route_$i",
                                 name = name,
-                                description = r.description?.toString()?.ifBlank { "Chromecast / Cast Audio-Video Route" }
-                                    ?: "Chromecast / Cast Audio-Video Route",
+                                description = r.description?.toString()?.ifBlank { "Chromecast / Wireless TV Route" }
+                                    ?: "Chromecast / Wireless TV Route",
                                 isConnected = selected == r,
                                 isPresentationDisplay = r.presentationDisplay != null
                             )
@@ -155,9 +206,17 @@ object BounzeCastManager {
     }
 
     fun updateStagePayload(context: Context, payload: CastStagePayload) {
+        ensureDisplayListener(context)
         lastPayload = payload
+        // In Video Mode, dismiss the audio-stage Presentation so the TV cleanly mirrors full-screen HD video!
+        if (payload.isVideoMode) {
+            if (activePresentation != null) {
+                runCatching { activePresentation?.dismiss() }
+                activePresentation = null
+            }
+            return
+        }
         activePresentation?.updatePayload(payload)
-        // Auto-attach presentation if a wireless TV display is already connected
         if (activePresentation == null) {
             runCatching {
                 val dm = context.getSystemService(Context.DISPLAY_SERVICE) as? DisplayManager
@@ -260,38 +319,94 @@ private class BounzeTvStagePresentation(
 }
 
 private class TvStageCanvasView(context: Context) : View(context) {
+    private val ioScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var payload = CastStagePayload()
     private var cachedArtUri: String? = null
+    @Volatile
     private var cachedBitmap: Bitmap? = null
     private var spinAngle = 0f
+    private var lastBgW = 0f
+    private var lastBgH = 0f
 
     private val bgPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val ringPaint = Paint(Paint.ANTI_ALIAS_FLAG)
-    private val titlePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.FILL }
+    private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
+    private val artPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val clipPath = Path()
+    private val workRect = RectF()
+    private val titlePaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.WHITE
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
     }
-    private val artistPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val artistPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#CCFF00")
         typeface = Typeface.MONOSPACE
     }
-    private val lyricPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+    private val lyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
         color = AColor.parseColor("#FFD84D")
         typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+    }
+    private val nextLyricPaint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = AColor.argb(170, 226, 232, 240)
+        typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
     }
 
     fun setPayload(next: CastStagePayload) {
         payload = next
         if (next.artUri != cachedArtUri) {
             cachedArtUri = next.artUri
-            cachedBitmap = runCatching {
-                val u = next.artUri ?: return@runCatching null
-                if (u.startsWith("content://") || u.startsWith("file://")) {
-                    context.contentResolver.openInputStream(Uri.parse(u))?.use { com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 512) }
-                } else null
-            }.getOrNull()
+            val targetUri = next.artUri
+            if (targetUri.isNullOrBlank()) {
+                cachedBitmap = null
+            } else {
+                ioScope.launch {
+                    val bmp = runCatching {
+                        when {
+                            targetUri.startsWith("content://") || targetUri.startsWith("file://") ->
+                                context.contentResolver.openInputStream(Uri.parse(targetUri))?.use {
+                                    com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 768)
+                                }
+                            targetUri.startsWith("http://") || targetUri.startsWith("https://") ->
+                                URL(targetUri).openStream().use {
+                                    com.example.orng.audio.BounzeSafeBitmap.decodeStream(it, 768)
+                                }
+                            else -> null
+                        }
+                    }.getOrNull()
+                    if (cachedArtUri == targetUri) {
+                        cachedBitmap = bmp
+                        postInvalidate()
+                    }
+                }
+            }
         }
         invalidate()
+    }
+
+    private fun drawCenterCropBitmap(canvas: Canvas, bmp: Bitmap, dst: RectF) {
+        val bw = bmp.width.toFloat().coerceAtLeast(1f)
+        val bh = bmp.height.toFloat().coerceAtLeast(1f)
+        val scale = maxOf(dst.width() / bw, dst.height() / bh)
+        val sw = bw * scale
+        val sh = bh * scale
+        val left = dst.centerX() - sw * 0.5f
+        val top = dst.centerY() - sh * 0.5f
+        workRect.set(left, top, left + sw, top + sh)
+        canvas.drawBitmap(bmp, null, workRect, artPaint)
+    }
+
+    private fun drawWrappedText(canvas: Canvas, text: String, paint: TextPaint, x: Float, y: Float, maxW: Float, maxLines: Int): Float {
+        if (text.isBlank()) return y
+        val layout = StaticLayout.Builder.obtain(text, 0, text.length, paint, maxW.toInt().coerceAtLeast(120))
+            .setAlignment(Layout.Alignment.ALIGN_NORMAL)
+            .setMaxLines(maxLines)
+            .setEllipsize(android.text.TextUtils.TruncateAt.END)
+            .build()
+        canvas.save()
+        canvas.translate(x, y)
+        layout.draw(canvas)
+        canvas.restore()
+        return y + layout.height
     }
 
     override fun onDraw(canvas: Canvas) {
@@ -299,62 +414,193 @@ private class TvStageCanvasView(context: Context) : View(context) {
         val w = width.toFloat().coerceAtLeast(1f)
         val h = height.toFloat().coerceAtLeast(1f)
 
-        bgPaint.shader = LinearGradient(
-            0f, 0f, w, h,
-            AColor.parseColor("#0D101B"),
-            AColor.parseColor("#1D1433"),
-            Shader.TileMode.CLAMP
-        )
+        if (lastBgW != w || lastBgH != h) {
+            lastBgW = w; lastBgH = h
+            bgPaint.shader = LinearGradient(
+                0f, 0f, w, h,
+                AColor.parseColor("#0B0D16"),
+                AColor.parseColor("#1B1430"),
+                Shader.TileMode.CLAMP
+            )
+        }
         canvas.drawRect(0f, 0f, w, h, bgPaint)
 
-        // Render chosen Stage Style (Vinyl / Cassette / Bauhaus / Cover) on the left half of the TV screen
-        val stageSize = min(w * 0.38f, h * 0.64f)
-        val cx = w * 0.28f
+        val stageUpper = payload.stageStyleId.uppercase(Locale.US)
+        val telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+        val stageSize = min(w * 0.39f, h * 0.66f)
+        val cx = w * 0.27f
         val cy = h * 0.50f
 
-        if (payload.stageStyleId.contains("VINYL", true) || payload.stageStyleId.contains("DJ", true)) {
-            ringPaint.style = Paint.Style.FILL
-            ringPaint.color = AColor.parseColor("#14151E")
-            canvas.drawCircle(cx, cy, stageSize * 0.52f, ringPaint)
-            ringPaint.style = Paint.Style.STROKE
-            ringPaint.strokeWidth = 6f
-            ringPaint.color = AColor.parseColor("#CCFF00")
-            canvas.drawCircle(cx, cy, stageSize * 0.52f, ringPaint)
-            ringPaint.strokeWidth = 2f
-            ringPaint.color = AColor.argb(60, 255, 255, 255)
-            for (r in 1..4) {
-                canvas.drawCircle(cx, cy, stageSize * (0.28f + r * 0.055f), ringPaint)
+        when {
+            stageUpper.contains("VINYL") || stageUpper.contains("DJ") || stageUpper.contains("TURNTABLE") -> {
+                val r = stageSize * 0.50f
+                fillPaint.color = AColor.parseColor("#0A0B0F")
+                canvas.drawCircle(cx, cy, r, fillPaint)
+                strokePaint.strokeWidth = 6f
+                strokePaint.color = AColor.parseColor("#CCFF00")
+                canvas.drawCircle(cx, cy, r, strokePaint)
+                strokePaint.strokeWidth = 2f
+                strokePaint.color = AColor.argb(46, 255, 255, 255)
+                for (g in 1..6) canvas.drawCircle(cx, cy, r * (0.42f + g * 0.082f), strokePaint)
+                canvas.save()
+                canvas.rotate(spinAngle, cx, cy)
+                val labelR = r * 0.38f
+                clipPath.reset()
+                clipPath.addCircle(cx, cy, labelR, Path.Direction.CW)
+                canvas.clipPath(clipPath)
+                fillPaint.color = AColor.parseColor("#FFD84D")
+                canvas.drawCircle(cx, cy, labelR, fillPaint)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, RectF(cx - labelR, cy - labelR, cx + labelR, cy + labelR)) }
+                canvas.restore()
+                fillPaint.color = AColor.parseColor("#111111")
+                canvas.drawCircle(cx, cy, r * 0.06f, fillPaint)
+                // Brushed turntable tonearm
+                val pivX = cx + r * 0.88f; val pivY = cy - r * 0.78f
+                strokePaint.color = AColor.parseColor("#E2E8F0"); strokePaint.strokeWidth = 8f
+                val armEndX = cx + r * (if (payload.isPlaying) 0.44f else 0.72f)
+                val armEndY = cy + r * 0.16f
+                canvas.drawLine(pivX, pivY, armEndX, armEndY, strokePaint)
+                fillPaint.color = AColor.parseColor("#FF4D9E")
+                canvas.drawCircle(pivX, pivY, 18f, fillPaint)
             }
-            canvas.save()
-            canvas.rotate(spinAngle, cx, cy)
-            val artRect = RectF(cx - stageSize * 0.25f, cy - stageSize * 0.25f, cx + stageSize * 0.25f, cy + stageSize * 0.25f)
-            cachedBitmap?.let { canvas.drawBitmap(it, null, artRect, null) }
-            canvas.restore()
-            if (payload.isPlaying) {
-                spinAngle = (spinAngle + 1.2f) % 360f
-                postInvalidateDelayed(33L)
+            stageUpper.contains("CASSETTE") || stageUpper.contains("TAPE") || stageUpper.contains("REEL") || stageUpper.contains("BOOMBOX") -> {
+                val shell = RectF(cx - stageSize * 0.54f, cy - stageSize * 0.36f, cx + stageSize * 0.54f, cy + stageSize * 0.36f)
+                fillPaint.color = AColor.parseColor("#CCFF00")
+                canvas.drawRoundRect(RectF(shell.left + 12f, shell.top + 12f, shell.right + 12f, shell.bottom + 12f), 26f, 26f, fillPaint)
+                fillPaint.color = AColor.parseColor("#1A1E2E")
+                canvas.drawRoundRect(shell, 26f, 26f, fillPaint)
+                strokePaint.color = AColor.WHITE; strokePaint.strokeWidth = 5f
+                canvas.drawRoundRect(shell, 26f, 26f, strokePaint)
+                // Top artwork label strip
+                val label = RectF(shell.left + 26f, shell.top + 22f, shell.right - 26f, shell.top + shell.height() * 0.42f)
+                canvas.save()
+                clipPath.reset(); clipPath.addRoundRect(label, 14f, 14f, Path.Direction.CW); canvas.clipPath(clipPath)
+                fillPaint.color = AColor.parseColor("#FFD84D"); canvas.drawRect(label, fillPaint)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, label) }
+                canvas.restore()
+                // Dual spinning tape reels
+                val reelY = shell.top + shell.height() * 0.68f
+                val reelR = shell.height() * 0.17f
+                listOf(shell.left + shell.width() * 0.30f, shell.right - shell.width() * 0.30f).forEach { rx ->
+                    fillPaint.color = AColor.parseColor("#0B0D16")
+                    canvas.drawCircle(rx, reelY, reelR, fillPaint)
+                    strokePaint.color = AColor.parseColor("#CCFF00"); strokePaint.strokeWidth = 4f
+                    canvas.drawCircle(rx, reelY, reelR * 0.66f, strokePaint)
+                    for (spoke in 0..2) {
+                        val a = Math.toRadians((spinAngle * 1.8f + spoke * 120f).toDouble())
+                        canvas.drawLine(rx, reelY, rx + (cos(a) * reelR * 0.62f).toFloat(), reelY + (sin(a) * reelR * 0.62f).toFloat(), strokePaint)
+                    }
+                }
             }
-        } else {
-            val cardRect = RectF(cx - stageSize * 0.48f, cy - stageSize * 0.48f, cx + stageSize * 0.48f, cy + stageSize * 0.48f)
-            ringPaint.style = Paint.Style.FILL
-            ringPaint.color = AColor.parseColor("#CCFF00")
-            canvas.drawRoundRect(RectF(cardRect.left + 12f, cardRect.top + 12f, cardRect.right + 12f, cardRect.bottom + 12f), 28f, 28f, ringPaint)
-            ringPaint.color = AColor.parseColor("#1A1D2B")
-            canvas.drawRoundRect(cardRect, 28f, 28f, ringPaint)
-            cachedBitmap?.let { canvas.drawBitmap(it, null, cardRect, null) }
+            stageUpper.contains("CD") || stageUpper.contains("DISC") || stageUpper.contains("JEWEL") -> {
+                val r = stageSize * 0.49f
+                fillPaint.color = AColor.parseColor("#CBD5E1")
+                canvas.drawCircle(cx, cy, r, fillPaint)
+                strokePaint.strokeWidth = 10f
+                strokePaint.color = AColor.parseColor("#7CD4FF")
+                canvas.drawCircle(cx, cy, r * 0.74f, strokePaint)
+                strokePaint.color = AColor.parseColor("#FF9DE2")
+                canvas.drawCircle(cx, cy, r * 0.56f, strokePaint)
+                canvas.save()
+                canvas.rotate(spinAngle * 1.4f, cx, cy)
+                clipPath.reset(); clipPath.addCircle(cx, cy, r * 0.88f, Path.Direction.CW); canvas.clipPath(clipPath)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, RectF(cx - r * 0.88f, cy - r * 0.88f, cx + r * 0.88f, cy + r * 0.88f)) }
+                canvas.restore()
+                fillPaint.color = AColor.parseColor("#0B0D16")
+                canvas.drawCircle(cx, cy, r * 0.16f, fillPaint)
+                strokePaint.color = AColor.WHITE; strokePaint.strokeWidth = 4f
+                canvas.drawCircle(cx, cy, r * 0.24f, strokePaint)
+            }
+            stageUpper.contains("IPOD") || stageUpper.contains("CLASSIC") -> {
+                val body = RectF(cx - stageSize * 0.36f, cy - stageSize * 0.54f, cx + stageSize * 0.36f, cy + stageSize * 0.54f)
+                fillPaint.color = AColor.parseColor("#E5E7EB")
+                canvas.drawRoundRect(body, 32f, 32f, fillPaint)
+                strokePaint.color = AColor.parseColor("#111111"); strokePaint.strokeWidth = 6f
+                canvas.drawRoundRect(body, 32f, 32f, strokePaint)
+                val lcd = RectF(body.left + 22f, body.top + 24f, body.right - 22f, body.top + body.height() * 0.46f)
+                canvas.save()
+                clipPath.reset(); clipPath.addRoundRect(lcd, 14f, 14f, Path.Direction.CW); canvas.clipPath(clipPath)
+                fillPaint.color = AColor.parseColor("#111827"); canvas.drawRect(lcd, fillPaint)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, lcd) }
+                canvas.restore()
+                val wheelCy = body.top + body.height() * 0.74f
+                val wheelR = body.width() * 0.34f
+                fillPaint.color = AColor.WHITE; canvas.drawCircle(cx, wheelCy, wheelR, fillPaint)
+                strokePaint.color = AColor.parseColor("#111111"); strokePaint.strokeWidth = 4f; canvas.drawCircle(cx, wheelCy, wheelR, strokePaint)
+                fillPaint.color = AColor.parseColor("#CBD5E1"); canvas.drawCircle(cx, wheelCy, wheelR * 0.36f, fillPaint)
+            }
+            stageUpper.contains("VU") || stageUpper.contains("CRT") || stageUpper.contains("VISUAL") || stageUpper.contains("SPECTRUM") -> {
+                val frame = RectF(cx - stageSize * 0.52f, cy - stageSize * 0.46f, cx + stageSize * 0.52f, cy + stageSize * 0.46f)
+                fillPaint.color = AColor.parseColor("#11131C")
+                canvas.drawRoundRect(frame, 26f, 26f, fillPaint)
+                strokePaint.color = AColor.parseColor("#CCFF00"); strokePaint.strokeWidth = 5f
+                canvas.drawRoundRect(frame, 26f, 26f, strokePaint)
+                val artBox = RectF(frame.left + 24f, frame.top + 24f, frame.right - 24f, frame.top + frame.height() * 0.56f)
+                canvas.save()
+                clipPath.reset(); clipPath.addRoundRect(artBox, 16f, 16f, Path.Direction.CW); canvas.clipPath(clipPath)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, artBox) }
+                canvas.restore()
+                val barCount = 16
+                val barGap = 8f
+                val barAreaW = frame.width() - 48f
+                val barW = (barAreaW - barGap * (barCount - 1)) / barCount
+                val baseY = frame.bottom - 24f
+                val maxBarH = frame.height() * 0.30f
+                for (b in 0 until barCount) {
+                    val lvl = telemetry.bars.getOrNull(b % telemetry.bars.size.coerceAtLeast(1)) ?: (0.25f + 0.4f * kotlin.math.abs(sin(spinAngle * 0.08f + b)))
+                    val bh = (maxBarH * lvl.coerceIn(0.12f, 1f))
+                    val bx = frame.left + 24f + b * (barW + barGap)
+                    fillPaint.color = if (b % 3 == 0) AColor.parseColor("#FF4D9E") else if (b % 2 == 0) AColor.parseColor("#7CD4FF") else AColor.parseColor("#CCFF00")
+                    canvas.drawRoundRect(RectF(bx, baseY - bh, bx + barW, baseY), 6f, 6f, fillPaint)
+                }
+            }
+            else -> {
+                val cardRect = RectF(cx - stageSize * 0.48f, cy - stageSize * 0.48f, cx + stageSize * 0.48f, cy + stageSize * 0.48f)
+                fillPaint.color = AColor.parseColor("#CCFF00")
+                canvas.drawRoundRect(RectF(cardRect.left + 14f, cardRect.top + 14f, cardRect.right + 14f, cardRect.bottom + 14f), 28f, 28f, fillPaint)
+                canvas.save()
+                clipPath.reset(); clipPath.addRoundRect(cardRect, 28f, 28f, Path.Direction.CW); canvas.clipPath(clipPath)
+                fillPaint.color = AColor.parseColor("#1A1D2B")
+                canvas.drawRect(cardRect, fillPaint)
+                cachedBitmap?.let { drawCenterCropBitmap(canvas, it, cardRect) }
+                canvas.restore()
+                strokePaint.color = AColor.WHITE; strokePaint.strokeWidth = 5f
+                canvas.drawRoundRect(cardRect, 28f, 28f, strokePaint)
+            }
         }
 
-        // Right half: Crisp TV Typography + Stage Badge + Live Synced Lyrics
-        val textLeft = w * 0.54f
-        titlePaint.textSize = (h * 0.062f).coerceIn(32f, 76f)
-        artistPaint.textSize = (h * 0.030f).coerceIn(18f, 38f)
-        lyricPaint.textSize = (h * 0.042f).coerceIn(24f, 52f)
+        // Right half: Crisp Multi-Line TV Typography + Live Synced Lyrics + Progress Rail
+        val textLeft = w * 0.52f
+        val textMaxW = w * 0.43f
+        artistPaint.textSize = (h * 0.026f).coerceIn(18f, 34f)
+        titlePaint.textSize = (h * 0.056f).coerceIn(30f, 68f)
+        lyricPaint.textSize = (h * 0.044f).coerceIn(24f, 52f)
+        nextLyricPaint.textSize = (h * 0.030f).coerceIn(18f, 34f)
 
-        canvas.drawText("BOUNZE! TV · ${payload.stageStyleId.uppercase(Locale.US)}", textLeft, h * 0.28f, artistPaint)
-        canvas.drawText(payload.trackTitle.take(32), textLeft, h * 0.40f, titlePaint)
-        canvas.drawText(payload.trackArtist.take(38), textLeft, h * 0.48f, artistPaint)
+        var y = h * 0.17f
+        val cleanStageLabel = payload.stageStyleId.replace('_', ' ').uppercase(Locale.US)
+        y = drawWrappedText(canvas, "BOUNZE! TV · $cleanStageLabel", artistPaint, textLeft, y, textMaxW, 1) + 18f
+        y = drawWrappedText(canvas, payload.trackTitle, titlePaint, textLeft, y, textMaxW, 2) + 10f
+        y = drawWrappedText(canvas, payload.trackArtist, artistPaint, textLeft, y, textMaxW, 1) + 34f
+
+        // Live progress rail
+        val barRect = RectF(textLeft, y, textLeft + textMaxW, y + 12f)
+        fillPaint.color = AColor.argb(65, 255, 255, 255)
+        canvas.drawRoundRect(barRect, 6f, 6f, fillPaint)
+        fillPaint.color = AColor.parseColor("#CCFF00")
+        canvas.drawRoundRect(RectF(barRect.left, barRect.top, barRect.left + textMaxW * payload.progressFrac.coerceIn(0.02f, 1f), barRect.bottom), 6f, 6f, fillPaint)
+        y += 42f
+
         if (payload.activeLyricLine.isNotBlank()) {
-            canvas.drawText(payload.activeLyricLine.take(44), textLeft, h * 0.66f, lyricPaint)
+            y = drawWrappedText(canvas, payload.activeLyricLine, lyricPaint, textLeft, y, textMaxW, 3) + 16f
+            if (payload.nextLyricLine.isNotBlank()) {
+                drawWrappedText(canvas, payload.nextLyricLine, nextLyricPaint, textLeft, y, textMaxW, 2)
+            }
+        }
+
+        if (payload.isPlaying) {
+            spinAngle = (spinAngle + 1.25f) % 360f
+            postInvalidateDelayed(33L)
         }
     }
 }
@@ -394,14 +640,22 @@ fun BounzeCastPickerSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 620.dp,
         containerColor = tokens.palette.bg,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = null
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) }
     ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .verticalScroll(rememberScrollState())
                 .navigationBarsPadding()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -547,6 +801,7 @@ fun BounzeCastPickerSheet(
                 }
             }
             Spacer(Modifier.height(4.dp))
+        }
         }
     }
 }

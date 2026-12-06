@@ -31,6 +31,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -96,6 +97,8 @@ import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.VerticalSplit
+import androidx.compose.material.icons.rounded.ViewStream
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Cast
@@ -640,11 +643,10 @@ fun PlayerTabScreen(
         isHealingMissingLines = false
     }
 
-    // Radio Auto-Sync + Tap-to-Sync Clock (immediately advances on radio song load & snaps to live vocal lock!)
+    // Radio Auto-Sync + Tap-to-Sync Clock (starts immediately on ICY transition & locks cleanly to audio/timecode!)
     val playerRadioDetector = remember(safeTrackId, safeLrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
     var radioAnchorSongMs by remember(safeTrackId, safeLrcText) {
-        val busAnchor = if (isRadioStream && liveRadioLyrics.anchorSongMs > 0L) liveRadioLyrics.anchorSongMs else 0L
-        mutableLongStateOf(busAnchor)
+        mutableLongStateOf(if (isRadioStream && liveRadioLyrics.isClockActive) liveRadioLyrics.anchorSongMs else 0L)
     }
     var radioAnchorWallMs by remember(safeTrackId, safeLrcText) {
         mutableLongStateOf(if (isRadioStream && liveRadioLyrics.anchorWallMs > 0L) liveRadioLyrics.anchorWallMs else System.currentTimeMillis())
@@ -652,7 +654,25 @@ fun PlayerTabScreen(
     var radioAutoSyncOn by remember(safeTrackId, safeLrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
     var radioDriftMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
     var radioLiveClockMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
-    var radioLockedByAudio by remember(safeTrackId, safeLrcText) { mutableStateOf(isRadioStream && liveRadioLyrics.isAudioLocked) }
+    var radioLockedByAudio by remember(safeTrackId, safeLrcText) {
+        mutableStateOf(isRadioStream && (liveRadioLyrics.isAudioLocked || liveRadioLyrics.isClockActive))
+    }
+    var radioUserManuallyAnchored by remember(safeTrackId, safeLrcText) { mutableStateOf(false) }
+
+    // Synchronize external clock locks (in-stream ICY transitions, AudD timecode, Explore Radio card taps) reactively
+    LaunchedEffect(
+        isRadioStream,
+        liveRadioLyrics.anchorSongMs,
+        liveRadioLyrics.anchorWallMs,
+        liveRadioLyrics.isAudioLocked,
+        liveRadioLyrics.isClockActive
+    ) {
+        if (isRadioStream && liveRadioLyrics.isClockActive && !radioUserManuallyAnchored) {
+            radioAnchorSongMs = liveRadioLyrics.anchorSongMs.coerceAtLeast(0L)
+            radioAnchorWallMs = liveRadioLyrics.anchorWallMs.takeIf { it > 0L } ?: System.currentTimeMillis()
+            radioLockedByAudio = liveRadioLyrics.isAudioLocked || liveRadioLyrics.isClockActive
+        }
+    }
 
     LaunchedEffect(mode) {
         if (mode == "VIDEO") {
@@ -666,25 +686,43 @@ fun PlayerTabScreen(
         }
     }
 
-    LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying) {
+    // If user closes Now Playing screen while watching a video, seamlessly hand off exact video audio to background service!
+    DisposableEffect(Unit) {
+        onDispose {
+            if (videoSessionActive && videoIsLivePlaying) {
+                onSwitchToOfficialAudio(videoLivePosMs)
+            }
+        }
+    }
+
+    LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying, radioUserManuallyAnchored) {
         while (isActive && isRadioStream && radioAutoSyncOn && playback.isPlaying) {
-            if (triLineBundle.parsed.isSynced) {
+            if (triLineBundle.parsed.isSynced && !radioUserManuallyAnchored) {
                 val lock = playerRadioDetector.feedAndDetect(
                     parsed = triLineBundle.parsed,
                     telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                     isPlaying = true
                 )
-                if (lock.isLocked && lock.estimatedSongMs > 0L) {
+                if (lock.isLocked && lock.estimatedSongMs >= 0L) {
                     val nowWall = System.currentTimeMillis()
                     val proj = if (radioLockedByAudio) (radioAnchorSongMs + (nowWall - radioAnchorWallMs)) else -1L
-                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 180L) {
+                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 220L) {
                         radioLockedByAudio = true
                         radioAnchorSongMs = lock.estimatedSongMs
                         radioAnchorWallMs = nowWall
+                        val curUrl = liveRadioLyrics.streamUrl
+                        if (curUrl.isNotBlank()) {
+                            com.example.orng.lyrics.LiveRadioLyricsBus.updateClock(
+                                streamUrl = curUrl,
+                                anchorSongMs = lock.estimatedSongMs,
+                                anchorWallMs = nowWall,
+                                isAudioLocked = true
+                            )
+                        }
                     }
                 }
             }
-            if (radioLockedByAudio && radioAnchorSongMs > 0L) {
+            if (radioLockedByAudio || radioUserManuallyAnchored) {
                 val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
                 radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
             }
@@ -719,10 +757,14 @@ fun PlayerTabScreen(
         (!videoSessionActive && !isRadioStream && (track?.isLocalFile == true) &&
             lyricsEntity != null && !lyricsEntity.source.equals("ONLINE", ignoreCase = true))
 
-    // Pre-playback vocal offset scanner: only runs for untrusted non-local online LRCs when offsetMs == 0.
-    // User's own sidecar, embedded, edited, and .bounzepack LRCs stay strictly at 0ms without auto-shifting
+    var localPreScanDetectedOffset by remember(vocalKey) { mutableStateOf(false) }
+
+    // Pre-playback vocal offset scanner: runs for ALL synced tracks when user offsetMs == 0.
+    // Accurately-timed local LRCs score strongly at 0ms and stay locked at 0ms;
+    // badly-timed local LRCs (shifted relative to the sung vocals) automatically lock to the verified vocal offset.
     LaunchedEffect(vocalKey, isRadioStream, videoSessionActive, offsetMs, isTrustedLocalLrc, videoAlignedLyrics) {
-        if (isTrustedLocalLrc || offsetMs != 0L) {
+        localPreScanDetectedOffset = false
+        if (offsetMs != 0L) {
             playerVocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
             playerAutoVocalOffsetMs = 0L
         } else if (videoSessionActive && videoAlignedLyrics != null) {
@@ -735,18 +777,23 @@ fun PlayerTabScreen(
                 uriString = track.uriString,
                 parsedLyrics = triLineBundle.parsed
             )
-            if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
+            val decisiveForLocal = scan != null && scan.isSignificantShift &&
+                kotlin.math.abs(scan.offsetMs) >= 450L &&
+                scan.peakScore >= 0.30f &&
+                (scan.peakScore - scan.zeroScore) >= 0.08f
+            val acceptShift = scan != null && (if (isTrustedLocalLrc) decisiveForLocal else scan.isSignificantShift)
+            if (acceptShift && scan != null) {
+                localPreScanDetectedOffset = true
                 playerVocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
                 playerAutoVocalOffsetMs = scan.offsetMs
             } else {
-                // If pre-scan was inconclusive, lock to 0ms instead of exposing the track to erratic jumps
                 playerVocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
                 playerAutoVocalOffsetMs = 0L
             }
         }
     }
 
-    LaunchedEffect(vocalKey, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset, isTrustedLocalLrc, videoAlignedLyrics) {
+    LaunchedEffect(vocalKey, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset, isTrustedLocalLrc, localPreScanDetectedOffset, videoAlignedLyrics) {
         if (!triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
             playerActiveLinePlan = null
@@ -755,7 +802,7 @@ fun PlayerTabScreen(
         }
         val allowAutoGlobal = !isRadioStream &&
             offsetMs == 0L &&
-            !isTrustedLocalLrc &&
+            (!isTrustedLocalLrc || localPreScanDetectedOffset) &&
             !(videoSessionActive && videoAlignedLyrics != null)
 
         var lastAnchorPosMs = when {
@@ -873,7 +920,7 @@ fun PlayerTabScreen(
             playerActiveLinePlan = plan
             playerVocalSnap = snap
             if (allowAutoGlobal) {
-                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-90_000L, 20_000L)
+                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-90_000L, 45_000L)
                 val deltaOff = targetOff - playerAutoVocalOffsetMs
                 val candidateNextOff = when {
                     kotlin.math.abs(deltaOff) >= 1_200L -> targetOff
@@ -943,7 +990,9 @@ fun PlayerTabScreen(
     }
 
     val effectiveLyricsPosMs = when {
-        isRadioStream -> if (radioAutoSyncOn && radioLockedByAudio && radioAnchorSongMs > 0L) radioLiveClockMs else -1L
+        isRadioStream -> if (radioAutoSyncOn && (radioLockedByAudio || radioUserManuallyAnchored)) {
+            (radioLiveClockMs - triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
+        } else -1L
         else -> (liveSmoothLyricPosMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
@@ -959,12 +1008,17 @@ fun PlayerTabScreen(
         isRadioStream,
         radioAutoSyncOn,
         radioLiveClockMs,
-        radioLockedByAudio
+        radioLockedByAudio,
+        radioUserManuallyAnchored
     ) {
         when {
             isRadioStream -> {
-                if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || !radioLockedByAudio || radioAnchorSongMs <= 0L) -1
-                else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
+                if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && !radioUserManuallyAnchored)) -1
+                else LrcParser.activeLineIndex(
+                    triLineBundle.parsed,
+                    (radioLiveClockMs - triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L),
+                    0L
+                )
             }
             videoSessionActive -> {
                 if (!triLineBundle.parsed.isSynced) 0
@@ -982,16 +1036,32 @@ fun PlayerTabScreen(
         }
     }
     val activeLyricLine = triLineBundle.items.getOrNull(activeLyricIdx)?.line1Original.orEmpty()
+    val nextLyricLine = triLineBundle.items.getOrNull(activeLyricIdx + 1)?.line1Original.orEmpty()
+    val resolvedCastStageStyleId = remember(settings.nowPlayingStageMode, settings.activeSkinId) {
+        if (settings.nowPlayingStageMode.equals("SKIN", ignoreCase = true)) settings.activeSkinId
+        else settings.nowPlayingStageMode
+    }
 
-    // Keep connected TV / Chromecast Stage synced live with track, chosen stage style & lyrics
-    LaunchedEffect(track?.id, settings.nowPlayingStageMode, activeLyricLine, playback.isPlaying, mode) {
+    // Keep connected TV / Chromecast Stage synced live with track, exact chosen stage style, progress & lyrics
+    LaunchedEffect(
+        track?.id,
+        resolvedCastStageStyleId,
+        activeLyricLine,
+        nextLyricLine,
+        playback.isPlaying,
+        playback.positionMs / 1000L,
+        mode
+    ) {
+        val dur = playback.durationMs.coerceAtLeast(1L)
         com.example.orng.system.BounzeCastManager.updateStagePayload(
             context = context,
             payload = com.example.orng.system.CastStagePayload(
                 trackTitle = track?.title ?: "BOUNZE! TV Stage",
                 trackArtist = track?.artist ?: "Local Hi-Res Audio",
-                stageStyleId = settings.nowPlayingStageMode,
+                stageStyleId = resolvedCastStageStyleId,
                 activeLyricLine = activeLyricLine,
+                nextLyricLine = nextLyricLine,
+                progressFrac = (playback.positionMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
                 artUri = track?.artUri,
                 isPlaying = playback.isPlaying,
                 isVideoMode = mode == "VIDEO"
@@ -1085,18 +1155,19 @@ fun PlayerTabScreen(
         val playerScreenWidthDp = cfg.screenWidthDp
         val playerScreenHeightDp = cfg.screenHeightDp
         val isTabletPlayer = playerScreenWidthDp >= 680
-        // Only activate 2-pane split deck on landscape tablets or ultra-wide (>= 960dp) so 800x1280 Portrait tablets
-        // get a lush centered studio deck instead of a cramped 350dp column
-        val useTabletSplitDeck = playerScreenWidthDp >= 840 &&
-            (playerScreenWidthDp > playerScreenHeightDp || playerScreenWidthDp >= 960) &&
+        val canOfferSplitDeck = playerScreenWidthDp >= 900 &&
+            (playerScreenWidthDp > playerScreenHeightDp || playerScreenWidthDp >= 1040) &&
             mode == "DECK" &&
             !isBorderlessVideoPip
+        var userSplitDeckPref by remember { mutableStateOf(false) }
+        val useTabletSplitDeck = canOfferSplitDeck && userSplitDeckPref
         val playerMaxContentWidth = when {
             isBorderlessVideoPip -> Dp.Unspecified
             !isTabletPlayer -> Dp.Unspecified
-            useTabletSplitDeck -> 1320.dp
-            mode == "LYRICS" || mode == "QUEUE" || mode == "EQ" || mode == "INFO" -> 880.dp
-            else -> 640.dp
+            useTabletSplitDeck -> 1440.dp
+            mode == "VIDEO" -> 1280.dp
+            mode == "LYRICS" || mode == "QUEUE" || mode == "EQ" || mode == "INFO" -> 1180.dp
+            else -> 1040.dp
         }
 
         Column(
@@ -1241,6 +1312,24 @@ fun PlayerTabScreen(
 
                                 else -> {
                                     // Compact Quick Tools / Menu trigger (Song Detector, Full-Screen Visualizer, Output Switcher, Track Tools)
+                                    if (canOfferSplitDeck) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(40.dp)
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (useTabletSplitDeck) Color(0xFFCCFF00) else tokens.palette.surface)
+                                                .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp))
+                                                .bouncyClick { userSplitDeckPref = !userSplitDeckPref },
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (useTabletSplitDeck) Icons.Rounded.ViewStream else Icons.Rounded.VerticalSplit,
+                                                contentDescription = if (useTabletSplitDeck) "Full Stage Layout" else "Split Studio Layout",
+                                                tint = if (useTabletSplitDeck) Color(0xFF111111) else stageInk,
+                                                modifier = Modifier.size(20.dp)
+                                            )
+                                        }
+                                    }
                                     Box(
                                         modifier = Modifier
                                             .size(40.dp)
@@ -1572,10 +1661,21 @@ fun PlayerTabScreen(
                                     onFetchLyrics = { onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track?.title, track?.artist) },
                                     onSeekLyricLine = { ts ->
                                         if (isRadioStream) {
-                                            radioAnchorSongMs = ts
-                                            radioAnchorWallMs = System.currentTimeMillis()
+                                            val nowWall = System.currentTimeMillis()
+                                            radioAnchorSongMs = ts.coerceAtLeast(0L)
+                                            radioAnchorWallMs = nowWall
                                             radioAutoSyncOn = true
                                             radioLockedByAudio = true
+                                            radioUserManuallyAnchored = true
+                                            val curUrl = liveRadioLyrics.streamUrl
+                                            if (curUrl.isNotBlank()) {
+                                                com.example.orng.lyrics.LiveRadioLyricsBus.updateClock(
+                                                    streamUrl = curUrl,
+                                                    anchorSongMs = ts.coerceAtLeast(0L),
+                                                    anchorWallMs = nowWall,
+                                                    isAudioLocked = true
+                                                )
+                                            }
                                         } else {
                                             val appliedAuto = if (offsetMs != 0L) 0L else playerAutoVocalOffsetMs
                                             val seekTarget = (ts - triLineBundle.parsed.embeddedOffsetMs - offsetMs - appliedAuto).coerceAtLeast(0L)
@@ -2200,7 +2300,7 @@ fun PlayerTabScreen(
                     }
                     Box(
                         modifier = Modifier
-                            .then(if (isTabletPlayer) Modifier.widthIn(max = 520.dp) else Modifier)
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 640.dp) else Modifier)
                             .fillMaxWidth()
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = if (useTabletSplitDeck) 5.dp else 8.dp)
@@ -2263,14 +2363,14 @@ fun PlayerTabScreen(
             }
         }
 
-        // Zero-crop edge-to-edge manage up next overlay
         AnimatedVisibility(
             visible = showQueueManageOverlay,
             enter = slideInVertically { it } + fadeIn(),
             exit = slideOutVertically { it } + fadeOut()
         ) {
+            BackHandler(enabled = true) { showQueueManageOverlay = false }
             var newPlName by remember { mutableStateOf("") }
-            Column(
+            Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(tokens.palette.bg)
@@ -2279,6 +2379,13 @@ fun PlayerTabScreen(
                         indication = null,
                         onClick = {}
                     )
+                    .imePadding(),
+                contentAlignment = Alignment.TopCenter
+            ) {
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 980.dp)
+                    .fillMaxSize()
             ) {
                 BrutalModalTopHeader(
                     title = "MANAGE UP NEXT",
@@ -2393,6 +2500,7 @@ fun PlayerTabScreen(
                     }
                 }
             }
+            }
         }
 
         CuteSparkleOverlay(burstKey = sparkleBurstKey)
@@ -2408,7 +2516,7 @@ fun PlayerTabScreen(
     if (showCastPickerSheet) {
         com.example.orng.system.BounzeCastPickerSheet(
             track = track,
-            stageStyleId = settings.nowPlayingStageMode,
+            stageStyleId = resolvedCastStageStyleId,
             activeLyricLine = activeLyricLine,
             isPlaying = playback.isPlaying,
             isVideoMode = mode == "VIDEO",
@@ -2532,35 +2640,79 @@ fun PlayerTabScreen(
         ModalBottomSheet(
             onDismissRequest = { showVisTunerSheet = false },
             sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-            containerColor = tokens.palette.bg
+            sheetMaxWidth = 680.dp,
+            containerColor = tokens.palette.bg,
+            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+            dragHandle = null,
+            contentWindowInsets = { WindowInsets(0) }
         ) {
-            VisualizerTunerSheetContent(
-                config = visConfig,
-                telemetry = telemetry,
-                track = track,
-                isPlaying = playback.isPlaying,
-                reducedMotion = settings.reducedMotion,
-                activeLyricLine = activeLyricLine,
-                favorites = visFavorites,
-                unlockedGeometryIds = unlockedGeometryIds,
-                visualizerMode = settings.visualizerMode,
-                onSetVisualizerMode = onSetVisualizerMode,
-                onUpdateConfig = onUpdateVisualizer,
-                onUnlockGeometry = onUnlockGeometry,
-                onSaveFavorite = onSaveVisualizerFavorite,
-                onShowToast = onShowToast,
-                appWideEnabled = settings.appWideVisualizerBg,
-                appWideOpacity = settings.appWideVisualizerOpacity,
-                visFpsCap = settings.visFpsCap,
-                visFadeControlsSec = settings.visFadeControlsSec,
-                visKeepScreenOn = settings.visKeepScreenOn,
-                onSetAppWideEnabled = onSetAppWideVisualizer,
-                onSetAppWideOpacity = onSetAppWideVisualizerOpacity,
-                onTogglePlay = onTogglePlay,
-                onSkipPrev = onPrev,
-                onSkipNext = onNext
-            )
-            Spacer(Modifier.height(16.dp))
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                    .navigationBarsPadding()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFFC7B8FF))
+                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            "VISUALIZER TUNER",
+                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
+                        )
+                        Text(
+                            "REALTIME GEOMETRY, PALETTE & MOTION",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold, fontSize = 9.5.sp),
+                            color = Color(0xFF282433)
+                        )
+                    }
+                    Box(
+                        modifier = Modifier
+                            .size(36.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF111111))
+                            .bouncyClick { showVisTunerSheet = false },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = Color.White, modifier = Modifier.size(18.dp))
+                    }
+                }
+                Box(modifier = Modifier.fillMaxWidth().height(2.4.dp).background(tokens.palette.borderColor))
+                VisualizerTunerSheetContent(
+                    config = visConfig,
+                    telemetry = telemetry,
+                    track = track,
+                    isPlaying = playback.isPlaying,
+                    reducedMotion = settings.reducedMotion,
+                    activeLyricLine = activeLyricLine,
+                    favorites = visFavorites,
+                    unlockedGeometryIds = unlockedGeometryIds,
+                    visualizerMode = settings.visualizerMode,
+                    onSetVisualizerMode = onSetVisualizerMode,
+                    onUpdateConfig = onUpdateVisualizer,
+                    onUnlockGeometry = onUnlockGeometry,
+                    onSaveFavorite = onSaveVisualizerFavorite,
+                    onShowToast = onShowToast,
+                    appWideEnabled = settings.appWideVisualizerBg,
+                    appWideOpacity = settings.appWideVisualizerOpacity,
+                    visFpsCap = settings.visFpsCap,
+                    visFadeControlsSec = settings.visFadeControlsSec,
+                    visKeepScreenOn = settings.visKeepScreenOn,
+                    onSetAppWideEnabled = onSetAppWideVisualizer,
+                    onSetAppWideOpacity = onSetAppWideVisualizerOpacity,
+                    onTogglePlay = onTogglePlay,
+                    onSkipPrev = onPrev,
+                    onSkipNext = onNext
+                )
+                Spacer(Modifier.height(12.dp))
+            }
         }
     }
 
@@ -2774,6 +2926,44 @@ private fun PlayerLyricsModePanel(
                             }
                         }
                     }
+                    if (!isRadioStream && track != null && parsedLyrics.isSynced) {
+                        var isScanningVocalAlign by remember(track.id) { mutableStateOf(false) }
+                        val syncScope = rememberCoroutineScope()
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(if (isScanningVocalAlign) Color(0xFFFFD84D) else Color(0xFF111111))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(9.dp))
+                                .bouncyClick {
+                                    if (isScanningVocalAlign) return@bouncyClick
+                                    isScanningVocalAlign = true
+                                    syncScope.launch {
+                                        val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
+                                            context = context,
+                                            trackId = "${track.id}_force_${System.currentTimeMillis() / 1000L}",
+                                            uriString = track.uriString,
+                                            parsedLyrics = parsedLyrics
+                                        )
+                                        isScanningVocalAlign = false
+                                        if (scan != null && kotlin.math.abs(scan.offsetMs) >= 150L) {
+                                            onAdjustSyncOffset(0L)
+                                            onAdjustSyncOffset(scan.offsetMs)
+                                        } else {
+                                            onAdjustSyncOffset(0L)
+                                        }
+                                    }
+                                }
+                                .padding(vertical = 7.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = if (isScanningVocalAlign) "SCANNING VOCALS FOR EXACT TIMING..." else "AUTO-ALIGN TO REAL VOCALS",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                                color = if (isScanningVocalAlign) Color(0xFF111111) else Color(0xFFCCFF00)
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2781,10 +2971,30 @@ private fun PlayerLyricsModePanel(
                 var activeKaraokeMode by remember(settings.karaokeMode) {
                     mutableStateOf(settings.karaokeMode.ifBlank { "INSTRUMENTAL" })
                 }
+                var activePresetId by remember(settings.karaokePresetId) {
+                    mutableStateOf(settings.karaokePresetId.ifBlank { "studio_pop" })
+                }
+                val liveKaraokeTelemetry = remember(telemetry.overallEnergy, settings.karaokeStrength, activeKaraokeMode) {
+                    com.example.orng.audio.OrngPlaybackService.karaokeProcessor.getTelemetry()
+                }
                 Column(
-                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(tokens.palette.surface2).border(2.dp, tokens.palette.borderColor, RoundedCornerShape(12.dp)).padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(tokens.palette.surface2).border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(14.dp)).padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = "KTV KARAOKE STAGE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                            color = tokens.palette.ink
+                        )
+                        if (settings.karaokeStrength > 0.04f) {
+                            Text(
+                                text = String.format(Locale.US, "NULL -%.1fdB · CTR %d%%", liveKaraokeTelemetry.vocalSuppressionDb, (liveKaraokeTelemetry.centerCorrelation * 100f).toInt()),
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                                color = tokens.palette.accent
+                            )
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         Text(text = "VOCAL CUT", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = tokens.palette.ink)
                         Slider(value = settings.karaokeStrength.coerceIn(0f, 1f), onValueChange = onKaraokeChange, modifier = Modifier.weight(1f))
@@ -2807,30 +3017,60 @@ private fun PlayerLyricsModePanel(
                                     (lbl != "PURE" || settings.karaokeStrength >= 0.80f)
                             }
                             Box(
-                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if (picked) Color(0xFFFF9DE2) else tokens.palette.surface).border(1.5.dp, Color(0xFF111111), RoundedCornerShape(7.dp)).bouncyClick {
+                                modifier = Modifier.weight(1f).clip(RoundedCornerShape(8.dp)).background(if (picked) Color(0xFFFF9DE2) else tokens.palette.surface).border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp)).bouncyClick {
                                     activeKaraokeMode = targetMode.name
                                     com.example.orng.audio.OrngPlaybackService.karaokeProcessor.setMode(targetMode)
                                     onKaraokeChange(targetStrength)
-                                }.padding(vertical = 5.dp),
+                                }.padding(vertical = 6.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(text = lbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp), color = if (picked) Color(0xFF111111) else tokens.palette.ink, maxLines = 1)
                             }
                         }
                     }
+                    // Studio genre preset strip
+                    Row(
+                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        com.example.orng.audio.KaraokeStudioPreset.entries.forEach { preset ->
+                            val picked = activePresetId.equals(preset.id, ignoreCase = true) && settings.karaokeStrength > 0.05f
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (picked) Color(0xFFCCFF00) else tokens.palette.surface)
+                                    .border(1.4.dp, tokens.palette.borderColor, RoundedCornerShape(7.dp))
+                                    .bouncyClick {
+                                        activePresetId = preset.id
+                                        activeKaraokeMode = preset.mode.name
+                                        com.example.orng.audio.OrngPlaybackService.karaokeProcessor.applyPreset(preset, keepStrength = false)
+                                        onKaraokeChange(preset.defaultStrength)
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = preset.label.uppercase(Locale.US),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.sp),
+                                    color = if (picked) Color(0xFF111111) else tokens.palette.ink,
+                                    maxLines = 1
+                                )
+                            }
+                        }
+                    }
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(5.dp), verticalAlignment = Alignment.CenterVertically) {
+                        val keyTag = track?.musicalKey?.takeIf { it.isNotBlank() }?.let { " ($it)" }.orEmpty()
                         Text(
-                            text = if (abs(settings.pitchShiftSemitones) < 0.05f) "KEY 0" else String.format(Locale.US, "KEY %+.0f", settings.pitchShiftSemitones),
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                            text = if (abs(settings.pitchShiftSemitones) < 0.05f) "KEY 0$keyTag" else String.format(Locale.US, "KEY %+.0f ST", settings.pitchShiftSemitones),
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
                             color = tokens.palette.ink
                         )
-                        Spacer(Modifier.width(4.dp))
-                        listOf("-1 ST" to -1f, "ORIG" to 0f, "+1 ST" to 1f).forEach { (lbl, step) ->
+                        Spacer(Modifier.width(2.dp))
+                        listOf("-2" to -2f, "-1" to -1f, "ORIG" to 0f, "+1" to 1f, "+2" to 2f).forEach { (lbl, step) ->
                             Box(
                                 modifier = Modifier.weight(1f).clip(RoundedCornerShape(7.dp)).background(if (step == 0f && abs(settings.pitchShiftSemitones) < 0.05f) Color(0xFFCCFF00) else tokens.palette.surface).border(1.5.dp, Color(0xFF111111), RoundedCornerShape(7.dp)).bouncyClick {
                                     val nextSt = if (step == 0f) 0f else (settings.pitchShiftSemitones + step).coerceIn(-12f, 12f)
                                     onPitchChange(nextSt)
-                                }.padding(vertical = 4.dp),
+                                }.padding(vertical = 5.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(text = lbl, style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp), color = if (step == 0f && abs(settings.pitchShiftSemitones) < 0.05f) Color(0xFF111111) else tokens.palette.ink, maxLines = 1)
@@ -2841,6 +3081,57 @@ private fun PlayerLyricsModePanel(
             }
         }
         Box(modifier = Modifier.fillMaxWidth().height(2.2.dp).background(tokens.palette.borderColor))
+
+        // 3-2-1 KTV visual lead-in countdown cue before vocal entrances after long instrumental breaks
+        if (parsedLyrics.isSynced && triLineBundle.items.isNotEmpty() && playback.isPlaying) {
+            val nextIdx = if (activeLyricIdx < 0) 0 else (activeLyricIdx + 1)
+            val nextItem = triLineBundle.items.getOrNull(nextIdx)
+            val prevEndMs = if (activeLyricIdx >= 0) {
+                triLineBundle.items.getOrNull(activeLyricIdx)?.let { it.endTimestampMs.takeIf { e -> e > it.timestampMs } ?: (it.timestampMs + 3200L) } ?: 0L
+            } else 0L
+            val gapBeforeNext = if (nextItem != null) nextItem.timestampMs - prevEndMs else 0L
+            val timeToNextMs = if (nextItem != null) nextItem.timestampMs - effectiveLyricsPosMs else -1L
+            val showCountdown = nextItem != null &&
+                (activeLyricIdx < 0 || gapBeforeNext >= 2_500L) &&
+                timeToNextMs in 150L..3_500L
+
+            AnimatedVisibility(visible = showCountdown, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
+                val secsLeft = ((timeToNextMs + 850L) / 1000L).coerceIn(1L, 3L).toInt()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .background(Color(0xFF141621))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "GET READY TO SING",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                        color = Color(0xFFCCFF00)
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                        for (dot in 3 downTo 1) {
+                            val lit = dot >= secsLeft
+                            Box(
+                                modifier = Modifier
+                                    .size(if (dot == secsLeft) 22.dp else 16.dp)
+                                    .clip(CircleShape)
+                                    .background(if (lit) Color(0xFFFF9DE2) else Color(0x33FFFFFF))
+                                    .border(1.5.dp, Color.White, CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = "$dot",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                    color = if (lit) Color(0xFF111111) else Color.White
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
 
         if (triLineBundle.items.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp), contentAlignment = Alignment.Center) {
@@ -3376,15 +3667,21 @@ private fun PlayerTrackMenuBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
+        sheetMaxWidth = 640.dp,
         containerColor = tokens.palette.bg,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
-        dragHandle = null
+        dragHandle = null,
+        contentWindowInsets = { WindowInsets(0) }
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+                .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
+        ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp))
                     .verticalScroll(rememberScrollState())
                     .navigationBarsPadding()
             ) {
@@ -3665,16 +3962,16 @@ private fun PlayerStageGridDialog(
                         NeoBrutalOptionPill(label = "SEEKBARS", selected = true, selectedColor = Color(0xFF7CD4FF), onClick = onOpenSeekbars)
                     }
                 )
-            val stageGridCols = when {
-                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 960 -> 4
-                androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 640 -> 3
-                else -> 2
-            }
-            Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+            BoxWithConstraints(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.TopCenter) {
+                val stageGridCols = when {
+                    maxWidth >= 900.dp -> 4
+                    maxWidth >= 600.dp -> 3
+                    else -> 2
+                }
                 LazyColumn(
                     modifier = Modifier
+                        .widthIn(max = 1200.dp)
                         .fillMaxSize()
-                        .widthIn(max = 1060.dp)
                         .brutalElasticOverscroll(),
                     contentPadding = PaddingValues(
                         start = if (stageGridCols > 2) 22.dp else 16.dp,
@@ -3822,7 +4119,7 @@ private fun PlayerAddPlaylistDialog(
     onAddTrackToPlaylist: (String, String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, compactCardMaxWidth = 540.dp) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(title = "ADD TO PLAYLIST", subtitle = track.title.uppercase(Locale.US), headerBg = Color(0xFFCCFF00), onClose = onDismiss)
@@ -3856,11 +4153,11 @@ private fun PlayerDeleteConfirmDialog(
     onConfirmDelete: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    BounzeFullBleedDialog(onDismissRequest = onDismiss, lightStatusBarIcons = true) {
+    BounzeFullBleedDialog(onDismissRequest = onDismiss, compactCardMaxWidth = 480.dp) {
         OrngBackdrop(modifier = Modifier.fillMaxSize()) {
             Column(modifier = Modifier.fillMaxSize()) {
                 BrutalModalTopHeader(title = "REMOVE TRACK", subtitle = "CONFIRM LIBRARY REMOVAL", headerBg = Color(0xFFFF6B6B), onClose = onDismiss)
-                Column(modifier = Modifier.fillMaxWidth().navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
+                Column(modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()).navigationBarsPadding().padding(16.dp), verticalArrangement = Arrangement.spacedBy(14.dp)) {
                     OrngCard(containerColor = tokens.palette.surface) {
                         Text("Remove \"${track.title}\" from your indexed music library?", modifier = Modifier.padding(16.dp), style = MaterialTheme.typography.bodyMedium, color = tokens.palette.ink)
                     }
@@ -4653,7 +4950,8 @@ private fun PlayerPersistentVideoSlot(
     onResolvedVideoId: (String?) -> Unit = {}
 ) {
     val tokens = LocalOrngTokens.current
-    var showMiniVideoInLyrics by remember { mutableStateOf(false) }
+    // Keep playing video visible as a live floating mini-stage when viewing synced lyrics!
+    var showMiniVideoInLyrics by remember { mutableStateOf(true) }
     val trackId = track?.id
     val trackUri = track?.uriString
     val baseAudioVid = remember(trackId, trackUri) {
@@ -4849,7 +5147,7 @@ private fun PlayerPersistentVideoSlot(
                         isBorderlessPip -> Modifier.fillMaxSize()
                         isHiddenBackgroundVideo -> Modifier.size(1.dp)
                         isMiniDocked -> Modifier.fillMaxWidth().height(132.dp)
-                        else -> Modifier.widthIn(max = 640.dp).fillMaxWidth().aspectRatio(16f / 9f)
+                        else -> Modifier.widthIn(max = 1160.dp).fillMaxWidth().aspectRatio(16f / 9f)
                     }
                 )
             }
@@ -4948,9 +5246,8 @@ private fun PlayerDeckModePanel(
             },
         contentAlignment = Alignment.Center
     ) {
-        // Keep ALL 28 hardware/retro/poster/visualizer stages cleanly proportioned on wide tablets & foldables
         val boundedStageWidth = if (maxWidth > 540.dp) {
-            minOf(maxWidth, maxHeight * 1.18f).coerceIn(360.dp, 580.dp)
+            minOf(maxWidth, maxHeight * 1.24f).coerceIn(380.dp, 700.dp)
         } else {
             maxWidth
         }

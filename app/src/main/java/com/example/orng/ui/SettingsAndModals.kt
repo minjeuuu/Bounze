@@ -28,6 +28,7 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -43,12 +44,15 @@ import androidx.compose.foundation.layout.displayCutout
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
@@ -116,6 +120,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.getValue
@@ -537,9 +542,12 @@ fun rememberSafeEdgeTopPadding(): Dp {
 @Composable
 fun BounzeFullBleedDialog(
     onDismissRequest: () -> Unit,
-    lightStatusBarIcons: Boolean = true,
+    lightStatusBarIcons: Boolean? = null,
+    compactCardMaxWidth: Dp? = null,
     content: @Composable () -> Unit
 ) {
+    val tokens = LocalOrngTokens.current
+    val resolvedLightIcons = lightStatusBarIcons ?: !tokens.palette.isDark
     Dialog(
         onDismissRequest = onDismissRequest,
         properties = DialogProperties(
@@ -549,7 +557,7 @@ fun BounzeFullBleedDialog(
     ) {
         val view = LocalView.current
         val window = (view.parent as? DialogWindowProvider)?.window
-        SideEffect {
+        DisposableEffect(window, resolvedLightIcons) {
             window?.let { w ->
                 WindowCompat.setDecorFitsSystemWindows(w, false)
                 w.setLayout(WindowManager.LayoutParams.MATCH_PARENT, WindowManager.LayoutParams.MATCH_PARENT)
@@ -580,12 +588,50 @@ fun BounzeFullBleedDialog(
                 w.attributes = attrs
 
                 val ctrl = WindowCompat.getInsetsController(w, view)
-                ctrl.isAppearanceLightStatusBars = lightStatusBarIcons
-                ctrl.isAppearanceLightNavigationBars = lightStatusBarIcons
+                ctrl.isAppearanceLightStatusBars = resolvedLightIcons
+                ctrl.isAppearanceLightNavigationBars = resolvedLightIcons
             }
+            onDispose { }
         }
-        Box(modifier = Modifier.fillMaxSize()) {
-            content()
+        BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+            val useFloatingCard = compactCardMaxWidth != null && maxWidth >= 600.dp
+            if (useFloatingCard) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color(0x9A0A0A10))
+                        .clickable(
+                            interactionSource = remember { MutableInteractionSource() },
+                            indication = null,
+                            onClick = onDismissRequest
+                        )
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
+                        .imePadding()
+                        .padding(horizontal = 24.dp, vertical = 24.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .widthIn(max = compactCardMaxWidth!!)
+                            .fillMaxWidth()
+                            .heightIn(max = 680.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .border(2.6.dp, tokens.palette.borderColor, RoundedCornerShape(22.dp))
+                            .clickable(
+                                interactionSource = remember { MutableInteractionSource() },
+                                indication = null,
+                                onClick = {}
+                            )
+                    ) {
+                        content()
+                    }
+                }
+            } else {
+                Box(modifier = Modifier.fillMaxSize()) {
+                    content()
+                }
+            }
         }
     }
 }
@@ -1037,7 +1083,7 @@ fun SettingsFullScreen(
                 "lock screen notification pinned wake colored accent blur"
             ),
             SettingsCategorySpec(
-                "LYRICS", "Lyrics", "10 sources, $exactLangCount langs", "$exactLangCount langs",
+                "LYRICS", "Lyrics", "Synced lyrics & translation", "$exactLangCount+",
                 Icons.Rounded.Lyrics, Color(0xFFFF85B3),
                 "lyrics lrclib kugou netease apple musixmatch spotify provider auto fetch font size translation pronunciation language screen global"
             ),
@@ -1099,8 +1145,8 @@ fun SettingsFullScreen(
 
             Column(
                 modifier = Modifier
+                    .widthIn(max = 1140.dp)
                     .fillMaxSize()
-                    .widthIn(max = 980.dp)
             ) {
                 val activeSpec = categories.firstOrNull { it.id == activeCategory }
                 val topHeaderBg = activeSpec?.badgeBg ?: tokens.palette.surface
@@ -2464,7 +2510,13 @@ private fun LookAndFeelSettingsPage(
             onUpdateSettings {
                 it.copy(
                     autoThemeFont = on,
-                    fontPairingId = if (on) FontPairing.AUTO_THEME.id else it.fontPairingId
+                    fontPairingId = if (on) {
+                        FontPairing.AUTO_THEME.id
+                    } else if (it.fontPairingId == FontPairing.AUTO_THEME.id) {
+                        com.example.ui.theme.OrngFonts.resolveAutoPairingForTheme(it.activeThemeId).id
+                    } else {
+                        it.fontPairingId
+                    }
                 )
             }
         }
@@ -3299,8 +3351,8 @@ private fun LyricsSettingsPage(
             checked = settings.lyricsShowTranslation
         ) { on -> onUpdateSettings { it.copy(lyricsShowTranslation = on) } }
         NeoSettingToggle(
-            title = "Pronunciation & Baybayin",
-            subtitle = "Show phonetic reading or Baybayin line",
+            title = "Pronunciation",
+            subtitle = "Show phonetic reading line for lyrics",
             checked = settings.lyricsShowPronunciation
         ) { on -> onUpdateSettings { it.copy(lyricsShowPronunciation = on) } }
         NeoSettingToggle(
@@ -3650,6 +3702,17 @@ fun AudioSignalInfoDialog(
                 val nextAlbumArtist = unpacked?.albumArtist.orEmpty().ifBlank { creditsRes?.albumArtist.orEmpty() }
                 val nextComposer = unpacked?.composer.orEmpty().ifBlank { creditsRes?.composer.orEmpty() }
                 val nextProducer = unpacked?.producer.orEmpty().ifBlank { creditsRes?.producer.orEmpty() }
+                val nextLyricist = trk.lyricist.ifBlank { creditsRes?.lyricist.orEmpty() }
+                val nextArranger = trk.arranger.ifBlank { creditsRes?.arranger.orEmpty() }
+                val nextEngineer = trk.engineer.ifBlank { creditsRes?.mixer.orEmpty() }
+                val nextReleaseDate = trk.releaseDate.ifBlank { creditsRes?.releaseDate.orEmpty() }
+                val nextMusicalKey = trk.musicalKey.ifBlank { creditsRes?.musicalKey.orEmpty() }
+                val nextBpm = if (trk.bpm in 55..220 && trk.bpm != 92) trk.bpm else (creditsRes?.bpm?.takeIf { it in 55..220 } ?: trk.bpm)
+                val nextGenre = if (trk.genre.isNotBlank() && !trk.genre.equals("Local Audio", true) && !trk.genre.equals("YouTube Music", true)) {
+                    trk.genre
+                } else {
+                    creditsRes?.genre.orEmpty().ifBlank { trk.genre }
+                }
                 val nextDist = unpacked?.distributor.orEmpty().ifBlank { creditsRes?.distributor.orEmpty() }
                 val nextIsrc = unpacked?.isrc.orEmpty().ifBlank { creditsRes?.isrc.orEmpty() }
                 val nextCopy = unpacked?.copyright.orEmpty().ifBlank { creditsRes?.copyright.orEmpty() }
@@ -3658,6 +3721,13 @@ fun AudioSignalInfoDialog(
                 val changed = nextAlbumArtist != trk.albumArtist ||
                     nextComposer != trk.composer ||
                     nextProducer != trk.producer ||
+                    nextLyricist != trk.lyricist ||
+                    nextArranger != trk.arranger ||
+                    nextEngineer != trk.engineer ||
+                    nextReleaseDate != trk.releaseDate ||
+                    nextMusicalKey != trk.musicalKey ||
+                    nextBpm != trk.bpm ||
+                    nextGenre != trk.genre ||
                     nextDist != trk.distributor ||
                     nextIsrc != trk.isrc ||
                     nextCopy != trk.copyright ||
@@ -3668,6 +3738,13 @@ fun AudioSignalInfoDialog(
                             albumArtist = nextAlbumArtist,
                             composer = nextComposer,
                             producer = nextProducer,
+                            lyricist = nextLyricist,
+                            arranger = nextArranger,
+                            engineer = nextEngineer,
+                            releaseDate = nextReleaseDate,
+                            musicalKey = nextMusicalKey,
+                            bpm = nextBpm,
+                            genre = nextGenre,
                             distributor = nextDist,
                             isrc = nextIsrc,
                             copyright = nextCopy,
@@ -4337,10 +4414,16 @@ fun QueueManagerFullScreen(
     OrngBackdrop(
         modifier = Modifier
             .fillMaxSize()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .imePadding()
             .testTag("queue_manager_screen")
     ) {
-        Box(modifier = Modifier.fillMaxSize()) {
-        Column(modifier = Modifier.fillMaxSize()) {
+        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        Column(modifier = Modifier.widthIn(max = 1080.dp).fillMaxSize()) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -4591,7 +4674,7 @@ fun QueueManagerFullScreen(
     }
 
     if (showSaveDialog) {
-        BounzeFullBleedDialog(onDismissRequest = { showSaveDialog = false }) {
+        BounzeFullBleedDialog(onDismissRequest = { showSaveDialog = false }, compactCardMaxWidth = 520.dp) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
                 Column(modifier = Modifier.fillMaxSize().imePadding()) {
                     BrutalModalTopHeader(
@@ -4604,6 +4687,8 @@ fun QueueManagerFullScreen(
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                            .navigationBarsPadding()
                             .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {

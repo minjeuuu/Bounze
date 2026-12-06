@@ -338,6 +338,11 @@ object WidgetSyncManager {
     var liveLyricNext: String = ""
         private set
 
+    internal val widgetStateMutex = kotlinx.coroutines.sync.Mutex()
+
+    @Volatile
+    internal var widgetUserToggleLockUntilMs: Long = 0L
+
     fun updateLiveLyricsBuffer(currentLine: String, nextLine: String) {
         val c1 = sanitizeWidgetLyric(currentLine)
         val c2 = sanitizeWidgetLyric(nextLine)
@@ -347,7 +352,7 @@ object WidgetSyncManager {
 
     internal fun activePinnedWidgets(context: Context, forceRefresh: Boolean = false): List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> {
         val now = System.currentTimeMillis()
-        if (!forceRefresh && now - cachedPinnedWidgetsAtMs < 8_000L && cachedPinnedWidgetsAtMs > 0L) {
+        if (!forceRefresh && now - cachedPinnedWidgetsAtMs < 1_800L && cachedPinnedWidgetsAtMs > 0L) {
             return cachedPinnedWidgets
         }
         val awm = AppWidgetManager.getInstance(context) ?: return allWidgets
@@ -438,8 +443,9 @@ object WidgetSyncManager {
         val clampedProg = progressFrac.coerceIn(0f, 1f)
 
         val now = System.currentTimeMillis()
-        if (now - lastLivePushWallMs < 550L && lyricCurrent.isBlank()) return@coroutineScope
-        if (!liveTickBusy.compareAndSet(false, true)) return@coroutineScope
+        if (android.os.SystemClock.elapsedRealtime() < widgetUserToggleLockUntilMs) return@coroutineScope
+        if (now - lastLivePushWallMs < 380L && lyricCurrent.isBlank()) return@coroutineScope
+        if (!widgetStateMutex.tryLock()) return@coroutineScope
 
         try {
             lastLivePushWallMs = now
@@ -473,7 +479,7 @@ object WidgetSyncManager {
                 }
             }.awaitAll()
         } finally {
-            liveTickBusy.set(false)
+            widgetStateMutex.unlock()
         }
     }
 
@@ -679,9 +685,9 @@ object WidgetSyncManager {
 
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm != null && !pm.isInteractive) return@coroutineScope
-        val pinned = activePinnedWidgets(context, forceRefresh = true)
+        val pinned = activePinnedWidgets(context, forceRefresh = false)
         if (pinned.isEmpty()) return@coroutineScope
-        if (!liveTickBusy.compareAndSet(false, true)) return@coroutineScope
+        widgetStateMutex.lock()
         try {
             val manager = GlanceAppWidgetManager(context)
             pinned.map { (clazz, widget) ->
@@ -722,7 +728,7 @@ object WidgetSyncManager {
                 }
             }.awaitAll()
         } finally {
-            liveTickBusy.set(false)
+            widgetStateMutex.unlock()
         }
     }
 
@@ -735,9 +741,13 @@ object WidgetSyncManager {
     ) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val resolvedProgress = if (progressFrac in 0f..1f) progressFrac else sp.getFloat("progress", 0.35f)
+        val prevTitle = sp.getString("title", "") ?: ""
+        val prevArtist = sp.getString("artist", "") ?: ""
+        val sameTrack = prevTitle == title && prevArtist == artist
         val savedArtPath = sp.getString("artPath", null)?.takeIf { it.isNotBlank() && File(it).exists() }
         val activeArtFile = File(context.cacheDir, "widget_cover_active.png").takeIf { it.exists() && it.length() > 1024L }
-        val keepArtUri = activeArtFile?.absolutePath ?: savedArtPath
+        // Pass null when track hasn't changed so pushAllUpdates reuses the existing cached cover without re-encoding PNG!
+        val keepArtUri = if (sameTrack && (savedArtPath != null || activeArtFile != null)) null else (activeArtFile?.absolutePath ?: savedArtPath)
         pushAllUpdates(
             context = context,
             title = title,
@@ -794,14 +804,6 @@ class WidgetControlActionCallback : ActionCallback {
         }
 
         if (!handledByService) {
-            val intent = Intent(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD).apply {
-                setPackage(context.packageName)
-                putExtra(WidgetCommandBus.EXTRA_CMD, cmd)
-                putExtra(WidgetCommandBus.EXTRA_ARG, arg)
-            }
-            context.sendBroadcast(intent)
-
-            // Cold background service fallback for transport commands when UI isn't running
             val serviceAction = when (cmd) {
                 "TOGGLE_PLAY" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_TOGGLE
                 "NEXT" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_NEXT
@@ -810,11 +812,27 @@ class WidgetControlActionCallback : ActionCallback {
                 else -> null
             }
             if (serviceAction != null) {
-                runCatching {
+                val started = runCatching {
                     val svcIntent = Intent(context, com.example.orng.audio.OrngPlaybackService::class.java)
                         .setAction(serviceAction)
-                    context.startService(svcIntent)
+                    androidx.core.content.ContextCompat.startForegroundService(context, svcIntent)
+                    true
+                }.getOrDefault(false)
+                if (!started) {
+                    val intent = Intent(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD).apply {
+                        setPackage(context.packageName)
+                        putExtra(WidgetCommandBus.EXTRA_CMD, cmd)
+                        putExtra(WidgetCommandBus.EXTRA_ARG, arg)
+                    }
+                    context.sendBroadcast(intent)
                 }
+            } else {
+                val intent = Intent(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD).apply {
+                    setPackage(context.packageName)
+                    putExtra(WidgetCommandBus.EXTRA_CMD, cmd)
+                    putExtra(WidgetCommandBus.EXTRA_ARG, arg)
+                }
+                context.sendBroadcast(intent)
             }
         }
 
@@ -824,25 +842,31 @@ class WidgetControlActionCallback : ActionCallback {
         coroutineScope {
             when (cmd) {
                 "TOGGLE_PLAY" -> {
+                    WidgetSyncManager.widgetUserToggleLockUntilMs = android.os.SystemClock.elapsedRealtime() + 1_100L
                     val sp = context.getSharedPreferences("orng_widget_bridge", Context.MODE_PRIVATE)
                     val nextPlaying = if (handledByService) servicePredictedPlaying else !sp.getBoolean("playing", false)
                     sp.edit().putBoolean("playing", nextPlaying).apply()
-                    pinned.map { (clazz, widget) ->
-                        async(Dispatchers.IO) {
-                            runCatching {
-                                val ids = manager.getGlanceIds(clazz)
-                                for (id in ids) {
-                                    updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
-                                        val mutable = prefs.toMutablePreferences()
-                                        mutable[WidgetKeys.IS_PLAYING] = nextPlaying
-                                        mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                                        mutable
+                    WidgetSyncManager.widgetStateMutex.lock()
+                    try {
+                        pinned.map { (clazz, widget) ->
+                            async(Dispatchers.IO) {
+                                runCatching {
+                                    val ids = manager.getGlanceIds(clazz)
+                                    for (id in ids) {
+                                        updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                            val mutable = prefs.toMutablePreferences()
+                                            mutable[WidgetKeys.IS_PLAYING] = nextPlaying
+                                            mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                            mutable
+                                        }
+                                        widget.update(context, id)
                                     }
-                                    widget.update(context, id)
                                 }
                             }
-                        }
-                    }.awaitAll()
+                        }.awaitAll()
+                    } finally {
+                        WidgetSyncManager.widgetStateMutex.unlock()
+                    }
                 }
                 "TOGGLE_FAVORITE" -> {
                     pinned.map { (clazz, widget) ->
@@ -3559,18 +3583,18 @@ private fun StudioSyncedGlanceBody(
 
             WidgetHitLayout.IPOD_WHEEL_TALL -> {
                 Column(modifier = GlanceModifier.fillMaxSize()) {
-                    // Top LCD display opens the app
+                    // Top LCD display & MENU top arc open the app
                     Box(
                         modifier = GlanceModifier
                             .fillMaxWidth()
                             .defaultWeight()
                             .clickable(openApp)
                     ) {}
-                    // Bottom Click-Wheel: Prev | Play/Pause Center | Next
+                    // Click-Wheel lower transport ring: Prev | Center/Play | Next
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .defaultWeight()
+                            .height(78.dp)
                     ) {
                         Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(prevAction)) {}
                         Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(playAction)) {}
@@ -3581,20 +3605,22 @@ private fun StudioSyncedGlanceBody(
 
             WidgetHitLayout.FULL_TOGGLE_PLAY -> {
                 Column(modifier = GlanceModifier.fillMaxSize()) {
+                    // Top header opens app
                     Box(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .defaultWeight()
+                            .height(34.dp)
                             .clickable(openApp)
                     ) {}
+                    // Center & bottom area toggles Play/Pause directly with Left/Right skip edges
                     Row(
                         modifier = GlanceModifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .defaultWeight()
                     ) {
-                        Box(modifier = GlanceModifier.width(52.dp).fillMaxHeight().clickable(prevAction)) {}
+                        Box(modifier = GlanceModifier.width(44.dp).fillMaxHeight().clickable(prevAction)) {}
                         Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(playAction)) {}
-                        Box(modifier = GlanceModifier.width(52.dp).fillMaxHeight().clickable(nextAction)) {}
+                        Box(modifier = GlanceModifier.width(44.dp).fillMaxHeight().clickable(nextAction)) {}
                     }
                 }
             }
@@ -3883,7 +3909,7 @@ class FrostedPillGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
     override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent {
-        StudioSyncedGlanceBody("FROSTED_PILL", WidgetHitLayout.BOTTOM_THREE_TRANSPORT)
+        StudioSyncedGlanceBody("FROSTED_PILL", WidgetHitLayout.RIGHT_PLAY_BUTTON)
     }
 }
 
@@ -3921,7 +3947,7 @@ class SwissPosterWidgetReceiver : GlanceAppWidgetReceiver() { override val glanc
 class BauhausGridGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition
     override val sizeMode: SizeMode = SizeMode.Exact
-    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("BAUHAUS_GRID", WidgetHitLayout.RIGHT_PLAY_BUTTON) }
+    override suspend fun provideGlance(context: Context, id: GlanceId) = provideContent { StudioSyncedGlanceBody("BAUHAUS_GRID", WidgetHitLayout.BOTTOM_THREE_TRANSPORT) }
 }
 class BauhausGridWidgetReceiver : GlanceAppWidgetReceiver() { override val glanceAppWidget: GlanceAppWidget = BauhausGridGlanceWidget() }
 

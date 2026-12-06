@@ -192,15 +192,58 @@ import kotlin.math.roundToInt
  * Guarantees only ONE stream ever plays at a time and switching tracks/videos
  * immediately stops & clears the previous player.
  */
+data class VideoAudioHandover(
+    val videoId: String?,
+    val audioUrl: String?,
+    val positionMs: Long,
+    val durationMs: Long,
+    val wasPlaying: Boolean
+)
+
 object ActiveNativePlayerCoordinator {
     private val lock = Any()
     private var activeVideoPlayerRef: WeakReference<ExoPlayer>? = null
     private val backgroundAudioStoppers = mutableListOf<() -> Unit>()
     private val generationCounter = AtomicLong(0L)
+    @Volatile
+    private var activeVideoIdMeta: String? = null
+    @Volatile
+    private var activeAudioUrlMeta: String? = null
 
     fun nextGeneration(): Long = generationCounter.incrementAndGet()
 
     fun currentGeneration(): Long = generationCounter.get()
+
+    fun updateActiveVideoMeta(videoId: String?, audioUrl: String?) {
+        activeVideoIdMeta = videoId
+        activeAudioUrlMeta = audioUrl
+    }
+
+    fun isVideoActivelyPlaying(): Boolean {
+        val target = synchronized(lock) { activeVideoPlayerRef?.get() } ?: return false
+        return runCatching { target.isPlaying || target.playWhenReady }.getOrDefault(false)
+    }
+
+    fun captureAndStopActiveVideoPlayer(): VideoAudioHandover? {
+        val target = synchronized(lock) { activeVideoPlayerRef?.get() } ?: return null
+        var handover: VideoAudioHandover? = null
+        runCatching {
+            val pos = target.currentPosition.coerceAtLeast(0L)
+            val dur = target.duration.coerceAtLeast(0L)
+            val wasPlaying = target.isPlaying || target.playWhenReady
+            handover = VideoAudioHandover(
+                videoId = activeVideoIdMeta,
+                audioUrl = activeAudioUrlMeta,
+                positionMs = pos,
+                durationMs = dur,
+                wasPlaying = wasPlaying
+            )
+            target.playWhenReady = false
+            target.stop()
+            target.clearMediaItems()
+        }
+        return handover
+    }
 
     fun registerBackgroundAudioStopper(stopper: () -> Unit) {
         synchronized(lock) {
@@ -592,11 +635,29 @@ object YouTubeMusicService {
             }
         }.getOrNull() ?: return null
 
-        return if (wasVideo) {
-            refreshed.videoStreamUrl ?: refreshed.videoVariants.firstOrNull()?.videoUrl
-        } else {
-            refreshed.audioStreamUrl ?: refreshed.videoStreamUrl
+        val expiredItag = Regex("""[?&]itag=(\d+)""").find(expiredUrl)?.groupValues?.getOrNull(1)
+        val expiredClen = Regex("""[?&]clen=(\d+)""").find(expiredUrl)?.groupValues?.getOrNull(1)
+        val candidates = buildList {
+            if (wasVideo) {
+                refreshed.videoStreamUrl?.let { add(it) }
+                refreshed.videoVariants.forEach { add(it.videoUrl) }
+            } else {
+                refreshed.audioStreamUrl?.let { add(it) }
+                refreshed.videoVariants.mapNotNull { it.audioUrl }.forEach { add(it) }
+                refreshed.videoStreamUrl?.let { add(it) }
+            }
+        }.filter { it.isNotBlank() && !it.contains(".m3u8", ignoreCase = true) }
+
+        // Only hot-swap inside an open byte-range stream if container itag+clen match identically;
+        // otherwise return null so ExoPlayer cleanly rebuilds MediaSource and seeks to currentPosition.
+        if (!expiredItag.isNullOrBlank()) {
+            return candidates.firstOrNull { url ->
+                val itag = Regex("""[?&]itag=(\d+)""").find(url)?.groupValues?.getOrNull(1)
+                val clen = Regex("""[?&]clen=(\d+)""").find(url)?.groupValues?.getOrNull(1)
+                itag == expiredItag && (expiredClen.isNullOrBlank() || clen.isNullOrBlank() || clen == expiredClen)
+            }
         }
+        return candidates.firstOrNull()
     }
 
     internal val mediaStreamHttpClient: OkHttpClient by lazy {
@@ -959,13 +1020,16 @@ object YouTubeMusicService {
         val audioCandidates = searchMusic("$cleanArtist $title official audio".trim(), videosOnly = false)
             .filter { !it.videoId.startsWith("search_") && it.videoId.length == 11 }
 
-        val bestAudio = audioCandidates.firstOrNull { item ->
-            val nt = normalizeMatchText(item.title)
-            val na = normalizeMatchText(item.artist)
-            val titleOk = nt.contains(normTitle) || (titleTokens.isNotEmpty() && titleTokens.any { nt.contains(it) })
-            val artistOk = normArtist.isBlank() || na.contains(normArtist) || nt.contains(normArtist)
-            titleOk && artistOk
-        } ?: audioCandidates.firstOrNull()
+        val bestAudio = TrackVersionGuard.pickBestVersionMatch(title, cleanArtist, audioCandidates)
+            ?: audioCandidates.maxByOrNull { item ->
+                val nt = normalizeMatchText(item.title)
+                val na = normalizeMatchText(item.artist)
+                val artistBonus = if (normArtist.isNotBlank() && (na.contains(normArtist) || nt.contains(normArtist))) 45 else 0
+                val exactBonus = if (nt == normTitle) 260 else (YouTubeOfficialMetadataResolver.tokenOverlap(normTitle, nt) * 90f).toInt()
+                val extraPen = YouTubeOfficialMetadataResolver.extraTitleWordPenalty(normTitle, nt, normArtist)
+                exactBonus + artistBonus - extraPen
+            }
+            ?: audioCandidates.firstOrNull()
 
         bestAudio?.copy(isVideo = false)
     }
@@ -1557,11 +1621,9 @@ object YouTubeMusicService {
             qLow.contains("instrumental") ||
             qLow.contains("session") ||
             qLow.contains("fancam")
-        val finalQuery = when {
-            alreadyQualified -> query.trim()
-            videosOnly -> "$query official music video"
-            else -> "$query official audio"
-        }
+        // Preserve exact user search query so non-official covers, indie uploads, live clips,
+        // and fan videos are freely discoverable in Search & Hub (never force-rewrite with "official")
+        val finalQuery = query.trim()
         val payload = JSONObject().apply {
             put("query", finalQuery)
             put("params", "EgIQAQ%3D%3D")
@@ -1983,7 +2045,7 @@ object YouTubeMusicService {
         val uhdAdaptive = mergedAdaptive.filter { it.height > 1080 }
         val sdAdaptive = mergedAdaptive.filter { it.height < 720 }
         val orderedVariants = if (preferHlsFirst) {
-            hd1080And720 + hlsVariant + uhdAdaptive + sortedMuxed + sdAdaptive
+            hlsVariant + hd1080And720 + uhdAdaptive + sortedMuxed + sdAdaptive
         } else {
             hd1080And720 + uhdAdaptive + hlsVariant + sdAdaptive + sortedMuxed
         }
@@ -2433,7 +2495,12 @@ fun AdFreeYouTubeVideoStage(
     val (cleanTitle, cleanArtist) = remember(effectiveTitle, effectiveArtist) {
         YouTubeMusicService.cleanTrackMetadata(effectiveTitle, effectiveArtist)
     }
-    val streamKey = "${cleanInputId.orEmpty()}|${directVideoUrl.orEmpty()}|$cleanTitle|$cleanArtist"
+    // Key on stable media identity only so async metadata enrichment never destroys & restarts ExoPlayer from 0ms
+    val streamKey = if (!cleanInputId.isNullOrBlank() || !directVideoUrl.isNullOrBlank()) {
+        "${cleanInputId.orEmpty()}|${directVideoUrl.orEmpty()}"
+    } else {
+        "|$cleanTitle|$cleanArtist"
+    }
 
     val stageScope = rememberCoroutineScope()
     var resolvedVideoId by remember(streamKey) { mutableStateOf(cleanInputId) }
@@ -2710,7 +2777,15 @@ fun AdFreeYouTubeVideoStage(
                 .setLoadErrorHandlingPolicy(resilientPolicy)
                 .createMediaSource(MediaItem.fromUri(Uri.fromFile(offlineFile)))
             exoPlayer.setMediaSource(source, resumePos)
-            exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            val activeAudioCandidate = localOfflineFile?.let { android.net.Uri.fromFile(it).toString() }
+            ?: resolvedStreams?.audioStreamUrl
+            ?: resolvedStreams?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+            ?: directVideoUrl
+        ActiveNativePlayerCoordinator.updateActiveVideoMeta(
+            videoId = resolvedVideoId ?: cleanInputId,
+            audioUrl = activeAudioCandidate
+        )
+        exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -2741,7 +2816,15 @@ fun AdFreeYouTubeVideoStage(
                 .setLoadErrorHandlingPolicy(resilientPolicy)
                 .createMediaSource(buildSmartMediaItem(audioUrl, forceHls = forceHlsMime))
             exoPlayer.setMediaSource(source, resumePos)
-            exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+            val activeAudioCandidate = localOfflineFile?.let { android.net.Uri.fromFile(it).toString() }
+            ?: resolvedStreams?.audioStreamUrl
+            ?: resolvedStreams?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+            ?: directVideoUrl
+        ActiveNativePlayerCoordinator.updateActiveVideoMeta(
+            videoId = resolvedVideoId ?: cleanInputId,
+            audioUrl = activeAudioCandidate
+        )
+        exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
             exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
             exoPlayer.prepare()
             exoPlayer.playWhenReady = true
@@ -2804,6 +2887,14 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
+        val activeAudioCandidate = localOfflineFile?.let { android.net.Uri.fromFile(it).toString() }
+            ?: resolvedStreams?.audioStreamUrl
+            ?: resolvedStreams?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+            ?: directVideoUrl
+        ActiveNativePlayerCoordinator.updateActiveVideoMeta(
+            videoId = resolvedVideoId ?: cleanInputId,
+            audioUrl = activeAudioCandidate
+        )
         exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
         exoPlayer.playbackParameters = PlaybackParameters(playbackSpeed)
         exoPlayer.prepare()
@@ -2815,11 +2906,12 @@ fun AdFreeYouTubeVideoStage(
         playbackError: PlaybackException? = null
     ) {
         val now = System.currentTimeMillis()
-        if (now - lastRecoveryWallMs < 1_800L) return
+        if (now - lastRecoveryWallMs < 450L) return
         lastRecoveryWallMs = now
 
         if (playbackError != null) {
-            val diag = StreamPlaybackModeController.diagnosePlaybackError(playbackError, currentActiveStreamUrl())
+            val activeUrlNow = currentActiveStreamUrl()
+            val diag = StreamPlaybackModeController.diagnosePlaybackError(playbackError, activeUrlNow)
             when (diag.recommendedAction) {
                 StreamRecoveryAction.SEEK_TO_LIVE_EDGE -> {
                     showGestureFeedback("SYNCING LIVE EDGE...", Icons.Rounded.LiveTv)
@@ -2829,7 +2921,8 @@ fun AdFreeYouTubeVideoStage(
                     return
                 }
                 StreamRecoveryAction.RETRY_FORCE_HLS_MIME -> {
-                    if (!forceHlsMime && sessionRecoveryTotal < 8) {
+                    val isProgressiveGoogleVideo = activeUrlNow.contains("googlevideo.com/videoplayback", ignoreCase = true)
+                    if (!isProgressiveGoogleVideo && !forceHlsMime && sessionRecoveryTotal < 8) {
                         sessionRecoveryTotal += 1
                         forceHlsMime = true
                         showGestureFeedback("FORCING HLS (.M3U8)...", Icons.Rounded.LiveTv)
@@ -4123,7 +4216,15 @@ fun AdFreeYouTubeVideoStage(
                                         active = isLooping,
                                         onClick = {
                                             isLooping = !isLooping
-                                            exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
+                                            val activeAudioCandidate = localOfflineFile?.let { android.net.Uri.fromFile(it).toString() }
+            ?: resolvedStreams?.audioStreamUrl
+            ?: resolvedStreams?.videoVariants?.firstOrNull { it.isMuxed }?.videoUrl
+            ?: directVideoUrl
+        ActiveNativePlayerCoordinator.updateActiveVideoMeta(
+            videoId = resolvedVideoId ?: cleanInputId,
+            audioUrl = activeAudioCandidate
+        )
+        exoPlayer.repeatMode = if (isLooping) Player.REPEAT_MODE_ONE else Player.REPEAT_MODE_OFF
                                             showGestureFeedback(if (isLooping) "LOOP ON" else "LOOP OFF", Icons.Rounded.RepeatOne)
                                             touchHud()
                                         }
