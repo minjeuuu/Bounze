@@ -2642,6 +2642,26 @@ private fun RetroMuseRootApp(
                 )
             }
 
+            // BOUNZE! IT — Ultra-Fast Swipe-Up Audio + Complete Tags + Art + Synced LRC Thrower & Catcher!
+            if (showBounzeDropModal) {
+                val targetDropTrack = bounzeDropTrack ?: playback.currentTrack
+                val dropLyrics = remember(targetDropTrack?.id, allLyrics) {
+                    targetDropTrack?.let { t -> allLyrics.firstOrNull { it.trackId == t.id } }
+                }
+                com.example.orng.ui.BounzeDropModalScreen(
+                    track = targetDropTrack,
+                    lrcText = dropLyrics?.lrcText.orEmpty(),
+                    translationText = dropLyrics?.translationText.orEmpty(),
+                    lrcOffsetMs = dropLyrics?.offsetMs ?: 0L,
+                    defaultDisplayName = account.displayName.ifBlank { "Bounzer" },
+                    onImportedTrack = { pack ->
+                        vm.importReceivedBounzePack(pack, playImmediately = false)
+                    },
+                    onShowToast = { vm.showToast(it) },
+                    onDismiss = { showBounzeDropModal = false }
+                )
+            }
+
             if (showGlobalFullScreenVis) {
                 PowerampFullScreenVisualizerDialog(
                     config = visConfig,
@@ -2992,26 +3012,6 @@ private fun TabletDockedStudioDeckPane(
                         }
                     }
                 }
-            }
-
-            // BOUNZE! IT — Ultra-Fast Swipe-Up Audio + Complete Tags + Art + Synced LRC Thrower & Catcher!
-            if (showBounzeDropModal) {
-                val targetDropTrack = bounzeDropTrack ?: playback.currentTrack
-                val dropLyrics = remember(targetDropTrack?.id, allLyrics) {
-                    targetDropTrack?.let { t -> allLyrics.firstOrNull { it.trackId == t.id } }
-                }
-                com.example.orng.ui.BounzeDropModalScreen(
-                    track = targetDropTrack,
-                    lrcText = dropLyrics?.lrcText.orEmpty(),
-                    translationText = dropLyrics?.translationText.orEmpty(),
-                    lrcOffsetMs = dropLyrics?.offsetMs ?: 0L,
-                    defaultDisplayName = account.displayName.ifBlank { "Bounzer" },
-                    onImportedTrack = { pack ->
-                        vm.importReceivedBounzePack(pack, playImmediately = false)
-                    },
-                    onShowToast = { vm.showToast(it) },
-                    onDismiss = { showBounzeDropModal = false }
-                )
             }
         }
         }

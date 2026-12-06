@@ -2213,7 +2213,7 @@ object YouTubeMusicService {
         val sortedVariants = (hlsList + variants.sortedByDescending { it.height }).distinctBy { "${it.height}_${it.isHls}" }
         YtResolvedStreams(
             videoId = videoId,
-            audioStreamUrl = bestAudio ?: muxed.firstOrNull()?.videoUrl ?: hls,
+            audioStreamUrl = bestAudio ?: variants.firstOrNull { it.isMuxed }?.videoUrl ?: hls,
             videoStreamUrl = sortedVariants.firstOrNull()?.videoUrl ?: hls,
             title = root.optString("title"),
             artist = root.optString("author"),

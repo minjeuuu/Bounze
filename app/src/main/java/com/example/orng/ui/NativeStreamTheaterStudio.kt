@@ -272,7 +272,7 @@ fun NativeStreamTheaterOverlay(
             if (theaterMvAligned) theaterAutoOffsetMs = 0L
             return@LaunchedEffect
         }
-        while (isActive) {
+        while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true) {
             val snap = theaterVocalTracker.step(
                 plan = null,
                 positionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L),
@@ -306,10 +306,11 @@ fun NativeStreamTheaterOverlay(
             if (res != null && res.lrcText.isNotBlank()) {
                 var finalLrc = res.lrcText
                 var badge = res.provider.badge
-                if (activeVid.length == 11) {
+                val vid = activeVid
+                if (!vid.isNullOrBlank() && vid.length == 11) {
                     val mvAligned = runCatching {
                         com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.alignForMusicVideo(
-                            videoId = activeVid,
+                            videoId = vid,
                             studioLrc = res.lrcText
                         )
                     }.getOrNull()

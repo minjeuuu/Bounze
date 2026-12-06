@@ -2,10 +2,13 @@ package com.example.orng.lyrics
 
 import android.util.Base64
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
@@ -411,10 +414,10 @@ object OnlineLyricsRepository {
         if (preferredProvider == LyricsProvider.AUTO) {
             // FAST PARALLEL TIER 1: Combined LyricsPlus (Apple/Musixmatch/Spotify in 1 call) + LRCLIB + BetterLyrics!
             onTryingProvider(LyricsProvider.APPLE_MUSIC)
-            val tier1Results = kotlinx.coroutines.withTimeoutOrNull(4_800L) {
-                kotlinx.coroutines.coroutineScope {
+            val tier1Results: List<OnlineLyricsResult> = withTimeoutOrNull(4_800L) {
+                coroutineScope {
                     listOf(
-                        kotlinx.coroutines.async {
+                        async {
                             runCatching {
                                 fetchViaLyricsPlus(
                                     cleanTitle, cleanArtist, album, durationMs,
@@ -423,10 +426,10 @@ object OnlineLyricsRepository {
                                 )
                             }.getOrNull()
                         },
-                        kotlinx.coroutines.async {
+                        async {
                             runCatching { fetchLrclib(cleanTitle, cleanArtist, album, durationMs) }.getOrNull()
                         },
-                        kotlinx.coroutines.async {
+                        async {
                             runCatching { fetchBetterLyrics(cleanTitle, cleanArtist) }.getOrNull()
                         }
                     ).mapNotNull { runCatching { it.await() }.getOrNull() }
@@ -441,12 +444,12 @@ object OnlineLyricsRepository {
 
             // FAST PARALLEL TIER 2: Asian & Global Catalogs (NetEase + QQ Music + KuGou)
             onTryingProvider(LyricsProvider.NETEASE)
-            val tier2Results = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
-                kotlinx.coroutines.coroutineScope {
+            val tier2Results: List<OnlineLyricsResult> = withTimeoutOrNull(4_500L) {
+                coroutineScope {
                     listOf(
-                        kotlinx.coroutines.async { runCatching { fetchNetEase(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
-                        kotlinx.coroutines.async { runCatching { fetchQqMusic(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
-                        kotlinx.coroutines.async { runCatching { fetchKuGou(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
+                        async { runCatching { fetchNetEase(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
+                        async { runCatching { fetchQqMusic(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
+                        async { runCatching { fetchKuGou(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
                     ).mapNotNull { runCatching { it.await() }.getOrNull() }
                 }
             }.orEmpty()
@@ -459,12 +462,12 @@ object OnlineLyricsRepository {
 
             // TIER 3 FALLBACK: Lyrist + lyrics.ovh + YouTube Captions in parallel
             onTryingProvider(LyricsProvider.YOUTUBE_AI_CAPTIONS)
-            val tier3Results = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
-                kotlinx.coroutines.coroutineScope {
+            val tier3Results: List<OnlineLyricsResult> = withTimeoutOrNull(5_500L) {
+                coroutineScope {
                     listOf(
-                        kotlinx.coroutines.async { runCatching { fetchLyristGenius(cleanTitle, cleanArtist) }.getOrNull() },
-                        kotlinx.coroutines.async { runCatching { fetchLyricsOvh(cleanTitle, cleanArtist) }.getOrNull() },
-                        kotlinx.coroutines.async { runCatching { fetchYouTubeTimedCaptions(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
+                        async { runCatching { fetchLyristGenius(cleanTitle, cleanArtist) }.getOrNull() },
+                        async { runCatching { fetchLyricsOvh(cleanTitle, cleanArtist) }.getOrNull() },
+                        async { runCatching { fetchYouTubeTimedCaptions(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
                     ).mapNotNull { runCatching { it.await() }.getOrNull() }
                 }
             }.orEmpty()

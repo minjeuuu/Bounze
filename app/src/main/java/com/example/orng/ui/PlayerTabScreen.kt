@@ -707,7 +707,7 @@ fun PlayerTabScreen(
     val latestPlaybackPosMs by rememberUpdatedState(playback.positionMs)
     val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
     val latestDurationMs by rememberUpdatedState(playback.durationMs)
-    val latestPlaybackSpeed by rememberUpdatedState(playback.speed.coerceIn(0.25f, 3.0f))
+    val latestPlaybackSpeed by rememberUpdatedState(settings.playbackSpeed.coerceIn(0.25f, 3.0f))
     val latestVideoSessionActive by rememberUpdatedState(videoSessionActive)
     val latestVideoPosMs by rememberUpdatedState(videoLivePosMs)
     val latestVideoPlaying by rememberUpdatedState(videoIsLivePlaying)
@@ -3331,7 +3331,7 @@ private fun PlayerTrackMenuBottomSheet(
                     val rows = buildList {
                         add(
                             Triple(Icons.Rounded.Groups, "BOUNZE! Party") { onDismiss(); onCollapse(); onOpenParty() } to
-                                Triple(Icons.Rounded.Bolt, "BOUNZE! It Fast") { onDismiss(); openBounzeDrop?.invoke(track) }
+                                Triple(Icons.Rounded.Bolt, "BOUNZE! It Fast") { onDismiss(); openBounzeDrop?.invoke(track); Unit }
                         )
                         if (track.isLocalFile && shareTrackWithLrc != null) {
                             add(
@@ -3357,7 +3357,7 @@ private fun PlayerTrackMenuBottomSheet(
                         )
                         add(
                             Triple(Icons.Rounded.Tune, "10-Band EQ") { onDismiss(); onCollapse(); onOpenFullDsp() } to
-                                Triple(Icons.Rounded.Info, "Track Info") { onDismiss(); onSetMode("INFO") }
+                                Triple(Icons.Rounded.CloudDownload, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) }
                         )
                     }
                     rows.forEach { (left, right) ->
