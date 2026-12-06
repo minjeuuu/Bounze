@@ -44,7 +44,12 @@ data class TrackEntity(
     val distributor: String = "",
     val isrc: String = "",
     val discNumber: String = "1",
-    val copyright: String = ""
+    val copyright: String = "",
+    val lyricist: String = "",
+    val arranger: String = "",
+    val engineer: String = "",
+    val releaseDate: String = "",
+    val musicalKey: String = ""
 ) {
     val isHiRes: Boolean
         get() = bitDepth > 16 || sampleRateHz > 48000
@@ -86,8 +91,17 @@ data class LyricsEntity(
     val lrcText: String,
     val isEnhanced: Boolean = false,
     val offsetMs: Long = 0L,
-    val translationText: String = ""
-)
+    val translationText: String = "",
+    val source: String = "ONLINE",
+    val trustExactTiming: Boolean = false
+) {
+    val isTrustedLocal: Boolean
+        get() = trustExactTiming ||
+            source.equals("LOCAL_SIDECAR", ignoreCase = true) ||
+            source.equals("EMBEDDED", ignoreCase = true) ||
+            source.equals("USER_EDITED", ignoreCase = true) ||
+            source.equals("BOUNZE_PACK", ignoreCase = true)
+}
 
 @Serializable
 @Entity(tableName = "bookmarks")

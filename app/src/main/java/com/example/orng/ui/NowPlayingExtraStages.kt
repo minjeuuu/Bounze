@@ -926,7 +926,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(paper, circR * 0.68f, circC, style = Stroke(5f))
                                 drawCircle(spotD, circR * 0.30f, circC)
 
-                                // Sharp diagonal crimson wedge thrusting into the circle on beat!
+                                // Sharp diagonal crimson wedge thrusting into the circle on beat
                                 val thrust = bass * 34f + beat * 24f
                                 val wedge = Path().apply {
                                     moveTo(w * 0.06f, h * 0.22f)
@@ -1163,7 +1163,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 18. MODULAR PATCH — Brutalist Eurorack synth panel with live-sagging patch cables!
+                            // 18. MODULAR PATCH — Brutalist Eurorack synth panel with live-sagging patch cables
                             17 -> {
                                 val panelPad = 20f
                                 drawRect(Color(0xFF1A1C24), Offset(panelPad, panelPad), Size(w - panelPad * 2, h - panelPad * 2))
@@ -1241,7 +1241,7 @@ fun NeoBrutalArtStudioStage(
                                 drawLine(spotA, Offset(padX - 6f, scanY), Offset(padX + boxW + 6f, scanY), 4.5f)
                             }
 
-                            // 21. RADIAL SHUTTER — Mechanical brutalist camera aperture iris clamping on beat!
+                            // 21. RADIAL SHUTTER — Mechanical brutalist camera aperture iris clamping on beat
                             20 -> {
                                 val blades = 8
                                 val outerR = minD * 0.42f
@@ -1350,7 +1350,7 @@ fun NeoBrutalArtStudioStage(
                                 proj.forEach { pt -> drawCircle(paper, 6f + treble * 3f, pt) }
                             }
 
-                            // 24. DE STIJL GRID — Piet Mondrian live neoplastic composition shifting to Bass/Mid/Treble!
+                            // 24. DE STIJL GRID — Piet Mondrian live neoplastic composition shifting to Bass/Mid/Treble
                             23 -> {
                                 val pad = 16f
                                 val innerW = w - pad * 2f
@@ -3562,7 +3562,7 @@ fun NeonJukeboxStage(
 /**
  * Hand-crafted Authentic Bauhaus / Swiss Constructivist Neo-Brutal Stage ("BAUHAUS_GRID").
  * Pure bold ink geometry, asymmetric primary color blocks, live 16-bar audio kinetic sculpture,
- * and persistent-angle geometric disc — zero generic AI gradients!
+ * and persistent-angle geometric disc — with geometric disc rendering
  */
 @Composable
 fun BauhausKineticGridStage(
@@ -3758,7 +3758,7 @@ fun BauhausKineticGridStage(
 /**
  * Hand-crafted Authentic Risograph 2-Ink Print Zine Stage ("RISO_PRINT").
  * Features real printer registration crop marks, off-register halftone dot matrix,
- * hard-shadow zine cover mount, and rotating Risograph sunburst stamp!
+ * hard-shadow zine cover mount, and rotating Risograph sunburst stamp
  */
 @Composable
 fun RisographHalftoneDeckStage(

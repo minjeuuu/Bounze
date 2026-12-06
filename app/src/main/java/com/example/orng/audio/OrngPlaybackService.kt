@@ -452,13 +452,14 @@ class OrngPlaybackService : MediaSessionService() {
                 enableFloatOutput: Boolean,
                 enableAudioTrackPlaybackParams: Boolean
             ): AudioSink {
+                val preTapProcessor = VideoAudioTelemetryProcessor(feedPcmTap = true)
+                dspProcessor.publishTelemetryEnabled = false
                 return DefaultAudioSink.Builder(context)
                     .setEnableFloatOutput(enableFloatOutput)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
-                    // Run dspProcessor BEFORE karaokeProcessor so AudioAnalysisBus & AudioPcmTapBus
-                    // always receive the clean full vocal spectrum (keeps Vocal Sync & Song Detector
-                    // locked even at 100% Karaoke vocal removal!).
-                    .setAudioProcessors(arrayOf(dspProcessor, karaokeProcessor))
+                    // Pipeline order: pre-tap telemetry -> karaoke vocal suppression -> EQ/spatial/echo/reverb DSP.
+                    // Telemetry & Song Detector always hear untouched vocals, while Karaoke runs on the pure stereo master.
+                    .setAudioProcessors(arrayOf(preTapProcessor, karaokeProcessor, dspProcessor))
                     .build()
             }
         }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
@@ -512,7 +513,7 @@ class OrngPlaybackService : MediaSessionService() {
         val resilientErrorPolicy = object : DefaultLoadErrorHandlingPolicy(MAX_STREAM_RETRIES) {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
                 // Fail fast on HTTP 401/403/404/410/429 so OrngViewModel refreshes the signed URL immediately
-                // instead of wasting 13+ seconds retrying an expired/blocked URL!
+                // instead of wasting 13+ seconds retrying an expired/blocked URL
                 val ex = loadErrorInfo.exception
                 if (ex is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException &&
                     ex.responseCode in setOf(401, 403, 404, 410, 429)
@@ -959,6 +960,17 @@ class OrngPlaybackService : MediaSessionService() {
                 bluetoothAutoPlay = settings.bluetoothAutoPlay
                 fadePlayPauseMs = settings.fadePlayPauseMs.coerceIn(0, 1500)
 
+                val semiFactor = Math.pow(2.0, settings.pitchShiftSemitones.coerceIn(-12f, 12f).toDouble() / 12.0).toFloat()
+                val targetSpeed = settings.playbackSpeed.coerceIn(0.25f, 3.0f)
+                val basePitch = if (settings.pitchPreserve) 1.0f else targetSpeed
+                val targetPitch = (basePitch * semiFactor).coerceIn(0.25f, 3.0f)
+                val curParams = player.playbackParameters
+                if (kotlin.math.abs(curParams.speed - targetSpeed) > 0.005f ||
+                    kotlin.math.abs(curParams.pitch - targetPitch) > 0.005f
+                ) {
+                    player.playbackParameters = androidx.media3.common.PlaybackParameters(targetSpeed, targetPitch)
+                }
+
                 if (visualChanged) {
                     invalidateArtCache()
                 }
@@ -966,7 +978,7 @@ class OrngPlaybackService : MediaSessionService() {
                 karaokeProcessor.updateConfig { cur ->
                     cur.copy(
                         strength = settings.karaokeStrength.coerceIn(0f, 1f),
-                        mode = when (settings.lyricsStyleMode.uppercase(Locale.US)) {
+                        mode = when (settings.karaokeMode.uppercase(Locale.US)) {
                             "GUIDE", "GUIDE_VOCAL" -> KaraokeEngineMode.GUIDE_VOCAL
                             "ACAPELLA", "VOCAL_ISOLATE" -> KaraokeEngineMode.VOCAL_ISOLATE
                             "DUET", "DUET_BALANCE" -> KaraokeEngineMode.DUET_BALANCE
@@ -989,6 +1001,9 @@ class OrngPlaybackService : MediaSessionService() {
                         karaokeStrength = 0f,
                         reverbPreset = settings.reverbPreset,
                         reverbWet = settings.reverbWet,
+                        echoWet = settings.echoWet,
+                        echoDelayMs = settings.echoDelayMs,
+                        echoFeedback = settings.echoFeedback,
                         loudnessGainDb = if (settings.loudnessNormalize) 2.5f else 0f,
                         limiterEnabled = settings.limiterEnabled,
                         eqSmoothRamp = settings.eqSmoothRamp,
@@ -1757,9 +1772,16 @@ class OrngPlaybackService : MediaSessionService() {
     private fun startWidgetProgressTicker() {
         if (widgetTickerJob?.isActive == true) return
         widgetTickerJob = serviceScope.launch {
+            val pm = getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager
             while (isActive && ::player.isInitialized && player.isPlaying) {
-                delay(1_000L)
-                syncWidgets(isPlaying = true, forceProgressTick = true)
+                val interactive = pm == null || pm.isInteractive
+                if (interactive) {
+                    syncWidgets(isPlaying = true, forceProgressTick = true)
+                    delay(680L)
+                } else {
+                    // Screen is off: idle cheaply until the user wakes the screen
+                    delay(2_500L)
+                }
             }
         }
     }

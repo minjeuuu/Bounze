@@ -18,3 +18,7 @@ local.properties
 debug.keystore
 *-debug.log
 .bounze_backups/
+__pycache__/
+*.pyc
+*_dump.txt
+antigravity-account-switch-cli/

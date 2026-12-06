@@ -375,7 +375,7 @@ object BounzeReplayAutoPopupScheduler {
 
         val candidates = mutableListOf<ReadyReplayTrigger>()
 
-        // 1. Yearly Replay: Ready starting December 1 through January 15!
+        // 1. Yearly Replay: Ready starting December 1 through January 15
         if (month == Calendar.DECEMBER) {
             candidates.add(ReadyReplayTrigger(ReplayPeriod.YEARLY, "yearly_$year", year))
         } else if (month == Calendar.JANUARY && dayOfMonth <= 15) {
@@ -551,10 +551,10 @@ private fun buildReplayPeriodThemeSpec(period: ReplayPeriod): ReplayPeriodThemeS
 
 /**
  * Full-Screen Spotify-Wrapped-Grade Editorial "BOUNZE! Replay" Experience:
- *  - Stage 1: Interactive Holographic Foil Booster Pack tear-open intro
- *  - Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides (ZERO bottom nav buttons — pure tap left/right!)
- *  - Clean minimal top story progress bar + pause/close icons only
- *  - Dedicated Finale Share Studio for 4 selectable 1080×1920 IG Story PNG layouts + Animated MP4 Clip
+ * Stage 1: Interactive Holographic Foil Booster Pack tear-open intro
+ * Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides (zero bottom nav buttons — pure tap left/right!)
+ * Clean minimal top story progress bar + pause/close icons only
+ * Dedicated Finale Share Studio for 4 selectable 1080×1920 IG Story PNG layouts + Animated MP4 Clip
  */
 @Composable
 fun BounzeReplayStoryOverlay(
@@ -582,7 +582,7 @@ fun BounzeReplayStoryOverlay(
             .mapValues { (_, list) -> list.firstOrNull { !it.artUri.isNullOrBlank() } ?: list.firstOrNull() }
     }
 
-    // PACK_SEALED -> PACK_RIPPING -> STORY_OPEN
+    // Pack_sealed -> pack_ripping -> story_open
     var packState by remember { mutableStateOf("PACK_SEALED") }
     var tearProgress by remember { mutableFloatStateOf(0f) }
     val ripAnim = remember { Animatable(0f) }
@@ -655,7 +655,7 @@ fun BounzeReplayStoryOverlay(
             val startRip = tearProgress.coerceIn(0f, 0.95f)
             ripAnim.snapTo(startRip)
             burstAnim.snapTo(0f)
-            // Phase 1: Real tactile left-to-right foil seam tearing with micro haptic ticks!
+            // Real tactile left-to-right foil seam tearing with micro haptic ticks
             val tearDuration = ((1f - startRip) * 420f).toInt().coerceIn(140, 420)
             launch {
                 val ticks = 4
@@ -667,7 +667,7 @@ fun BounzeReplayStoryOverlay(
             ripAnim.animateTo(1f, tween(durationMillis = tearDuration, easing = FastOutSlowInEasing))
             tearProgress = 1f
             runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
-            // Phase 2: Torn foil top strip flings away + golden light rays + confetti burst + inner card rises!
+            // Torn foil top strip flings away + golden light rays + confetti burst + inner card rises
             burstAnim.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
             packState = "STORY_OPEN"
             slideIndex = 0
@@ -743,7 +743,7 @@ fun BounzeReplayStoryOverlay(
                 .fillMaxSize()
                 .background(posterBg)
         ) {
-            // 100% Pure Neo-Brutalism Print-Zine Backdrop (Halftone Dot Matrix + Bold Ink Geometric Rings & Zine Stripes — ZERO Glass!)
+            // 100% Pure Neo-Brutalism Print-Zine Backdrop (Halftone Dot Matrix + Bold Ink Geometric Rings & Zine Stripes — zero Glass!)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val ink = Color(0xFF111111)
 
@@ -795,7 +795,7 @@ fun BounzeReplayStoryOverlay(
                     .padding(top = statusTop + 10.dp, bottom = navBottom + 14.dp, start = 16.dp, end = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. CHUNKY NEO-BRUTAL TOP STORY PROGRESS SEGMENTS (Solid Ink & Cream — ZERO Glass!)
+                // 1. CHUNKY NEO-BRUTAL TOP STORY PROGRESS SEGMENTS (Solid Ink & Cream — zero Glass!)
                 if (packState == "STORY_OPEN") {
                     Row(
                         modifier = Modifier
@@ -833,7 +833,7 @@ fun BounzeReplayStoryOverlay(
                     Spacer(modifier = Modifier.height(10.dp))
                 }
 
-                // 2. SOLID NEO-BRUTAL STAMP HEADER + MECHANICAL KEYCAP CONTROLS
+                // 2. solid neo-brutal stamp header + mechanical keycap controls
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -956,7 +956,7 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // Automatic Date-Driven Replay Edition — NO manual Weekly/Monthly/Quarterly/Yearly buttons!
+                // Automatic Date-Driven Replay Edition — NO manual Weekly/Monthly/Quarterly/Yearly buttons
                 Spacer(modifier = Modifier.height(10.dp))
                 Box(
                     modifier = Modifier
@@ -1037,7 +1037,7 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // Pure Full-Screen Editorial Story Experience: NO bottom button bar clutter!
+                // Pure Full-Screen Editorial Story Experience: NO bottom button bar clutter
                 // Tap left 30% for previous slide, tap right 70% for next slide, or tap top progress segments.
             }
         }
@@ -1061,7 +1061,7 @@ private fun WrappedBoosterPackIntro(
     val burst = burstProgress.coerceIn(0f, 1f)
     val topTrack = data.topTracks.firstOrNull()?.first
 
-    // Pokémon TCG Pocket (PTCGP) 3D Booster Tilt + Dynamic Foil Shimmer + Horizontal Laser Slice!
+    // Pokémon TCG Pocket (PTCGP) 3D Booster Tilt + Dynamic Foil Shimmer + Horizontal Laser Slice
     val idleTiltY = sin(wavePhase * 0.85f) * 5.5f
     val dragTiltY = if (tear > 0.01f) (-10f + tear * 22f) else idleTiltY
     val dragTiltX = if (tear > 0.01f) (5f - tear * 9f) else cos(wavePhase * 0.7f) * 2.5f
@@ -1071,7 +1071,7 @@ private fun WrappedBoosterPackIntro(
     val pouchDropDp = burst * 78f
     val pouchAlpha = (1f - (burst - 0.30f).coerceAtLeast(0f) * 1.55f).coerceIn(0f, 1f)
 
-    // PTCGP 3-Card Collector Stack peeking through the laser-cut seam, then fanning & soaring upward!
+    // PTCGP 3-Card Collector Stack peeking through the laser-cut seam, then fanning & soaring upward
     val innerCardRiseDp = if (tear > 0.08f) {
         val peek = ((tear - 0.08f) / 0.92f).coerceIn(0f, 1f) * 34f
         peek + burst * 108f
@@ -1080,7 +1080,7 @@ private fun WrappedBoosterPackIntro(
     val fanSpreadDeg = (tear * 3.5f + burst * 13.5f).coerceIn(0f, 16f)
     val fanShiftDp = (tear * 6f + burst * 28f)
 
-    // Crimped Top Foil Cap physically curls open along the slice, then flips & rockets off right!
+    // Crimped Top Foil Cap physically curls open along the slice, then flips & rockets off right
     val lidRotateZ = -(tear * 18f) - (burst * 56f)
     val lidRotateX = (tear * 16f) + (burst * 58f)
     val lidOffsetY = -(tear * 16f) - (burst * 196f)
@@ -1112,7 +1112,7 @@ private fun WrappedBoosterPackIntro(
             )
         }
 
-        // UNCLIPPED POKÉMON TCG POCKET (PTCGP) BOOSTER PACK STAGE — Swipe ANYWHERE horizontally to slice open!
+        // UNCLIPPED POKÉMON TCG POCKET (PTCGP) BOOSTER PACK STAGE — Swipe ANYWHERE horizontally to slice open
         Box(
             modifier = Modifier
                 .widthIn(max = 336.dp)
@@ -1127,7 +1127,7 @@ private fun WrappedBoosterPackIntro(
                 .clickable(enabled = !isRipping, onClick = onTapOpen),
             contentAlignment = Alignment.Center
         ) {
-            // LAYER 0: PTCGP Radiant God-Ray Light Spill + Slicing Energy Sparks + Confetti Burst!
+            // LAYER 0: PTCGP Radiant God-Ray Light Spill + Slicing Energy Sparks + Confetti Burst
             if (tear > 0.04f || burst > 0f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     val seamY = 82.dp.toPx()
@@ -1152,7 +1152,7 @@ private fun WrappedBoosterPackIntro(
                         drawPath(p, color = rayColors[r % rayColors.size].copy(alpha = (0.88f * (1f - burst * 0.50f)).coerceIn(0f, 0.92f)))
                     }
 
-                    // PTCGP Electric Laser-Cut Glow Trail + Flying Sparks right at your finger slice point!
+                    // PTCGP Electric Laser-Cut Glow Trail + Flying Sparks right at your finger slice point
                     if (tear in 0.03f..0.99f && burst < 0.25f) {
                         drawLine(
                             color = Color.White,
@@ -1180,7 +1180,7 @@ private fun WrappedBoosterPackIntro(
                         }
                     }
 
-                    // 22 Neo-Brutalist Holo Stars, Diamonds & Foil Confetti erupting on full PTCGP rip!
+                    // 22 Neo-Brutalist Holo Stars, Diamonds & Foil Confetti erupting on full PTCGP rip
                     if (burst > 0.01f) {
                         val confettiCols = listOf(Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFFFFFBF0))
                         for (i in 0 until 22) {
@@ -1222,7 +1222,7 @@ private fun WrappedBoosterPackIntro(
                 }
             }
 
-            // LAYER 1: PTCGP 3-CARD FANNED COLLECTOR STACK SHOOTING OUT OF THE SLICED BOOSTER PACK!
+            // Layer 1: ptcgp 3-card fanned collector stack shooting out of the sliced booster pack
             if (tear > 0.08f || burst > 0f) {
                 // Back-left foil card fanning out
                 Box(
@@ -1254,7 +1254,7 @@ private fun WrappedBoosterPackIntro(
                         .background(Color(0xFFFF9DE2))
                         .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
                 )
-                // Center Secret-Rare Holo Replay Card!
+                // Center Secret-Rare Holo Replay Card
                 Box(
                     modifier = Modifier
                         .width(254.dp)
@@ -1348,7 +1348,7 @@ private fun WrappedBoosterPackIntro(
                         .background(Color(0xFFFFFBF0))
                         .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp, topStart = 4.dp, topEnd = 4.dp))
                 ) {
-                    // Live Moving Prismatic PTCGP Foil Diagonal Sheen + Bottom Vertical Heat-Seal Crimps!
+                    // Live Moving Prismatic PTCGP Foil Diagonal Sheen + Bottom Vertical Heat-Seal Crimps
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val sheenPos = ((sin(wavePhase) * 0.35f) + 0.5f + tear * 0.45f) * size.width
                         drawRect(
@@ -1364,7 +1364,7 @@ private fun WrappedBoosterPackIntro(
                                 end = Offset(sheenPos + size.width * 0.35f, size.height)
                             )
                         )
-                        // Authentic metallic bottom booster heat-seal crimp bar!
+                        // Authentic metallic bottom booster heat-seal crimp bar
                         val crimpH = 26.dp.toPx()
                         val crimpTop = size.height - crimpH
                         drawRect(Color(0xFF111111), Offset(0f, crimpTop), Size(size.width, crimpH))
@@ -1433,7 +1433,7 @@ private fun WrappedBoosterPackIntro(
                     }
                 }
 
-                // Real jagged torn metallic foil teeth revealed dynamically behind your slicing finger!
+                // Real jagged torn metallic foil teeth revealed dynamically behind your slicing finger
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1502,7 +1502,7 @@ private fun WrappedBoosterPackIntro(
                     // Jet-black metallic foil cap
                     drawPath(buildCrimpedCapPath(0f, 0f), Color(0xFF111111))
 
-                    // Authentic Pokémon TCG vertical heat-seal crimp ribs across upper half!
+                    // Authentic Pokémon TCG vertical heat-seal crimp ribs across upper half
                     val crimpH = 22.dp.toPx()
                     val ribCount = 26
                     val ribStep = size.width / ribCount
@@ -1524,7 +1524,7 @@ private fun WrappedBoosterPackIntro(
                         strokeWidth = 10.dp.toPx()
                     )
 
-                    // PTCGP Dotted Cut Guide Line along the tear seam + Live Laser Slice Progress!
+                    // PTCGP Dotted Cut Guide Line along the tear seam + Live Laser Slice Progress
                     val seamY = size.height - 9.dp.toPx()
                     val dashStep = 14.dp.toPx()
                     var dx = 12.dp.toPx()
@@ -1546,7 +1546,7 @@ private fun WrappedBoosterPackIntro(
                         strokeWidth = 4.5.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    // Sliding metallic pull-notch handle!
+                    // Sliding metallic pull-notch handle
                     drawCircle(Color.White, radius = 6.5.dp.toPx(), center = Offset(ripW.coerceAtLeast(16.dp.toPx()), seamY))
                     drawCircle(Color(0xFF111111), radius = 6.5.dp.toPx(), center = Offset(ripW.coerceAtLeast(16.dp.toPx()), seamY), style = Stroke(2.dp.toPx()))
                 }
@@ -1677,7 +1677,7 @@ private fun WrappedMinutesSlide(
         verticalArrangement = Arrangement.SpaceBetween,
         horizontalAlignment = Alignment.Start
     ) {
-        // Playful Header + Dancing Cartoon Bounzy Companion!
+        // Playful Header + Dancing Cartoon Bounzy Companion
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1711,7 +1711,7 @@ private fun WrappedMinutesSlide(
             }
         }
 
-        // Giant Animated Neo-Brutal Poster Counter Box with Corner Pop-Art Starburst!
+        // Giant Animated Neo-Brutal Poster Counter Box with Corner Pop-Art Starburst
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -1886,14 +1886,14 @@ private fun WrappedTopAnthemSlide(
                 verticalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.padding(vertical = 6.dp)
             ) {
-                // Hero Album Sleeve + Peeking Pure Black 180g Vinyl + Singing Cartoon Bounzy perched on corner!
+                // Hero Album Sleeve + Peeking Pure Black 180g Vinyl + Singing Cartoon Bounzy perched on corner
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(236.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    // Peeking Pure Glossy Black LP on right (ZERO ugly outer rim!)
+                    // Peeking Pure Glossy Black LP on right (zero ugly outer rim!)
                     Box(
                         modifier = Modifier
                             .offset(x = (54f * vinylEnter.value).dp)
@@ -1970,7 +1970,7 @@ private fun WrappedTopAnthemSlide(
                             }
                         }
                     }
-                    // Animated Singing Cartoon Bounzy rocking out beside your #1 Vinyl!
+                    // Animated Singing Cartoon Bounzy rocking out beside your #1 Vinyl
                     BounzeMascotCanvas(
                         mood = BounzyMood.SINGING_KARAOKE,
                         accentColor = Color(0xFFCCFF00),
@@ -2071,7 +2071,7 @@ private fun WrappedTopTracksSlide(
             .padding(vertical = 8.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // DJ Bounzy Hosting the Heavy Rotation Countdown!
+        // DJ Bounzy Hosting the Heavy Rotation Countdown
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -2427,7 +2427,7 @@ private fun WrappedAudioAuraSlide(
             )
         }
 
-        // Kinetic Cartoon Disco Bounzy Stage + Spinning Sunburst & Orbiting BPM Badge!
+        // Kinetic Cartoon Disco Bounzy Stage + Spinning Sunburst & Orbiting BPM Badge
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2468,7 +2468,7 @@ private fun WrappedAudioAuraSlide(
                 modifier = Modifier.size(134.dp)
             )
 
-            // Floating BPM & Fidelity comic badges hugging the stage!
+            // Floating BPM & Fidelity comic badges hugging the stage
             ReplayComicBubble(
                 text = if (data.avgBpm > 0) "${data.avgBpm} AVG BPM!" else "HI-FI FLOW!",
                 bgColor = Color(0xFF111111),
@@ -2552,7 +2552,7 @@ private fun WrappedPersonaRhythmSlide(
             )
         }
 
-        // Expressive Persona Cartoon Bounzy Spotlight Card with Comic Speech Bubble!
+        // Expressive Persona Cartoon Bounzy Spotlight Card with Comic Speech Bubble
         Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
             Box(modifier = Modifier.matchParentSize().offset(x = 5.dp, y = 5.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111111)))
             Row(
@@ -2674,7 +2674,7 @@ private fun WrappedSongRadarSlide(
             )
         }
 
-        // Live Sweeping Sonar Radar with Detective Bounzy right in the center!
+        // Live Sweeping Sonar Radar with Detective Bounzy right in the center
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -2806,7 +2806,7 @@ private fun WrappedShareFinaleSlide(
     val allLayouts = ReplayShareLayout.entries
     val curLayoutIdx = allLayouts.indexOf(selectedLayout).coerceAtLeast(0)
 
-    // Live exact-render 9:16 preview of the brand-new Cartoon Neo-Brutalist 1080×1920 Poster!
+    // Live exact-render 9:16 preview of the brand-new Cartoon Neo-Brutalist 1080×1920 Poster
     var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
     LaunchedEffect(data, selectedLayout) {
         val rendered = withContext(Dispatchers.Default) {
@@ -2885,7 +2885,7 @@ private fun WrappedShareFinaleSlide(
             }
         }
 
-        // HUGE CENTER-STAGE 9:16 LIVE POSTER SHOWCASE + Left/Right Cycle Arrows + Peeking Bounzy Mascot!
+        // HUGE CENTER-STAGE 9:16 LIVE POSTER SHOWCASE + Left/Right Cycle Arrows + Peeking Bounzy Mascot
         Box(
             modifier = Modifier.fillMaxWidth(),
             contentAlignment = Alignment.Center
@@ -2910,7 +2910,7 @@ private fun WrappedShareFinaleSlide(
                     Icon(Icons.Rounded.ChevronLeft, contentDescription = "Previous Poster", tint = Color(0xFF111111))
                 }
 
-                // Giant Tilted 9:16 Rendered Collector Poster with Hard Neo-Brutal Shadow + Peeking Cartoon Bounzy!
+                // Giant Tilted 9:16 Rendered Collector Poster with Hard Neo-Brutal Shadow + Peeking Cartoon Bounzy
                 Box(contentAlignment = Alignment.Center) {
                     Box(
                         modifier = Modifier
@@ -2948,7 +2948,7 @@ private fun WrappedShareFinaleSlide(
                         }
                     }
 
-                    // Peeking Bounzy Mascot & Comic Stamp on the Poster Corner!
+                    // Peeking Bounzy Mascot & Comic Stamp on the Poster Corner
                     BounzeMascotCanvas(
                         mood = if (isExporting) BounzyMood.RUNNING else BounzyMood.CELEBRATE,
                         accentColor = Color(0xFFCCFF00),

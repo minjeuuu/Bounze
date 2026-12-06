@@ -63,7 +63,7 @@ object LrcParser {
 
     /**
      * Explicit sentinel emitted by [LyricsTranslator] for pure English / vocal-hook lines inside
-     * multilingual songs so synced & unsynced alignment NEVER steals a neighbor's translation or shifts indices.
+     * multilingual songs so synced & unsynced alignment never steals a neighbor's translation or shifts indices.
      */
     const val KEEP_ENGLISH_SENTINEL = "__KEEP_ENGLISH__"
 
@@ -132,6 +132,7 @@ object LrcParser {
         }
 
         val rawParsed = mutableListOf<LyricLine>()
+        val blankEndMarkers = mutableListOf<Long>()
         var hasEnhanced = false
         var currentSection = ""
 
@@ -142,7 +143,10 @@ object LrcParser {
             val timeMatches = lineTimeRegex.findAll(trimmed).toList()
             if (timeMatches.isNotEmpty()) {
                 val content = trimmed.replace(lineTimeRegex, "").trim()
-                if (content.isEmpty()) return@forEach
+                if (content.isEmpty()) {
+                    timeMatches.forEach { tm -> blankEndMarkers.add(matchToMs(tm)) }
+                    return@forEach
+                }
 
                 // Skip credit watermark lines at the very beginning (first 3 seconds)
                 val firstTs = matchToMs(timeMatches.first())
@@ -160,7 +164,7 @@ object LrcParser {
                     hasEnhanced = true
                     val built = buildTimedWords(wordMatches)
                     // Standard ELRC often omits the redundant opening <ts> tag before the first word:
-                    // e.g. "[00:12.34]Hello <00:12.80>world" -> preserve "Hello " at firstTs!
+                    // e.g. "[00:12.34]Hello <00:12.80>world" -> preserve "Hello " at firstTs
                     val prefixEnd = wordMatches.first().range.first
                     if (prefixEnd > 0) {
                         val prefixText = content.substring(0, prefixEnd)
@@ -220,7 +224,7 @@ object LrcParser {
         if (rawParsed.isNotEmpty()) {
             val sorted = rawParsed.sortedBy { it.timestampMs }
             val merged = mergeSameTimestampLines(sorted)
-            val finalized = populateEndTimestamps(merged, metadata.lengthMs)
+            val finalized = populateEndTimestamps(merged, metadata.lengthMs, blankEndMarkers.sorted())
             val gaps = detectInstrumentalGaps(finalized)
             return ParsedLyrics(
                 lines = finalized,
@@ -323,9 +327,9 @@ object LrcParser {
 
     /**
      * Merges consecutive lines that share the exact same timestamp (or within 40 ms):
-     * - If the first line has no translation and the second line is different text, merges
+     * If the first line has no translation and the second line is different text, merges
      *   the second line as the translation (standard bilingual LRC convention).
-     * - If both lines are identical duplicates, collapses them into one.
+     * If both lines are identical duplicates, collapses them into one.
      */
     private fun mergeSameTimestampLines(sorted: List<LyricLine>): List<LyricLine> {
         if (sorted.size <= 1) return sorted
@@ -355,12 +359,22 @@ object LrcParser {
      * Computes accurate `endTimestampMs` for every line and word so progress bars,
      * karaoke sweeps, and instrumental gap detectors have exact spans.
      */
-    private fun populateEndTimestamps(lines: List<LyricLine>, trackLengthMs: Long): List<LyricLine> {
+    private fun populateEndTimestamps(
+        lines: List<LyricLine>,
+        trackLengthMs: Long,
+        blankEndMarkers: List<Long> = emptyList()
+    ): List<LyricLine> {
         if (lines.isEmpty()) return lines
         return lines.mapIndexed { idx, line ->
             val nextStart = lines.getOrNull(idx + 1)?.timestampMs
+            val blankStop = if (blankEndMarkers.isNotEmpty()) {
+                blankEndMarkers.firstOrNull { marker ->
+                    marker > line.timestampMs + 150L && (nextStart == null || marker <= nextStart)
+                }
+            } else null
             val computedEnd = when {
                 line.endTimestampMs > line.timestampMs -> line.endTimestampMs
+                blankStop != null -> blankStop
                 nextStart != null && nextStart > line.timestampMs -> nextStart
                 trackLengthMs > line.timestampMs -> min(trackLengthMs, line.timestampMs + 6_000L)
                 else -> line.timestampMs + 4_500L

@@ -212,21 +212,33 @@ object OfficialVideoFilter {
      * (fan lyric video, cover, remix, fancam, reaction, sped up/slowed, karaoke, non-official upload)
      * as opposed to a studio Official Music Video or Topic Art Track.
      * Used so unofficial user-chosen YouTube uploads stay locked in BOTH Audio & Video modes,
-     * while Official MVs smartly switch to Official Audio when the user toggles to Audio mode!
+     * while Official MVs smartly switch to Official Audio when the user toggles to Audio mode
      */
+    private val explicitCoverOrUnofficialVariantRx = Regex(
+        """\b(?:cover|covered\s+by|vocal\s+cover|acoustic\s+cover|piano\s+cover|guitar\s+cover|""" +
+            """tribute|acapella|a\s+cappella|slowed|sped\s*up|speed\s*up|nightcore|""" +
+            """mashup|bootleg|fan\s*made|lyric\s+video|color\s+coded|fancam|""" +
+            """8d\s+audio|bass\s+boosted|unplugged|live\s+cover|live\s+session|""" +
+            """piano\s+version|guitar\s+version|instrumental\s+cover|karaoke\s+version)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     fun isLikelyUnofficialUpload(item: YtMusicItem): Boolean {
         if (item.videoId.length != 11) return false
         if (isTopicStaticAudio(item)) return false
         val lowTitle = item.title.lowercase(Locale.US)
         val lowArtist = item.artist.lowercase(Locale.US)
-        if (hardUnofficialTitleRx.containsMatchIn(lowTitle) || hardUnofficialCjkRx.containsMatchIn(item.title)) return true
+        // Always honor covers, remixes, slowed/sped-up, acoustic/fan/lyric uploads BEFORE checking official MV tokens
+        if (hardUnofficialTitleRx.containsMatchIn(lowTitle) ||
+            hardUnofficialCjkRx.containsMatchIn(item.title) ||
+            explicitCoverOrUnofficialVariantRx.containsMatchIn(lowTitle) ||
+            genericCoverOrLyricRx.containsMatchIn(lowTitle)
+        ) return true
         if (fanChannelBlockRx.containsMatchIn(lowArtist)) return true
         val looksOfficialMv = officialMvRx.containsMatchIn(lowTitle) ||
             lowArtist.contains("vevo") ||
             trustedLabelBroadcastTokens.any { token -> lowArtist.contains(token) }
         if (looksOfficialMv) return false
-        if (genericCoverOrLyricRx.containsMatchIn(lowTitle)) return true
-        // Non-official channel with no official MV tag -> treat as custom/unofficial upload
         return item.isVideo && scoreOfficialVideo(item) < 40
     }
 
@@ -254,8 +266,8 @@ object OfficialVideoFilter {
 
     /**
      * Ultra-strict filter for Album View in Artist Catalog:
-     * Shows ONLY genuine Official Music Videos — strictly excludes ALL unofficial uploads,
-     * ALL live/performance/stage/choreography videos, and ALL visualizers/lyric videos!
+     * Shows only genuine Official Music Videos — strictly excludes ALL unofficial uploads,
+     * ALL live/performance/stage/choreography videos, and ALL visualizers/lyric videos
      */
     fun filterStrictAlbumOfficialMusicVideosOnly(
         items: List<YtMusicItem>,
@@ -277,7 +289,7 @@ object OfficialVideoFilter {
                 if (hardUnofficialTitleRx.containsMatchIn(title) || hardUnofficialCjkRx.containsMatchIn(title)) return@mapNotNull null
                 if (fanChannelBlockRx.containsMatchIn(channel)) return@mapNotNull null
                 if (genericCoverOrLyricRx.containsMatchIn(title)) return@mapNotNull null
-                // Strictly block ALL performance/live videos and ALL visualizers in Album View!
+                // Strictly block ALL performance/live videos and ALL visualizers in Album View
                 if (strictPerformanceOrLiveBlockRx.containsMatchIn(title) || officialPerfRx.containsMatchIn(title)) return@mapNotNull null
                 if (strictVisualizerOrAudioBlockRx.containsMatchIn(title) || officialVisualizerRx.containsMatchIn(title)) return@mapNotNull null
                 if (item.durationSec > 900L) return@mapNotNull null

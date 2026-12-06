@@ -2,6 +2,9 @@ package com.example.orng.party
 
 import android.content.Context
 import android.net.Uri
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import com.example.orng.data.TrackEntity
 import com.example.orng.system.BounzeAudioTagWriter
 import com.example.orng.system.ImportedBounzePack
@@ -28,6 +31,7 @@ import java.io.FileOutputStream
 import java.net.DatagramPacket
 import java.net.DatagramSocket
 import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.ServerSocket
 import java.net.Socket
 import java.util.UUID
@@ -56,15 +60,16 @@ data class BounzeDropState(
 )
 
 /**
- * BOUNZE! FAST THROW ENGINE — Ultra-fast AirDrop/Bump-style LAN Track + Full Tags + Art + Synced LRC Thrower!
+ * BOUNZE! FAST THROW ENGINE — AirDrop/Bump-style LAN Track + Full Tags + Art + Synced LRC Thrower
  *
  * Uses UDP Broadcast Beacon (`port 49188`) for zero-setup peer discovery on Wi-Fi / Hotspot
  * plus a zero-overhead raw binary TCP stream (`magic "BNZD"` + JSON metadata + Cover JPEG +
- * Synced LRC + Complete-Tagged Audio File) delivering 10MB FLAC tracks in < 0.3 seconds!
+ * Synced LRC + Complete-Tagged Audio File) delivering 10MB FLAC tracks in < 0.3 seconds
  */
 object BounzeFastThrowEngine {
 
     private const val DISCOVERY_PORT = 49188
+    private const val DROP_NSD_TYPE = "_bounzedrop._tcp."
     private const val MAGIC = 0x424E5A44 // "BNZD"
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -79,6 +84,10 @@ object BounzeFastThrowEngine {
     private var serverJob: Job? = null
     private var receiverServer: ServerSocket? = null
     private var discoverySocket: DatagramSocket? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var nsdManagerRef: NsdManager? = null
+    private var nsdRegListener: NsdManager.RegistrationListener? = null
+    private var nsdDiscListener: NsdManager.DiscoveryListener? = null
 
     @Volatile
     private var onTrackCaughtCallback: ((ImportedBounzePack) -> Unit)? = null
@@ -87,19 +96,90 @@ object BounzeFastThrowEngine {
         onTrackCaughtCallback = cb
     }
 
-    /** Starts listening for nearby Catch-mode Bounzers on local Wi-Fi / Hotspot. */
-    fun startNearbyRadar(myName: String = "Bounzer") {
+    private fun acquireMulticast(context: Context) {
+        if (multicastLock?.isHeld == true) return
+        runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wm?.createMulticastLock("bounze_drop_mcast")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+    }
+
+    private fun releaseMulticast() {
+        runCatching {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        }
+        multicastLock = null
+    }
+
+    /** Starts listening for nearby Catch-mode Bounzers on local Wi-Fi / Hotspot via NSD + UDP. */
+    fun startNearbyRadar(context: Context? = null, myName: String = "Bounzer") {
         if (scanJob?.isActive == true) return
+        context?.let { ctx ->
+            acquireMulticast(ctx)
+            runCatching {
+                val nsd = ctx.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+                nsdManagerRef = nsd
+                if (nsd != null && nsdDiscListener == null) {
+                    val listener = object : NsdManager.DiscoveryListener {
+                        override fun onDiscoveryStarted(regType: String) {}
+                        override fun onServiceFound(service: NsdServiceInfo) {
+                            if (!service.serviceType.contains("bounzedrop")) return
+                            runCatching {
+                                nsd.resolveService(service, object : NsdManager.ResolveListener {
+                                    override fun onResolveFailed(si: NsdServiceInfo, err: Int) {}
+                                    override fun onServiceResolved(si: NsdServiceInfo) {
+                                        val hostIp = si.host?.hostAddress.orEmpty()
+                                        val port = si.port
+                                        if (hostIp.isBlank() || port <= 0) return
+                                        val attrs = si.attributes
+                                        val pid = attrs["id"]?.toString(Charsets.UTF_8) ?: si.serviceName
+                                        if (pid == myId) return
+                                        val name = attrs["name"]?.toString(Charsets.UTF_8) ?: "Bounzer"
+                                        val mood = attrs["mood"]?.toString(Charsets.UTF_8) ?: "UPBEAT_PARTY_JUMP"
+                                        discoveredPeers[pid] = BounzeNearbyPeer(
+                                            id = pid,
+                                            name = name.take(20),
+                                            moodKey = mood,
+                                            ip = hostIp,
+                                            port = port,
+                                            lastSeenMs = System.currentTimeMillis()
+                                        )
+                                        _state.value = _state.value.copy(
+                                            nearbyPeers = discoveredPeers.values.sortedByDescending { it.lastSeenMs }
+                                        )
+                                    }
+                                })
+                            }
+                        }
+                        override fun onServiceLost(service: NsdServiceInfo) {
+                            discoveredPeers.entries.removeIf { it.key == service.serviceName }
+                            _state.value = _state.value.copy(
+                                nearbyPeers = discoveredPeers.values.sortedByDescending { it.lastSeenMs }
+                            )
+                        }
+                        override fun onDiscoveryStopped(serviceType: String) {}
+                        override fun onStartDiscoveryFailed(serviceType: String, err: Int) {}
+                        override fun onStopDiscoveryFailed(serviceType: String, err: Int) {}
+                    }
+                    nsdDiscListener = listener
+                    nsd.discoverServices(DROP_NSD_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+                }
+            }
+        }
         _state.value = _state.value.copy(
             isScanningPeers = true,
             myName = myName.ifBlank { "Bounzer" }
         )
         scanJob = scope.launch {
             runCatching {
-                val sock = DatagramSocket(DISCOVERY_PORT).apply {
+                val sock = DatagramSocket(null).apply {
                     reuseAddress = true
                     broadcast = true
                     soTimeout = 1_100
+                    bind(InetSocketAddress(DISCOVERY_PORT))
                 }
                 discoverySocket = sock
                 val buf = ByteArray(1024)
@@ -126,9 +206,8 @@ object BounzeFastThrowEngine {
                             }
                         }
                     }
-                    // Evict stale peers > 5s old
                     val now = System.currentTimeMillis()
-                    discoveredPeers.entries.removeIf { now - it.value.lastSeenMs > 5_000L }
+                    discoveredPeers.entries.removeIf { now - it.value.lastSeenMs > 5_500L }
                     _state.value = _state.value.copy(
                         nearbyPeers = discoveredPeers.values.sortedByDescending { it.lastSeenMs }
                     )
@@ -137,13 +216,14 @@ object BounzeFastThrowEngine {
         }
     }
 
-    /** Starts Catch Mode: opens a high-speed TCP receiver + broadcasts a UDP beacon so friends can bounce songs to you! */
+    /** Starts Catch Mode: opens a fast TCP receiver + advertises via NSD and UDP beacons. */
     fun startCatchMode(
         context: Context,
         myName: String,
         moodKey: String = "UPBEAT_PARTY_JUMP"
     ) {
         stopCatchMode()
+        acquireMulticast(context)
         val cleanName = myName.trim().ifBlank { "Bounzer" }.take(20)
         val ip = BounzePartyEngine.getLocalWifiIp()
 
@@ -159,10 +239,32 @@ object BounzeFastThrowEngine {
                 isCatchingMode = true,
                 myName = cleanName,
                 myEndpoint = endpoint,
-                transferStatus = "READY TO CATCH ON $endpoint"
+                transferStatus = "RADAR LIVE · READY TO CATCH AS $cleanName"
             )
 
-            // Broadcast beacon every 850ms so nearby senders see us automatically!
+            runCatching {
+                val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+                nsdManagerRef = nsd
+                if (nsd != null) {
+                    val info = NsdServiceInfo().apply {
+                        serviceName = myId
+                        serviceType = DROP_NSD_TYPE
+                        setPort(port)
+                        setAttribute("id", myId)
+                        setAttribute("name", cleanName)
+                        setAttribute("mood", moodKey)
+                    }
+                    val reg = object : NsdManager.RegistrationListener {
+                        override fun onServiceRegistered(si: NsdServiceInfo) {}
+                        override fun onRegistrationFailed(si: NsdServiceInfo, err: Int) {}
+                        override fun onServiceUnregistered(si: NsdServiceInfo) {}
+                        override fun onUnregistrationFailed(si: NsdServiceInfo, err: Int) {}
+                    }
+                    nsdRegListener = reg
+                    nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, reg)
+                }
+            }
+
             beaconJob = scope.launch {
                 val udp = runCatching { DatagramSocket().apply { broadcast = true } }.getOrNull() ?: return@launch
                 val payload = JSONObject().apply {
@@ -173,16 +275,10 @@ object BounzeFastThrowEngine {
                     put("ip", ip)
                     put("port", port)
                 }.toString().toByteArray(Charsets.UTF_8)
-                val bcastAddr = InetAddress.getByName("255.255.255.255")
-                val subnetBcast = runCatching {
-                    val parts = ip.split(".")
-                    if (parts.size == 4) InetAddress.getByName("${parts[0]}.${parts[1]}.${parts[2]}.255") else null
-                }.getOrNull()
                 try {
-                    while (isActive) {
-                        runCatching { udp.send(DatagramPacket(payload, payload.size, bcastAddr, DISCOVERY_PORT)) }
-                        if (subnetBcast != null) {
-                            runCatching { udp.send(DatagramPacket(payload, payload.size, subnetBcast, DISCOVERY_PORT)) }
+                    while (isActive && !server.isClosed) {
+                        for (addr in BounzePartyEngine.getActiveBroadcastAddresses()) {
+                            runCatching { udp.send(DatagramPacket(payload, payload.size, addr, DISCOVERY_PORT)) }
                         }
                         delay(850L)
                     }
@@ -333,8 +429,8 @@ object BounzeFastThrowEngine {
     }
 
     /**
-     * Ultra-fast direct LAN BOUNZE! Throw: embeds complete tags + cover art + synced LRC into the audio
-     * and blasts it directly to [targetIp]:[targetPort] in < 0.3 seconds!
+     * direct LAN BOUNZE! Throw: embeds complete tags + cover art + synced LRC into the audio
+     * and blasts it directly to [targetIp]:[targetPort] in < 0.3 seconds
      */
     suspend fun throwTrackToEndpoint(
         context: Context,
@@ -392,7 +488,7 @@ object BounzeFastThrowEngine {
 
             _state.value = _state.value.copy(
                 transferProgress = 0.2f,
-                transferStatus = "BOUNCING TO $targetIp..."
+                transferStatus = "BOUNCING OVER WI-FI..."
             )
 
             Socket(targetIp, targetPort).use { sock ->
@@ -456,6 +552,8 @@ object BounzeFastThrowEngine {
     fun stopCatchMode() {
         beaconJob?.cancel(); beaconJob = null
         serverJob?.cancel(); serverJob = null
+        nsdRegListener?.let { l -> runCatching { nsdManagerRef?.unregisterService(l) } }
+        nsdRegListener = null
         runCatching { receiverServer?.close() }
         receiverServer = null
         _state.value = _state.value.copy(isCatchingMode = false, myEndpoint = "")
@@ -464,9 +562,12 @@ object BounzeFastThrowEngine {
     fun stopAll() {
         stopCatchMode()
         scanJob?.cancel(); scanJob = null
+        nsdDiscListener?.let { l -> runCatching { nsdManagerRef?.stopServiceDiscovery(l) } }
+        nsdDiscListener = null
         runCatching { discoverySocket?.close() }
         discoverySocket = null
         discoveredPeers.clear()
+        releaseMulticast()
         _state.value = _state.value.copy(isScanningPeers = false, nearbyPeers = emptyList())
     }
 }

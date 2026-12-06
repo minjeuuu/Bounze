@@ -91,7 +91,7 @@ data class LiveRadioSyncedLyricsState(
 
 /**
  * Shared real-time bridge so synced lyrics fetched in Live Web Radio (auto ICY, manual search,
- * or Song Detector) appear immediately and stay synced inside the Player Tab Lyrics screen!
+ * or Song Detector) appear immediately and stay synced inside the Player Tab Lyrics screen
  */
 object LiveRadioLyricsBus {
     private val _state = MutableStateFlow(LiveRadioSyncedLyricsState())
@@ -181,7 +181,7 @@ object OnlineLyricsRepository {
     private val timestampPrefixRegex = Regex("""^(\[\d{1,3}:\d{2}(?:\.\d{1,3})?])+""")
     private val inlineWordTagRegex = Regex("""<\d{1,3}:\d{2}(?:\.\d{1,3})?>""")
 
-    // Credit / watermark lines that should NEVER pollute synced or plain lyrics
+    // Credit / watermark lines that should never pollute synced or plain lyrics
     private val creditLineRegex = Regex(
         """^(?:lyrics\s*by|written\s*by|composed\s*by|produced\s*by|arranged\s*by|mixed\s*by|mastered\s*by|""" +
             """lyricist\s*:|composer\s*:|producer\s*:|arranger\s*:|writer\s*:|vocalist\s*:|""" +
@@ -412,7 +412,7 @@ object OnlineLyricsRepository {
         }
 
         if (preferredProvider == LyricsProvider.AUTO) {
-            // FAST PARALLEL TIER 1: Combined LyricsPlus (Apple/Musixmatch/Spotify in 1 call) + LRCLIB + BetterLyrics!
+            // FAST PARALLEL TIER 1: Combined LyricsPlus (Apple/Musixmatch/Spotify in 1 call) + LRCLIB + BetterLyrics
             onTryingProvider(LyricsProvider.APPLE_MUSIC)
             val tier1Results: List<OnlineLyricsResult> = withTimeoutOrNull(4_800L) {
                 coroutineScope {
@@ -495,7 +495,7 @@ object OnlineLyricsRepository {
 
         val winner = bestSynced ?: bestPlain?.let { plainRes ->
             // Auto-upgrade plain unsynced lyrics into line-timed LRC with isWordSynced = false
-            // so VocalSyncLyricsEngine runs FULL acoustic vocal tracking instead of freezing on fake word tags!
+            // so VocalSyncLyricsEngine runs full acoustic vocal tracking instead of freezing on fake word tags
             val autoSynced = synthesizeEnhancedLrcFromPlain(plainRes.lrcText, durationMs)
             if (autoSynced.isNotBlank()) {
                 plainRes.copy(
@@ -987,7 +987,7 @@ object OnlineLyricsRepository {
     /**
      * Auto-Generates Word-Level Enhanced Synced Lyrics from YouTube's InnerTube Timed Captions
      * (`fmt=json3` with millisecond-accurate per-word `tOffsetMs`) whenever traditional lyric
-     * databases (Apple/Musixmatch/Spotify/LRCLIB/NetEase/QQ/KuGou) have no synced lyrics!
+     * databases (Apple/Musixmatch/Spotify/LRCLIB/NetEase/QQ/KuGou) have no synced lyrics
      * Prefers creator/official lyric captions first, then auto-generated ASR captions.
      */
     private suspend fun fetchYouTubeTimedCaptions(

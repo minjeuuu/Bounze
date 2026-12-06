@@ -1,7 +1,10 @@
 package com.example.orng.lyrics
 
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
@@ -9,6 +12,7 @@ import java.io.InputStreamReader
 import java.io.OutputStreamWriter
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
@@ -17,18 +21,10 @@ import kotlin.math.max
 import kotlin.math.min
 
 /**
- * Exact Music Video Lyric Timing Aligner:
- * Built specifically for Official Music Videos, Eurovision, Junior Eurovision (JESC), live stages,
- * and cinematic MVs that have custom intros, spoken skits, applause pauses, dance breaks, or cuts!
- *
- * Strategy:
- * 1. Fetches exact timed YouTube captions (`captionTracks` -> JSON3 / XML timed cues) AND chapter
- *    markers directly from the target `videoId`.
- * 2. Matches the studio LRC lines against the video's timed cues using monotonic Dynamic Programming
- *    piecewise-linear anchor alignment — accurately handling BOTH intro offsets AND mid-video cuts/skits
- *    while preserving all 3-line translations, Baybayin/Romanization, and word-level timing!
- * 3. Falls back cleanly to YouTube chapter music-start offset or synced manual video captions when
- *    studio LRC is unavailable.
+ * Aligns studio LRC timestamps to YouTube Music Video timelines using:
+ * 1. SponsorBlock `music_offtopic` segment boundaries (exact intro, mid-MV skit, and outro gaps).
+ * 2. Timed YouTube captions (`json3` with `tOffsetMs` and `srv3` XML) matched via monotonic DP anchors.
+ * 3. YouTube chapter music-start fallback when captions and SponsorBlock segments are absent.
  */
 object YouTubeVideoTimedLyricsAligner {
 
@@ -40,6 +36,11 @@ object YouTubeVideoTimedLyricsAligner {
         val anchorCount: Int,
         val detectedIntroOffsetMs: Long,
         val strategyLabel: String
+    )
+
+    private data class OfftopicSegment(
+        val startMs: Long,
+        val endMs: Long
     )
 
     private data class TimedVideoCue(
@@ -70,6 +71,7 @@ object YouTubeVideoTimedLyricsAligner {
 
     private val alignmentCache = ConcurrentHashMap<String, VideoAlignedLyricsResult>()
     private val playerMetaCache = ConcurrentHashMap<String, VideoPlayerTimingMeta>()
+    private val sponsorBlockCache = ConcurrentHashMap<String, List<OfftopicSegment>>()
 
     suspend fun alignForMusicVideo(
         videoId: String,
@@ -93,7 +95,7 @@ object YouTubeVideoTimedLyricsAligner {
         }
     }
 
-    private fun alignForMusicVideoInternal(
+    private suspend fun alignForMusicVideoInternal(
         videoId: String,
         studioLrc: String,
         studioTranslationLrc: String,
@@ -106,12 +108,17 @@ object YouTubeVideoTimedLyricsAligner {
         val cacheKey = "$cleanVid|${studioLrc.hashCode()}|${studioTranslationLrc.hashCode()}"
         alignmentCache[cacheKey]?.let { return it }
 
-        val meta = fetchVideoPlayerTimingMeta(cleanVid) ?: return null
+        val (meta, offtopicSegments) = coroutineScope {
+            val metaJob = async { fetchVideoPlayerTimingMeta(cleanVid) }
+            val sbJob = async { withTimeoutOrNull(2_400L) { fetchSponsorBlockOfftopic(cleanVid) }.orEmpty() }
+            metaJob.await() to sbJob.await()
+        }
+
         val parsedStudio = LrcParser.parse(studioLrc)
         val syncedLines = parsedStudio.lines.filter { it.timestampMs >= 0L && it.text.isNotBlank() }
 
-        // 1. Try caption-anchored piecewise alignment (handles Eurovision/JESC intros + mid-video cuts & skits!)
-        val cues = fetchBestCaptionCues(meta.captionTracks, syncedLines)
+        // 1. Caption-anchored piecewise alignment (enhanced with SponsorBlock skit gap boundaries when available)
+        val cues = if (meta != null) fetchBestCaptionCues(meta.captionTracks, syncedLines) else emptyList()
         if (cues.isNotEmpty()) {
             if (syncedLines.isEmpty()) {
                 val synthesizedLrc = cues.joinToString("\n") { cue ->
@@ -133,14 +140,19 @@ object YouTubeVideoTimedLyricsAligner {
             val anchors = computeMonotonicAnchors(syncedLines, cues)
             if (anchors.size >= 3 || (anchors.size >= 2 && syncedLines.size <= 14)) {
                 val introShift = anchors.first().videoMs - anchors.first().studioMs
-                val warpedLrc = warpLrcWithAnchors(studioLrc, anchors)
+                val warpedLrc = warpLrcWithAnchors(studioLrc, anchors, offtopicSegments)
                 val warpedTrans = if (studioTranslationLrc.isNotBlank()) {
-                    warpLrcWithAnchors(studioTranslationLrc, anchors)
+                    warpLrcWithAnchors(studioTranslationLrc, anchors, offtopicSegments)
                 } else ""
                 val warpedPron = if (studioPronunciationLrc.isNotBlank()) {
-                    warpLrcWithAnchors(studioPronunciationLrc, anchors)
+                    warpLrcWithAnchors(studioPronunciationLrc, anchors, offtopicSegments)
                 } else ""
 
+                val label = if (offtopicSegments.isNotEmpty()) {
+                    "MV HYBRID SYNC (${anchors.size} ANCHORS + SB)"
+                } else {
+                    "MV PIECEWISE SYNC (${anchors.size} ANCHORS)"
+                }
                 val res = VideoAlignedLyricsResult(
                     videoId = cleanVid,
                     alignedLrc = warpedLrc,
@@ -148,17 +160,53 @@ object YouTubeVideoTimedLyricsAligner {
                     alignedPronunciationLrc = warpedPron,
                     anchorCount = anchors.size,
                     detectedIntroOffsetMs = introShift,
-                    strategyLabel = "MV PIECEWISE SYNC (${anchors.size} ANCHORS)"
+                    strategyLabel = label
                 )
                 cacheResult(cacheKey, res)
                 return res
             }
         }
 
-        // 2. Fallback: Explicit YouTube music-chapter start offset (e.g. "0:24 Song Starts" marks studio t=0:00!)
-        if (syncedLines.isNotEmpty() && meta.musicChapterStartMs in 3_000L..90_000L) {
+        // 2. SponsorBlock `music_offtopic` exact structural warp (handles MV intros + mid-MV skits even without captions)
+        if (syncedLines.isNotEmpty() && offtopicSegments.isNotEmpty()) {
+            val totalVideoMs = meta?.durationMs ?: 0L
+            val usableSegs = offtopicSegments.filter { seg ->
+                val isTrailingOutro = totalVideoMs > 0L && seg.startMs > totalVideoMs - 20_000L && seg.endMs >= totalVideoMs - 4_000L
+                !isTrailingOutro && (seg.endMs - seg.startMs) >= 1_200L
+            }
+            if (usableSegs.isNotEmpty()) {
+                val introShift = usableSegs.firstOrNull { it.startMs <= 3_500L }?.let { it.endMs - it.startMs } ?: 0L
+                val warpedLrc = warpLrcWithOfftopicSegments(studioLrc, usableSegs)
+                val warpedTrans = if (studioTranslationLrc.isNotBlank()) {
+                    warpLrcWithOfftopicSegments(studioTranslationLrc, usableSegs)
+                } else ""
+                val warpedPron = if (studioPronunciationLrc.isNotBlank()) {
+                    warpLrcWithOfftopicSegments(studioPronunciationLrc, usableSegs)
+                } else ""
+                val res = VideoAlignedLyricsResult(
+                    videoId = cleanVid,
+                    alignedLrc = warpedLrc,
+                    alignedTranslationLrc = warpedTrans,
+                    alignedPronunciationLrc = warpedPron,
+                    anchorCount = usableSegs.size,
+                    detectedIntroOffsetMs = introShift,
+                    strategyLabel = "MV INTRO/SKIT SYNC (${usableSegs.size} GAPS)"
+                )
+                cacheResult(cacheKey, res)
+                return res
+            }
+        }
+
+        // 3. Fallback: YouTube music-chapter start offset (only when video is longer than studio audio)
+        if (meta != null && syncedLines.isNotEmpty() && meta.musicChapterStartMs in 3_000L..90_000L) {
             val firstLyricMs = syncedLines.first().timestampMs
-            val shiftMs = meta.musicChapterStartMs.coerceIn(2_000L, 90_000L)
+            val videoExtraMs = if (studioTrackDurationMs > 30_000L && meta.durationMs > 30_000L) {
+                (meta.durationMs - studioTrackDurationMs).coerceAtLeast(0L)
+            } else {
+                meta.musicChapterStartMs
+            }
+            val shiftMs = min(meta.musicChapterStartMs, max(videoExtraMs, meta.musicChapterStartMs - min(firstLyricMs, 6_000L)))
+                .coerceIn(2_000L, 90_000L)
             val singleAnchor = listOf(AlignmentAnchor(studioMs = firstLyricMs, videoMs = firstLyricMs + shiftMs, confidence = 0.78f))
             val res = VideoAlignedLyricsResult(
                 videoId = cleanVid,
@@ -173,8 +221,86 @@ object YouTubeVideoTimedLyricsAligner {
             return res
         }
 
-        // 3. No caption or chapter divergence found — keep original studio timing intact
         return null
+    }
+
+    private fun fetchSponsorBlockOfftopic(videoId: String): List<OfftopicSegment> {
+        sponsorBlockCache[videoId]?.let { return it }
+        val result = runCatching {
+            val shaPrefix = MessageDigest.getInstance("SHA-256")
+                .digest(videoId.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+                .take(4)
+            val url = "https://sponsor.ajay.app/api/skipSegments/$shaPrefix?category=music_offtopic"
+            val body = httpGetText(url, timeoutMs = 2_200) ?: return@runCatching emptyList()
+            if (!body.trimStart().startsWith("[")) return@runCatching emptyList()
+            val arr = JSONArray(body)
+            val rawSegs = mutableListOf<OfftopicSegment>()
+            for (i in 0 until arr.length()) {
+                val item = arr.optJSONObject(i) ?: continue
+                if (item.optString("videoID") != videoId) continue
+                val segs = item.optJSONArray("segments") ?: continue
+                for (j in 0 until segs.length()) {
+                    val seg = segs.optJSONObject(j) ?: continue
+                    val span = seg.optJSONArray("segment") ?: continue
+                    if (span.length() < 2) continue
+                    val startMs = (span.optDouble(0, -1.0) * 1000.0).toLong()
+                    val endMs = (span.optDouble(1, -1.0) * 1000.0).toLong()
+                    if (startMs >= 0L && endMs > startMs + 800L) {
+                        rawSegs.add(OfftopicSegment(startMs, endMs))
+                    }
+                }
+            }
+            mergeOfftopicSegments(rawSegs)
+        }.getOrDefault(emptyList())
+        if (sponsorBlockCache.size > 150) {
+            sponsorBlockCache.keys.take(40).forEach { sponsorBlockCache.remove(it) }
+        }
+        sponsorBlockCache[videoId] = result
+        return result
+    }
+
+    private fun mergeOfftopicSegments(raw: List<OfftopicSegment>): List<OfftopicSegment> {
+        if (raw.size <= 1) return raw
+        val sorted = raw.sortedBy { it.startMs }
+        val merged = mutableListOf<OfftopicSegment>()
+        for (seg in sorted) {
+            val prev = merged.lastOrNull()
+            if (prev != null && seg.startMs <= prev.endMs + 450L) {
+                merged[merged.lastIndex] = OfftopicSegment(prev.startMs, max(prev.endMs, seg.endMs))
+            } else {
+                merged.add(seg)
+            }
+        }
+        return merged
+    }
+
+    private fun warpLrcWithOfftopicSegments(lrcText: String, segments: List<OfftopicSegment>): String {
+        if (lrcText.isBlank() || segments.isEmpty()) return lrcText
+        fun mapStudioToVideo(studioMs: Long): Long {
+            var videoMs = studioMs.coerceAtLeast(0L)
+            for (seg in segments) {
+                if (videoMs >= seg.startMs - 250L) {
+                    videoMs += (seg.endMs - seg.startMs)
+                } else {
+                    break
+                }
+            }
+            return videoMs.coerceAtLeast(0L)
+        }
+        val lineTsRegex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
+        val wordTsRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
+        val offsetTagRegex = Regex("""(?im)^\s*\[offset\s*:[^\]]*]\s*\r?\n?""")
+        val stripped = offsetTagRegex.replace(lrcText, "")
+        val step1 = lineTsRegex.replace(stripped) { m ->
+            val origMs = parseTagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+            formatLrcTimestamp(mapStudioToVideo(origMs))
+        }
+        return wordTsRegex.replace(step1) { m ->
+            val origMs = parseTagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
+            val mapped = formatLrcTimestamp(mapStudioToVideo(origMs))
+            "<${mapped.removePrefix("[").removeSuffix("]")}>"
+        }
     }
 
     private fun cacheResult(key: String, value: VideoAlignedLyricsResult) {
@@ -184,15 +310,53 @@ object YouTubeVideoTimedLyricsAligner {
         alignmentCache[key] = value
     }
 
+    private data class ClientSpec(
+        val name: String,
+        val version: String,
+        val clientHeaderId: String,
+        val userAgent: String,
+        val isWeb: Boolean,
+        val params: String? = null
+    )
+
     private fun fetchVideoPlayerTimingMeta(videoId: String): VideoPlayerTimingMeta? {
         playerMetaCache[videoId]?.let { return it }
         val clients = listOf(
-            Triple("ANDROID", "20.10.38", "com.google.android.youtube/20.10.38 (Linux; U; Android 14)"),
-            Triple("WEB", "2.20250501.01.00", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/131.0.0.0 Safari/537.36")
+            ClientSpec(
+                name = "ANDROID_VR",
+                version = "1.60.19",
+                clientHeaderId = "28",
+                userAgent = "com.google.android.apps.youtube.vr.oculus/1.60.19 (Linux; U; Android 12L; eureka-user Build/SQ3A.220605.009.A1) gzip",
+                isWeb = false
+            ),
+            ClientSpec(
+                name = "IOS",
+                version = "20.10.4",
+                clientHeaderId = "5",
+                userAgent = "com.google.ios.youtube/20.10.4 (iPhone16,2; U; CPU iOS 18_3_2 like Mac OS X;)",
+                isWeb = false,
+                params = "2AMB"
+            ),
+            ClientSpec(
+                name = "ANDROID",
+                version = "20.10.38",
+                clientHeaderId = "3",
+                userAgent = "com.google.android.youtube/20.10.38 (Linux; U; Android 14) gzip",
+                isWeb = false,
+                params = "2AMB"
+            ),
+            ClientSpec(
+                name = "TVHTML5_SIMPLY_EMBEDDED_PLAYER",
+                version = "2.0",
+                clientHeaderId = "85",
+                userAgent = "Mozilla/5.0 (ChromiumStylePlatform) Cobalt/Version",
+                isWeb = true
+            )
         )
 
-        for ((clientName, clientVersion, userAgent) in clients) {
-            val json = postInnerTubePlayer(videoId, clientName, clientVersion, userAgent) ?: continue
+        var fallbackMeta: VideoPlayerTimingMeta? = null
+        for (spec in clients) {
+            val json = postInnerTubePlayer(videoId, spec) ?: continue
             val durationSec = json.optJSONObject("videoDetails")?.optString("lengthSeconds")?.toLongOrNull() ?: 0L
             val shortDesc = json.optJSONObject("videoDetails")?.optString("shortDescription").orEmpty()
             val musicChapterStartMs = parseMusicStartTimestampFromDescription(shortDesc)
@@ -218,7 +382,7 @@ object YouTubeVideoTimedLyricsAligner {
                 }
             }
 
-            if (tracks.isNotEmpty() || durationSec > 0L) {
+            if (tracks.isNotEmpty()) {
                 val meta = VideoPlayerTimingMeta(
                     captionTracks = tracks,
                     durationMs = durationSec * 1000L,
@@ -226,41 +390,54 @@ object YouTubeVideoTimedLyricsAligner {
                 )
                 playerMetaCache[videoId] = meta
                 return meta
+            } else if (durationSec > 0L && fallbackMeta == null) {
+                fallbackMeta = VideoPlayerTimingMeta(
+                    captionTracks = emptyList(),
+                    durationMs = durationSec * 1000L,
+                    musicChapterStartMs = musicChapterStartMs
+                )
             }
         }
-        return null
+        if (fallbackMeta != null) {
+            playerMetaCache[videoId] = fallbackMeta
+        }
+        return fallbackMeta
     }
 
     private fun postInnerTubePlayer(
         videoId: String,
-        clientName: String,
-        clientVersion: String,
-        userAgent: String
+        spec: ClientSpec
     ): JSONObject? = runCatching {
         val conn = (URL("https://www.youtube.com/youtubei/v1/player?prettyPrint=false").openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
-            connectTimeout = 5500
-            readTimeout = 6500
+            connectTimeout = 4500
+            readTimeout = 5500
             doOutput = true
             setRequestProperty("Content-Type", "application/json; charset=UTF-8")
-            setRequestProperty("User-Agent", userAgent)
-            setRequestProperty("Origin", "https://www.youtube.com")
+            setRequestProperty("User-Agent", spec.userAgent)
+            setRequestProperty("X-YouTube-Client-Name", spec.clientHeaderId)
+            setRequestProperty("X-YouTube-Client-Version", spec.version)
+            if (spec.isWeb) {
+                setRequestProperty("Origin", "https://www.youtube.com")
+                setRequestProperty("Referer", "https://www.youtube.com/watch?v=$videoId")
+            }
+        }
+        val clientObj = JSONObject()
+            .put("clientName", spec.name)
+            .put("clientVersion", spec.version)
+            .put("hl", "en")
+            .put("gl", "US")
+        if (spec.name == "ANDROID" || spec.name == "ANDROID_VR") {
+            clientObj.put("androidSdkVersion", 34)
         }
         val payload = JSONObject()
             .put("videoId", videoId)
             .put("contentCheckOk", true)
             .put("racyCheckOk", true)
-            .put(
-                "context",
-                JSONObject().put(
-                    "client",
-                    JSONObject()
-                        .put("clientName", clientName)
-                        .put("clientVersion", clientVersion)
-                        .put("hl", "en")
-                        .put("gl", "US")
-                )
-            )
+            .put("context", JSONObject().put("client", clientObj))
+        if (spec.params != null) {
+            payload.put("params", spec.params)
+        }
         OutputStreamWriter(conn.outputStream, Charsets.UTF_8).use { it.write(payload.toString()) }
         val code = conn.responseCode
         if (code !in 200..299) {
@@ -285,22 +462,66 @@ object YouTubeVideoTimedLyricsAligner {
         return if (ms in 3_000L..90_000L) ms else 0L
     }
 
+    private fun detectStudioLangPrefix(studioText: String): String {
+        if (studioText.isBlank()) return "en"
+        var hangul = 0
+        var kana = 0
+        var han = 0
+        var cyrillic = 0
+        var arabic = 0
+        var thai = 0
+        var armenian = 0
+        var greek = 0
+        for (ch in studioText) {
+            when (ch.code) {
+                in 0xAC00..0xD7AF, in 0x1100..0x11FF -> hangul++
+                in 0x3040..0x30FF -> kana++
+                in 0x4E00..0x9FFF -> han++
+                in 0x0400..0x04FF -> cyrillic++
+                in 0x0600..0x06FF -> arabic++
+                in 0x0E00..0x0E7F -> thai++
+                in 0x0530..0x058F -> armenian++
+                in 0x0370..0x03FF -> greek++
+            }
+        }
+        return when {
+            hangul >= 4 -> "ko"
+            kana >= 4 -> "ja"
+            han >= 6 -> "zh"
+            cyrillic >= 6 -> "ru"
+            arabic >= 6 -> "ar"
+            thai >= 6 -> "th"
+            armenian >= 4 -> "hy"
+            greek >= 4 -> "el"
+            else -> "en"
+        }
+    }
+
     private fun fetchBestCaptionCues(
         tracks: List<CaptionTrackMeta>,
         studioLines: List<LyricLine>
     ): List<TimedVideoCue> {
         if (tracks.isEmpty()) return emptyList()
+        val sampleStudioText = studioLines.take(22).joinToString(" ") { it.text }
+        val sampleStudioTokens = tokenizeForMatch(sampleStudioText)
+        val langHint = detectStudioLangPrefix(sampleStudioText)
+
+        // Rank matching studio language first (manual before ASR), then English, then others
         val ordered = tracks.sortedWith(
-            compareBy<CaptionTrackMeta> { it.isAutoGenerated }
-                .thenBy { if (it.languageCode.startsWith("en")) 1 else 0 }
+            compareBy<CaptionTrackMeta> {
+                val base = it.languageCode.substringBefore("-")
+                when {
+                    base == langHint -> 0
+                    base == "en" -> 1
+                    else -> 2
+                }
+            }.thenBy { it.isAutoGenerated }
         )
 
         var bestCues: List<TimedVideoCue> = emptyList()
         var bestOverlap = -1f
-        val sampleStudioText = studioLines.take(18).joinToString(" ") { it.text }
-        val sampleStudioTokens = tokenizeForMatch(sampleStudioText)
 
-        for (track in ordered.take(4)) {
+        for (track in ordered.take(6)) {
             val cues = downloadCaptionCues(track.baseUrl)
             if (cues.size < 3) continue
             if (sampleStudioTokens.isEmpty()) return cues
@@ -315,6 +536,7 @@ object YouTubeVideoTimedLyricsAligner {
                 bestCues = cues
             }
             if (!track.isAutoGenerated && overlap >= 0.35f) break
+            if (overlap >= 0.55f) break
         }
         return bestCues
     }
@@ -347,12 +569,59 @@ object YouTubeVideoTimedLyricsAligner {
             if (startMs < 0L) continue
             val durMs = ev.optLong("dDurationMs", 2500L).coerceAtLeast(300L)
             val segs: JSONArray = ev.optJSONArray("segs") ?: continue
-            val sb = StringBuilder()
-            for (s in 0 until segs.length()) {
-                val segText = segs.optJSONObject(s)?.optString("utf8").orEmpty()
-                sb.append(segText)
+
+            // Split rolling ASR events on newlines using exact per-segment tOffsetMs
+            var curStartMs = startMs
+            val lineBuf = StringBuilder()
+            fun flushLine(endEstimateMs: Long) {
+                val cleaned = cleanCaptionText(lineBuf.toString())
+                lineBuf.setLength(0)
+                if (cleaned.length < 2 || isNonLyricStageDirection(cleaned)) return
+                val norm = normalizeForMatch(cleaned)
+                val toks = tokenizeForMatch(cleaned)
+                if (norm.length >= 2) {
+                    out.add(TimedVideoCue(curStartMs, max(curStartMs + 300L, endEstimateMs), cleaned, norm, toks))
+                }
             }
-            val cleaned = cleanCaptionText(sb.toString())
+
+            for (s in 0 until segs.length()) {
+                val segObj = segs.optJSONObject(s) ?: continue
+                val segText = segObj.optString("utf8").orEmpty()
+                val segOffset = segObj.optLong("tOffsetMs", 0L).coerceAtLeast(0L)
+                if (segText.contains('\n')) {
+                    val parts = segText.split('\n')
+                    parts.forEachIndexed { pIdx, part ->
+                        if (pIdx > 0) {
+                            flushLine(startMs + segOffset)
+                            curStartMs = startMs + segOffset
+                        }
+                        if (lineBuf.isEmpty() && part.isNotBlank()) {
+                            curStartMs = startMs + segOffset
+                        }
+                        lineBuf.append(part)
+                    }
+                } else {
+                    if (lineBuf.isEmpty() && segText.isNotBlank()) {
+                        curStartMs = startMs + segOffset
+                    }
+                    lineBuf.append(segText)
+                }
+            }
+            if (lineBuf.isNotEmpty()) {
+                flushLine(startMs + durMs)
+            }
+        }
+        mergeAdjacentDuplicateCues(out)
+    }.getOrDefault(emptyList())
+
+    private fun parseXmlCaptionCues(body: String): List<TimedVideoCue> = runCatching {
+        val out = mutableListOf<TimedVideoCue>()
+        // Support modern timedtext format="3" (<p t="..." d="...">) as well as legacy <text start="..." dur="...">
+        val srv3Regex = Regex("""<p[^>]*\bt="(\d+)"[^>]*(?:\bd="(\d+)")?[^>]*>(.*?)</p>""", RegexOption.DOT_MATCHES_ALL)
+        for (m in srv3Regex.findAll(body)) {
+            val startMs = m.groupValues[1].toLongOrNull() ?: continue
+            val durMs = (m.groupValues[2].toLongOrNull() ?: 2500L).coerceAtLeast(300L)
+            val cleaned = cleanCaptionText(m.groupValues[3])
             if (cleaned.length < 2 || isNonLyricStageDirection(cleaned)) continue
             val norm = normalizeForMatch(cleaned)
             val toks = tokenizeForMatch(cleaned)
@@ -360,21 +629,18 @@ object YouTubeVideoTimedLyricsAligner {
                 out.add(TimedVideoCue(startMs, startMs + durMs, cleaned, norm, toks))
             }
         }
-        mergeAdjacentDuplicateCues(out)
-    }.getOrDefault(emptyList())
-
-    private fun parseXmlCaptionCues(body: String): List<TimedVideoCue> = runCatching {
-        val regex = Regex("""<text[^>]*start="([0-9.]+)"[^>]*(?:dur="([0-9.]+)")?[^>]*>(.*?)</text>""", RegexOption.DOT_MATCHES_ALL)
-        val out = mutableListOf<TimedVideoCue>()
-        for (m in regex.findAll(body)) {
-            val startMs = ((m.groupValues[1].toDoubleOrNull() ?: continue) * 1000.0).toLong()
-            val durMs = ((m.groupValues[2].toDoubleOrNull() ?: 2.5) * 1000.0).toLong().coerceAtLeast(300L)
-            val cleaned = cleanCaptionText(m.groupValues[3])
-            if (cleaned.length < 2 || isNonLyricStageDirection(cleaned)) continue
-            val norm = normalizeForMatch(cleaned)
-            val toks = tokenizeForMatch(cleaned)
-            if (norm.length >= 2) {
-                out.add(TimedVideoCue(startMs, startMs + durMs, cleaned, norm, toks))
+        if (out.isEmpty()) {
+            val regex = Regex("""<text[^>]*start="([0-9.]+)"[^>]*(?:dur="([0-9.]+)")?[^>]*>(.*?)</text>""", RegexOption.DOT_MATCHES_ALL)
+            for (m in regex.findAll(body)) {
+                val startMs = ((m.groupValues[1].toDoubleOrNull() ?: continue) * 1000.0).toLong()
+                val durMs = ((m.groupValues[2].toDoubleOrNull() ?: 2.5) * 1000.0).toLong().coerceAtLeast(300L)
+                val cleaned = cleanCaptionText(m.groupValues[3])
+                if (cleaned.length < 2 || isNonLyricStageDirection(cleaned)) continue
+                val norm = normalizeForMatch(cleaned)
+                val toks = tokenizeForMatch(cleaned)
+                if (norm.length >= 2) {
+                    out.add(TimedVideoCue(startMs, startMs + durMs, cleaned, norm, toks))
+                }
             }
         }
         mergeAdjacentDuplicateCues(out)
@@ -397,7 +663,7 @@ object YouTubeVideoTimedLyricsAligner {
      * Monotonic Dynamic Programming Anchor Finder:
      * Aligns studio LRC lines to video caption cues in strictly increasing chronological order.
      * Supports arbitrary MV intros (+0s..+120s), mid-video cinematic dialogue skits/cuts,
-     * Eurovision/JESC stage breaks, and shortened edits while rejecting false duplicate-chorus jumps!
+     * Eurovision/JESC stage breaks, and shortened edits while rejecting false duplicate-chorus jumps
      */
     private fun computeMonotonicAnchors(
         studioLines: List<LyricLine>,
@@ -426,7 +692,7 @@ object YouTubeVideoTimedLyricsAligner {
         if (candidates.size < 2) return emptyList()
 
         // DP over candidates sorted by (lineIdx, cueIdx) to pick highest-scoring monotonic path
-        // that prefers piecewise-consistent tempo (local shift stability) while allowing clean skit/cut jumps!
+        // that prefers piecewise-consistent tempo (local shift stability) while allowing clean skit/cut jumps
         val sorted = candidates.sortedWith(compareBy<CandidatePair> { it.lineIdx }.thenBy { it.cueIdx })
         val n = sorted.size
         val dp = FloatArray(n) { sorted[it].score }
@@ -491,10 +757,14 @@ object YouTubeVideoTimedLyricsAligner {
 
     /**
      * Piecewise-linear timestamp warper:
-     * Maps EVERY studio `[mm:ss.xx]` line timestamp AND inline `<mm:ss.xx>` Enhanced-LRC word timestamp
-     * onto the Music Video's exact millisecond timeline!
+     * Maps every studio `[mm:ss.xx]` line timestamp AND inline `<mm:ss.xx>` Enhanced-LRC word timestamp
+     * onto the Music Video's exact millisecond timeline
      */
-    private fun warpLrcWithAnchors(lrcText: String, anchors: List<AlignmentAnchor>): String {
+    private fun warpLrcWithAnchors(
+        lrcText: String,
+        anchors: List<AlignmentAnchor>,
+        offtopicSegments: List<OfftopicSegment> = emptyList()
+    ): String {
         if (lrcText.isBlank() || anchors.isEmpty()) return lrcText
 
         fun mapTimestamp(studioMs: Long): Long {
@@ -510,7 +780,6 @@ object YouTubeVideoTimedLyricsAligner {
                 val shift = anchors.last().videoMs - anchors.last().studioMs
                 return (studioMs + shift).coerceAtLeast(0L)
             }
-            // Binary/linear search segment [a, b]
             var segIdx = 0
             while (segIdx < anchors.lastIndex - 1 && anchors[segIdx + 1].studioMs < studioMs) {
                 segIdx++
@@ -522,9 +791,16 @@ object YouTubeVideoTimedLyricsAligner {
             val shiftA = a.videoMs - a.studioMs
             val shiftB = b.videoMs - b.studioMs
 
-            // If a big mid-video skit/cut happened between anchor A and anchor B (|shiftB - shiftA| > 5s),
-            // snap lines closer to A with shiftA and lines closer to B with shiftB rather than stretching lyrics across the dialogue!
-            if (abs(shiftB - shiftA) > 5_000L) {
+            if (abs(shiftB - shiftA) > 4_000L) {
+                // Prefer exact SponsorBlock skit boundary if one falls between anchors A and B
+                val midSkit = offtopicSegments.firstOrNull { seg ->
+                    seg.startMs >= a.videoMs - 500L && seg.endMs <= b.videoMs + 500L
+                }
+                if (midSkit != null) {
+                    val candA = studioMs + shiftA
+                    return if (candA < midSkit.startMs) candA.coerceAtLeast(0L)
+                    else (studioMs + shiftB).coerceAtLeast(0L)
+                }
                 val frac = (studioMs - a.studioMs).toFloat() / dStudio.toFloat()
                 val chosenShift = if (frac < 0.55f) shiftA else shiftB
                 return (studioMs + chosenShift).coerceAtLeast(0L)
@@ -538,7 +814,7 @@ object YouTubeVideoTimedLyricsAligner {
         val wordTsRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
         val offsetTagRegex = Regex("""(?im)^\s*\[offset\s*:[^\]]*]\s*\r?\n?""")
 
-        // Strip original [offset:xxx] since timestamps are now warped onto exact video timeline!
+        // Strip original [offset:xxx] since timestamps are now warped onto exact video timeline
         val stripped = offsetTagRegex.replace(lrcText, "")
         val step1 = lineTsRegex.replace(stripped) { m ->
             val origMs = parseTagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
@@ -651,11 +927,11 @@ object YouTubeVideoTimedLyricsAligner {
             .filter { it.length >= 2 }
             .toSet()
 
-    private fun httpGetText(urlStr: String): String? = runCatching {
+    private fun httpGetText(urlStr: String, timeoutMs: Int = 5500): String? = runCatching {
         val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
             requestMethod = "GET"
-            connectTimeout = 5000
-            readTimeout = 6000
+            connectTimeout = timeoutMs
+            readTimeout = timeoutMs + 1000
             setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android 14) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
         }
         val code = conn.responseCode

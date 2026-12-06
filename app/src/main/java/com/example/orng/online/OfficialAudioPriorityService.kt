@@ -45,12 +45,12 @@ data class EnrichedTrackMetadata(
 
 /**
  * Official Audio Priority & Parallel Multi-Source Metadata Engine for BOUNZE!:
- * - Strictly separates Official Audio (Audius / YouTube Music "- Topic" / Official Audio)
+ * Strictly separates Official Audio (Audius / YouTube Music "- Topic" / Official Audio)
  *   from Video Mode (Official MV -> Performance Video -> Artist-Official Visualizer).
- * - Multi-host Audius Open Audio discovery with automatic failover and HTTP/2 pooling.
- * - Priority ranking scores official studio tracks higher than slowed/reverb re-uploads,
+ * Multi-host Audius Open Audio discovery with automatic failover and HTTP/2 pooling.
+ * Priority ranking scores official studio tracks higher than slowed/reverb re-uploads,
  *   covers, reactions, nightcore, and karaoke rips.
- * - Parallel 3-source metadata enrichment combining Apple Music / iTunes + Deezer API +
+ * Parallel 3-source metadata enrichment combining Apple Music / iTunes + Deezer API +
  *   Extended Credits (1000x1000 cover art, ISRC, BPM, Composer, Producer, Label) with TTL caching.
  */
 object OfficialAudioPriorityService {
@@ -370,8 +370,8 @@ object OfficialAudioPriorityService {
             val dzTrack = dzPair?.first
             val dzDetail = dzPair?.second
 
-            // 1. Prioritize Spotify/Deezer original canonical capitalization for Title, Artist & Album!
-            //    (NEVER blindly replace with Apple Music's altered Title-Case / "- Single" suffixes.)
+            // 1. Prioritize Spotify/Deezer original canonical capitalization for Title, Artist & Album
+            // (never blindly replace with Apple Music's altered Title-Case / "- Single" suffixes.)
             if (dzTrack != null) {
                 matchedAny = true
                 dzTrack.optString("title").trim().takeIf { it.isNotBlank() }?.let { title = it }

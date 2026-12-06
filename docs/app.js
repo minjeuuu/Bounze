@@ -1,10 +1,4 @@
-/* ==========================================================================
-   BOUNZE! STUDIO-GRADE INTERACTIVE SHOWCASE ENGINE
-   - Zero emojis, zero em dashes, zero en dashes
-   - Live Galaxy S24 FE right in the Hero + Full S24 FE / Redmi Pad Pro / Dual Lab
-   - All 16 real XML icons, all 30 bespoke Stage renders, all 36 visual Widget cards
-   - Interactive BOUNZE! It swipe/click throw, BOUNZE! Party, Vocal Sync, Detect Song, Replay Pack
-   ========================================================================== */
+/* BOUNZE! Interactive Showcase Engine */
 
 (() => {
   const REPO = 'minjeuuu/Bounze';
@@ -197,7 +191,7 @@
     }
   }
 
-  // ==================== BESPOKE STAGE VISUAL RENDERER (ALL 30 STAGES) ====================
+  // Stage visual renderer (30 stages)
   function renderStageVisual(stageId, compact = false) {
     const h = compact ? '84px' : '174px';
     const tr = curTrack();
@@ -313,7 +307,7 @@
     }
   }
 
-  // ==================== REAL VISUAL MINI-WIDGET ART FOR ALL 36 WIDGETS ====================
+  // Mini-widget visual previews (36 widgets)
   function renderWidgetVisualArt(w) {
     const ic = `assets/icons/${state.activeIconId}.svg`;
     switch (w.kind) {
@@ -398,7 +392,7 @@
     }
   }
 
-  // ==================== ICON-ONLY TABLET RAIL + 3-ZONE MINIPLAYER ====================
+  // Tablet dock rail and bottom miniplayer
   function railSvg(k) {
     const map = {
       library: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
@@ -455,7 +449,7 @@
       </div>`;
   }
 
-  // ==================== BUILD SCREEN HTML FOR PHONE OR TABLET ====================
+  // Screen renderer for phone and tablet frames
   function buildScreenHtml(screenId, isPad) {
     const tr = curTrack();
     switch (screenId) {
@@ -870,7 +864,7 @@
     renderAllDevices();
   }
 
-  // ==================== HERO BOUNZY & GALLERIES ====================
+  // Hero mascot and showcase galleries
   const heroCanvas = document.getElementById('heroBounzyCanvas');
   const heroMoodTag = document.getElementById('heroMoodTag');
   const heroSpeech = document.getElementById('heroSpeech');
@@ -1019,7 +1013,7 @@
     }));
   }
 
-  // ==================== WIRE LAB CONTROLS & REPLAY PACK ====================
+  // Lab controls and Replay Pack bindings
   document.querySelectorAll('#screenNav .sp-btn').forEach(b => b.addEventListener('click', () => selectScreen(b.dataset.screen)));
   document.querySelectorAll('.hw-tab').forEach(b => b.addEventListener('click', () => {
     state.hw = b.dataset.hw;

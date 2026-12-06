@@ -6,7 +6,7 @@ import java.util.LinkedHashMap
 /**
  * Tracks videoIds explicitly chosen by the user (official or unofficial — covers,
  * fan uploads, live performances, lyric videos, remixes) in an LRU-bounded thread-safe
- * registry so official-MV / Topic routers and queue transitions NEVER overwrite an
+ * registry so official-MV / Topic routers and queue transitions never overwrite an
  * intentional video pick or lose its video-origin metadata.
  */
 data class LockedVideoOrigin(
@@ -59,10 +59,10 @@ object ExactVideoSelectionLock {
     }
 
     /**
-     * Returns true ONLY when the user explicitly chose an unofficial/custom YouTube upload
+     * Returns true only when the user explicitly chose an unofficial/custom YouTube upload
      * (cover, fancam, lyric video, vlog, remix, non-official video) so BOTH Audio & Video modes
      * stay locked onto that exact videoId. Official MVs return false so Audio↔Video switching
-     * smartly pairs Official Audio <-> Official Music Video!
+     * smartly pairs Official Audio <-> Official Music Video
      */
     fun isUnofficialLocked(videoId: String?): Boolean {
         val clean = videoId?.trim().orEmpty()

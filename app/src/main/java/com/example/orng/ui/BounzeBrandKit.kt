@@ -135,7 +135,7 @@ fun BounzeMascot(
 }
 
 /**
- * Aesthetic Neo-Brutalist App Startup Splash Animation for BOUNZE!
+ * Aesthetic Neo-Brutalist App Startup Splash Animation for BOUNZE
  */
 @Composable
 fun BounzeStartupSplashOverlay(

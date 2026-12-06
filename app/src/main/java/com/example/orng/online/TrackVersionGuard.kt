@@ -28,7 +28,7 @@ object TrackVersionGuard {
     )
 
     private val strictStyleVariantKeys = setOf(
-        "acoustic", "live", "remix", "instrumental", "sped_up", "slowed", "piano"
+        "cover", "acoustic", "live", "remix", "instrumental", "sped_up", "slowed", "piano"
     )
 
     private val variantTokens: List<Pair<String, Regex>> = listOf(
@@ -62,6 +62,7 @@ object TrackVersionGuard {
         "georgian" to Regex("""\b(?:georgian|georgia)\b""", RegexOption.IGNORE_CASE),
         "hebrew" to Regex("""\b(?:hebrew|israel)\b""", RegexOption.IGNORE_CASE),
         "eurovision" to Regex("""\b(?:junior\s+eurovision|eurovision|jesc|esc)\b""", RegexOption.IGNORE_CASE),
+        "cover" to Regex("""\b(?:cover|vocal\s+cover|guitar\s+cover|piano\s+cover|band\s+cover|acoustic\s+cover|tribute|acapella|a\s+cappella|fancam|lyric\s+video|8d\s+audio|bass\s+boosted)\b""", RegexOption.IGNORE_CASE),
         "acoustic" to Regex("""\b(?:acoustic|unplugged)\b""", RegexOption.IGNORE_CASE),
         "live" to Regex("""\b(?:live|concert|tour|session|stage)\b""", RegexOption.IGNORE_CASE),
         "remix" to Regex("""\b(?:remix|mix|mashup|edit|bootleg|club)\b""", RegexOption.IGNORE_CASE),

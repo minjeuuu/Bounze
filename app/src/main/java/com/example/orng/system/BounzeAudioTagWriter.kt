@@ -18,7 +18,7 @@ import java.nio.ByteOrder
 import java.util.Locale
 
 /**
- * Ultra-fast (< 25ms) zero-dependency binary audio metadata tagger for BOUNZE! Drop & Fast Throw.
+ * (< 25ms) zero-dependency binary audio metadata tagger for BOUNZE! Drop & Fast Throw.
  *
  * Writes COMPLETE standard metadata tags + embedded JPEG cover art + embedded synced LRC lyrics
  * directly into exported MP3 (ID3v2.3: TIT2, TPE1, TALB, TPE2, TYER, TCON, TRCK, TPOS, TCOM,
@@ -82,7 +82,7 @@ object BounzeAudioTagWriter {
     }
 
     private fun normalizeToCleanJpeg(raw: ByteArray): ByteArray {
-        // Already JPEG and <= 600KB -> preserve crisp original bytes with zero decode cost!
+        // Already JPEG and <= 600KB -> preserve crisp original bytes with zero decode cost
         if (raw.size in 256..600_000 && raw[0] == 0xFF.toByte() && raw[1] == 0xD8.toByte()) {
             return raw
         }
@@ -168,9 +168,7 @@ object BounzeAudioTagWriter {
         )
     }
 
-    // =========================================================================
-    // MP3 ID3v2.3 COMPLETE TAG + COVER ART + EMBEDDED SYNCED LRC WRITER
-    // =========================================================================
+    // MP3 id3v2.3 complete tag + cover art + embedded synced LRC writer
 
     private fun writeMp3WithCompleteId3v23(
         context: Context,
@@ -264,14 +262,20 @@ object BounzeAudioTagWriter {
         if (track.trackNumber > 0) addTextFrame("TRCK", track.trackNumber.toString())
         if (track.discNumber.isNotBlank()) addTextFrame("TPOS", track.discNumber)
         addTextFrame("TCOM", track.composer)
+        addTextFrame("TEXT", track.lyricist)
+        addTextFrame("TPE4", track.arranger)
+        addTextFrame("TKEY", track.musicalKey)
         if (track.bpm > 0) addTextFrame("TBPM", track.bpm.toString())
         addTextFrame("TCOP", track.copyright)
         addTextFrame("TSRC", track.isrc)
         addTxxxFrame("PRODUCER", track.producer)
+        addTxxxFrame("ARRANGER", track.arranger)
+        addTxxxFrame("ENGINEER", track.engineer)
         addTxxxFrame("DISTRIBUTOR", track.distributor)
+        addTxxxFrame("RELEASEDATE", track.releaseDate)
         addTxxxFrame("MOOD", track.moodTags)
 
-        // Embed complete synced LRC lyrics in standard USLT frame!
+        // Embed complete synced LRC lyrics in standard USLT frame
         if (!formattedLrc.isNullOrBlank()) {
             val lrcBytes = formattedLrc.toByteArray(Charsets.UTF_16)
             val payload = ByteArrayOutputStream()
@@ -282,7 +286,7 @@ object BounzeAudioTagWriter {
             writeId3v23Frame(frames, "USLT", payload.toByteArray())
         }
 
-        // Embed full high-res JPEG Cover Art in standard APIC frame!
+        // Embed full high-res JPEG Cover Art in standard APIC frame
         if (coverJpeg != null && coverJpeg.size > 256) {
             val payload = ByteArrayOutputStream(coverJpeg.size + 32)
             payload.write(0x00) // ISO-8859-1 MIME + description
@@ -325,9 +329,7 @@ object BounzeAudioTagWriter {
         out.write(payload)
     }
 
-    // =========================================================================
-    // FLAC VORBIS_COMMENT + PICTURE METADATA BLOCK WRITER (LOSSLESS ZERO-RECODE)
-    // =========================================================================
+    // FLAC vorbis_comment + picture metadata block writer (lossless zero-recode)
 
     private fun writeFlacWithCompleteVorbisAndArt(
         context: Context,
@@ -409,9 +411,14 @@ object BounzeAudioTagWriter {
             if (track.trackNumber > 0) addIf("TRACKNUMBER", track.trackNumber.toString())
             addIf("DISCNUMBER", track.discNumber)
             addIf("COMPOSER", track.composer)
+            addIf("LYRICIST", track.lyricist)
+            addIf("ARRANGER", track.arranger)
+            addIf("ENGINEER", track.engineer)
             addIf("PRODUCER", track.producer)
             addIf("LABEL", track.distributor)
             addIf("ISRC", track.isrc)
+            addIf("INITIALKEY", track.musicalKey)
+            if (track.releaseDate.isNotBlank()) addIf("RELEASEDATE", track.releaseDate)
             if (track.bpm > 0) addIf("BPM", track.bpm.toString())
             addIf("COPYRIGHT", track.copyright)
             if (!formattedLrc.isNullOrBlank()) addIf("LYRICS", formattedLrc)

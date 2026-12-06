@@ -118,9 +118,7 @@ enum class RisoPatternKind {
 private fun brutalInkFor(surface: Color): Color =
     if (surface.luminance() < 0.36f) Color(0xFFF8F9FC) else Color(0xFF111111)
 
-// =========================================================================
-// 1. SWISS / RISOGRAPH AMBIENT PRINT REGISTRATION CANVAS
-// =========================================================================
+// 1. swiss / risograph ambient print registration canvas
 
 @Composable
 fun NeoBrutalAmbientCanvas(
@@ -292,9 +290,7 @@ private fun DrawScope.drawBrutalStar(
     drawPath(p, stroke, style = Stroke(strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
 }
 
-// =========================================================================
-// 2. 24 HANDCRAFTED NEO-BRUTALIST ZINE VECTOR STICKERS
-// =========================================================================
+// 2. 24 handcrafted neo-brutalist zine vector stickers
 
 @Composable
 fun NeoBrutalCartoonSticker(
@@ -625,9 +621,7 @@ fun NeoBrutalCartoonSticker(
     }
 }
 
-// =========================================================================
-// 3. SQUASH-AND-STRETCH BOUNCING BOOMBOX
-// =========================================================================
+// 3. squash-and-stretch bouncing boombox
 
 @Composable
 fun NeoBrutalBouncingBoombox(
@@ -676,9 +670,7 @@ fun NeoBrutalBouncingBoombox(
     }
 }
 
-// =========================================================================
-// 4. COMIC SPEECH BUBBLE, GEOMETRIC WAVE & 24-PARTICLE CONFETTI BURST
-// =========================================================================
+// 4. comic speech bubble, geometric wave & 24-particle confetti burst
 
 @Composable
 fun NeoBrutalComicSpeechBubble(
@@ -864,9 +856,7 @@ fun NeoBrutalConfettiBurst(
     }
 }
 
-// =========================================================================
-// 5. 9 STRICTLY-CLIPPED NEO-BRUTALIST ARCHITECTURAL DIVIDERS
-// =========================================================================
+// 5. 9 strictly-clipped neo-brutalist architectural dividers
 
 @Composable
 fun NeoBrutalDividerStrip(
@@ -1017,9 +1007,7 @@ fun NeoBrutalDividerStrip(
     }
 }
 
-// =========================================================================
-// 6. STAMPS, TAPE LABELS, BARCODES, HALFTONES, BEAT RINGS & EQ RIBBONS
-// =========================================================================
+// 6. stamps, tape labels, barcodes, halftones, beat rings & EQ ribbons
 
 @Composable
 fun NeoBrutalCornerStamp(
@@ -1279,9 +1267,7 @@ fun NeoBrutalStatusPill(
     }
 }
 
-// =========================================================================
-// 7. NEW HANDCRAFTED NEO-BRUTALIST ARCHITECTURAL & MOTION PRIMITIVES
-// =========================================================================
+// 7. new handcrafted neo-brutalist architectural & motion primitives
 
 /**
  * Tactile Mechanical Squash-and-Stretch Badge:

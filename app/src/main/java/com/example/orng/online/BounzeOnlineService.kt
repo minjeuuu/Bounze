@@ -98,6 +98,7 @@ data class TrackCreditsInfo(
     val composer: String = "",
     val producer: String = "",
     val lyricist: String = "",
+    val arranger: String = "",
     val mixer: String = "",
     val distributor: String = "",
     val isrc: String = "",
@@ -1132,7 +1133,7 @@ object BounzeOnlineService {
         }
 
         // Synthesize Hybrid #1 Consensus: Spotify/Deezer canonical title & artist capitalization
-        // paired with Apple Music's 3000x3000 Ultra-HD square artwork!
+        // paired with Apple Music's 3000x3000 Ultra-HD square artwork
         val appleTop = combined.firstOrNull {
             it.sourceProvider == "Apple Music" &&
                 (cleanTitle.isBlank() || tokenOverlapScore(cleanTitle, it.title) >= 30 || normalizeSortKey(it.title) == normalizeSortKey(cleanTitle))
@@ -1430,7 +1431,7 @@ object BounzeOnlineService {
     /**
      * Memory-Safe Streaming Xiph.org Icecast Directory Parser:
      * Streams `dir.xiph.org/yp.xml` incrementally with a strict 1.2 MB / 800-station cap and
-     * zero DOTALL regex so it NEVER causes OutOfMemoryError or StackOverflowError on Android!
+     * zero DOTALL regex so it never causes OutOfMemoryError or StackOverflowError on Android
      */
     suspend fun fetchIcecastDirectory(maxStations: Int = 800): List<OnlineRadioStation> = withContext(Dispatchers.IO) {
         val safeMax = maxStations.coerceIn(50, 900)
@@ -1710,7 +1711,7 @@ object BounzeOnlineService {
 
     /**
      * Fetches live channels from a specific FAST/IPTV provider (e.g. "PLUTO-TV", "SAMSUNG-TV+",
-     * "PLEX-LIVE", "ROKU", "TUBI", "XUMO", "RAKUTEN", "DISTRO-TV", "LG-CHANNELS", "SLING-FREE").
+     * "Plex-live", "roku", "tubi", "xumo", "rakuten", "distro-tv", "lg-channels", "sling-free").
      */
     suspend fun fetchIptvByProvider(providerTag: String): List<IptvChannel> = withContext(Dispatchers.IO) {
         val tag = providerTag.trim().uppercase(Locale.US)
@@ -2042,14 +2043,20 @@ object BounzeOnlineService {
         }
     }
 
+    private fun normalizeUnicodeMatch(raw: String): String =
+        raw.lowercase(Locale.US)
+            .replace(Regex("[^\\p{L}\\p{N}\\s]"), " ")
+            .replace(Regex("\\s+"), " ")
+            .trim()
+
     private fun scoreCreditCandidate(
         normTitle: String,
         normArtist: String,
         candTitle: String,
         candArtist: String
     ): Int {
-        val ct = candTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
-        val ca = candArtist.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        val ct = normalizeUnicodeMatch(candTitle)
+        val ca = normalizeUnicodeMatch(candArtist)
         var score = 0
         if (ct == normTitle) score += 60
         else if (normTitle.isNotBlank() && (ct.contains(normTitle) || normTitle.contains(ct))) score += 32
@@ -2217,138 +2224,287 @@ object BounzeOnlineService {
         return mood to genre
     }
 
-    private fun fetchMusicBrainzTrackCredits(
-        cleanTitle: String,
-        cleanArtist: String,
-        normTitle: String,
-        normArtist: String
-    ): List<String> {
-        var isrc = ""
-        var composer = ""
-        var lyricist = ""
-        var producer = ""
-        var mixer = ""
-        var mbLabel = ""
-        runCatching {
-            val mbQuery = if (cleanArtist.isNotBlank()) {
-                URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
-            } else {
-                URLEncoder.encode("recording:\"$cleanTitle\"", "UTF-8")
+    private val mbRateLock = Any()
+    @Volatile
+    private var lastMbRequestWallMs: Long = 0L
+
+    private fun musicBrainzGet(url: String): String? {
+        synchronized(mbRateLock) {
+            val now = System.currentTimeMillis()
+            val waitMs = 1_050L - (now - lastMbRequestWallMs)
+            if (waitMs > 0L) {
+                runCatching { Thread.sleep(waitMs.coerceAtMost(1_100L)) }
             }
-            val body = httpGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=5")
-            val recs = body?.let { JSONObject(it).optJSONArray("recordings") }
-            var rec: JSONObject? = null
-            var bestMbScore = Int.MIN_VALUE
-            if (recs != null) {
-                for (i in 0 until recs.length()) {
-                    val cand = recs.optJSONObject(i) ?: continue
-                    val ac = cand.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
-                    val s = scoreCreditCandidate(normTitle, normArtist, cand.optString("title"), ac) + (cand.optInt("score", 0) / 5)
-                    if (s > bestMbScore) {
-                        bestMbScore = s
-                        rec = cand
-                    }
+            lastMbRequestWallMs = System.currentTimeMillis()
+        }
+        return httpGet(url)
+    }
+
+    /**
+     * Parses YouTube Music auto-generated DDEX Art Track descriptions ("Provided to YouTube by ...",
+     * "Producer:", "Composer:", "Lyricist:", "Arranger:", "Mixing Engineer:", "Mastering Engineer:",
+     * "Released on:", copyright line) into structured credits.
+     */
+    fun parseYouTubeDescriptionCredits(description: String): TrackCreditsInfo {
+        if (description.isBlank()) return TrackCreditsInfo()
+        val producers = LinkedHashSet<String>()
+        val composers = LinkedHashSet<String>()
+        val lyricists = LinkedHashSet<String>()
+        val arrangers = LinkedHashSet<String>()
+        val engineers = LinkedHashSet<String>()
+        var distributor = ""
+        var releaseDate = ""
+        var copyright = ""
+
+        description.lines().forEach { rawLine ->
+            val line = rawLine.trim()
+            if (line.isBlank()) return@forEach
+            val low = line.lowercase(Locale.US)
+            when {
+                low.startsWith("provided to youtube by ") -> {
+                    distributor = line.substringAfter("by ", "").trim().ifBlank { distributor }
                 }
-            }
-            val matchedRec = rec
-            if (matchedRec != null && bestMbScore >= 20) {
-                val isrcArr = matchedRec.optJSONArray("isrcs")
-                if (isrcArr != null && isrcArr.length() > 0) {
-                    isrc = isrcArr.optString(0).trim()
+                line.startsWith("℗") || line.startsWith("©") || low.startsWith("(p)") || low.startsWith("(c)") -> {
+                    if (copyright.isBlank()) copyright = line
                 }
-                val recId = matchedRec.optString("id").trim()
-                if (recId.isNotBlank()) {
-                    val detailBody = httpGet("https://musicbrainz.org/ws/2/recording/$recId?inc=artist-rels+work-rels+releases+isrcs&fmt=json")
-                    if (detailBody != null) {
-                        val dObj = JSONObject(detailBody)
-                        if (isrc.isBlank()) {
-                            val dIsrcs = dObj.optJSONArray("isrcs")
-                            if (dIsrcs != null && dIsrcs.length() > 0) isrc = dIsrcs.optString(0).trim()
+                low.startsWith("released on:") -> {
+                    releaseDate = line.substringAfter(":").trim()
+                }
+                line.contains(":") -> {
+                    val key = line.substringBefore(":").trim().lowercase(Locale.US)
+                    val value = line.substringAfter(":").trim()
+                    if (value.isBlank() || value.length > 140 || value.startsWith("http", ignoreCase = true)) return@forEach
+                    val names = value.split(",", "&", "/").map { it.trim() }.filter { it.length in 2..60 }
+                    when {
+                        key.contains("producer") && !key.contains("executive") -> producers.addAll(names)
+                        key.contains("executive producer") -> producers.addAll(names)
+                        key.contains("lyricist") || key.contains("author") || key.contains("words") -> lyricists.addAll(names)
+                        key.contains("arranger") || key.contains("arrangement") -> arrangers.addAll(names)
+                        key.contains("composer") || key.contains("writer") || key.contains("songwriter") -> composers.addAll(names)
+                        key.contains("mix") || key.contains("master") || key.contains("engineer") || key.contains("studio personnel") || key.contains("recording") -> {
+                            engineers.addAll(names)
                         }
-                        val rels = dObj.optJSONArray("relations")
-                        val producers = mutableListOf<String>()
-                        val composers = mutableListOf<String>()
-                        val lyricists = mutableListOf<String>()
-                        val mixers = mutableListOf<String>()
-                        var linkedWorkId = ""
-                        if (rels != null) {
-                            for (i in 0 until rels.length()) {
-                                val r = rels.optJSONObject(i) ?: continue
-                                val rType = r.optString("type").lowercase(Locale.US)
-                                if (linkedWorkId.isBlank() && r.has("work")) {
-                                    val wObj = r.optJSONObject("work")
-                                    if (wObj != null) linkedWorkId = wObj.optString("id").trim()
-                                }
-                                val name = r.optJSONObject("artist")?.optString("name").orEmpty()
-                                if (name.isBlank()) continue
-                                when {
-                                    rType.contains("mix") || rType.contains("engineer") || rType.contains("master") -> mixers.add(name)
-                                    rType.contains("producer") -> producers.add(name)
-                                    rType.contains("lyricist") -> lyricists.add(name)
-                                    rType.contains("composer") || rType.contains("writer") || rType.contains("arranger") -> composers.add(name)
-                                }
-                            }
+                        key == "label" || key == "record label" || key == "publisher" -> {
+                            if (distributor.isBlank()) distributor = value
                         }
-                        if (linkedWorkId.isNotBlank() && (composers.isEmpty() || lyricists.isEmpty())) {
-                            val workBody = httpGet("https://musicbrainz.org/ws/2/work/$linkedWorkId?inc=artist-rels&fmt=json")
-                            val workRels = workBody?.let { JSONObject(it).optJSONArray("relations") }
-                            if (workRels != null) {
-                                for (i in 0 until workRels.length()) {
-                                    val wr = workRels.optJSONObject(i) ?: continue
-                                    val wType = wr.optString("type").lowercase(Locale.US)
-                                    val wName = wr.optJSONObject("artist")?.optString("name").orEmpty()
-                                    if (wName.isBlank()) continue
-                                    when {
-                                        wType.contains("lyricist") -> lyricists.add(wName)
-                                        wType.contains("composer") || wType.contains("writer") -> composers.add(wName)
-                                    }
-                                }
-                            }
-                        }
-                        val relList = dObj.optJSONArray("releases")
-                        if (relList != null && relList.length() > 0) {
-                            val firstRelId = relList.optJSONObject(0)?.optString("id").orEmpty()
-                            if (firstRelId.isNotBlank()) {
-                                val relBody = httpGet("https://musicbrainz.org/ws/2/release/$firstRelId?inc=labels&fmt=json")
-                                val labInfo = relBody?.let { JSONObject(it).optJSONArray("label-info")?.optJSONObject(0) }
-                                val labObj = labInfo?.optJSONObject("label")
-                                if (labObj != null) mbLabel = labObj.optString("name").trim()
-                            }
-                        }
-                        if (producers.isNotEmpty()) producer = producers.distinct().joinToString(", ")
-                        if (composers.isNotEmpty()) composer = composers.distinct().joinToString(", ")
-                        if (lyricists.isNotEmpty()) lyricist = lyricists.distinct().joinToString(", ")
-                        if (mixers.isNotEmpty()) mixer = mixers.distinct().joinToString(", ")
                     }
                 }
             }
         }
-        return listOf(isrc, composer, producer, lyricist, mixer, mbLabel)
+
+        return TrackCreditsInfo(
+            composer = composers.joinToString(", "),
+            producer = producers.joinToString(", "),
+            lyricist = lyricists.joinToString(", "),
+            arranger = arrangers.joinToString(", "),
+            mixer = engineers.joinToString(", "),
+            distributor = distributor,
+            releaseDate = releaseDate,
+            copyright = copyright
+        )
+    }
+
+    private suspend fun fetchYouTubeTopicCredits(
+        cleanTitle: String,
+        cleanArtist: String,
+        knownVideoId: String = ""
+    ): TrackCreditsInfo = runCatching {
+        val targetVid = if (knownVideoId.length == 11) {
+            knownVideoId
+        } else {
+            val q = listOf(cleanArtist, cleanTitle, "Provided to YouTube").filter { it.isNotBlank() }.joinToString(" ")
+            val results = YouTubeMusicService.searchSongs(q, videosOnly = false)
+            val normT = normalizeUnicodeMatch(cleanTitle)
+            val normA = normalizeUnicodeMatch(cleanArtist)
+            results.firstOrNull { cand ->
+                cand.videoId.length == 11 &&
+                    (cand.artist.contains("Topic", ignoreCase = true) ||
+                        scoreCreditCandidate(normT, normA, cand.title, cand.artist) >= 48)
+            }?.videoId.orEmpty()
+        }
+        if (targetVid.length != 11) return@runCatching TrackCreditsInfo()
+        val resolved = YouTubeMusicService.resolveStreams(targetVid, requireVideo = false)
+        val desc = resolved?.description.orEmpty()
+        if (desc.isBlank()) return@runCatching TrackCreditsInfo()
+        parseYouTubeDescriptionCredits(desc)
+    }.getOrDefault(TrackCreditsInfo())
+
+    private fun fetchMusicBrainzTrackCredits(
+        cleanTitle: String,
+        cleanArtist: String,
+        normTitle: String,
+        normArtist: String,
+        knownIsrc: String = ""
+    ): List<String> {
+        var isrc = knownIsrc
+        var composer = ""
+        var lyricist = ""
+        var producer = ""
+        var arranger = ""
+        var mixer = ""
+        var mbLabel = ""
+        runCatching {
+            var recId = ""
+            // Fast path: exact ISRC lookup when Deezer or local file tags already provided an ISRC
+            if (knownIsrc.isNotBlank()) {
+                val isrcBody = musicBrainzGet(
+                    "https://musicbrainz.org/ws/2/isrc/${URLEncoder.encode(knownIsrc, "UTF-8")}?inc=recordings+artist-rels+work-rels+releases&fmt=json"
+                )
+                val isrcRecs = isrcBody?.let { JSONObject(it).optJSONArray("recordings") }
+                if (isrcRecs != null && isrcRecs.length() > 0) {
+                    recId = isrcRecs.optJSONObject(0)?.optString("id").orEmpty()
+                }
+            }
+            if (recId.isBlank()) {
+                val mbQuery = if (cleanArtist.isNotBlank()) {
+                    URLEncoder.encode("recording:\"$cleanTitle\" AND artist:\"$cleanArtist\"", "UTF-8")
+                } else {
+                    URLEncoder.encode("recording:\"$cleanTitle\"", "UTF-8")
+                }
+                val body = musicBrainzGet("https://musicbrainz.org/ws/2/recording/?query=$mbQuery&fmt=json&limit=5")
+                    ?: musicBrainzGet("https://musicbrainz.org/ws/2/recording/?query=${URLEncoder.encode("$cleanTitle $cleanArtist".trim(), "UTF-8")}&fmt=json&limit=5")
+                val recs = body?.let { JSONObject(it).optJSONArray("recordings") }
+                var rec: JSONObject? = null
+                var bestMbScore = Int.MIN_VALUE
+                if (recs != null) {
+                    for (i in 0 until recs.length()) {
+                        val cand = recs.optJSONObject(i) ?: continue
+                        val ac = cand.optJSONArray("artist-credit")?.optJSONObject(0)?.optString("name").orEmpty()
+                        val s = scoreCreditCandidate(normTitle, normArtist, cand.optString("title"), ac) + (cand.optInt("score", 0) / 5)
+                        if (s > bestMbScore) {
+                            bestMbScore = s
+                            rec = cand
+                        }
+                    }
+                }
+                val matchedRec = rec
+                if (matchedRec != null && bestMbScore >= 20) {
+                    if (isrc.isBlank()) {
+                        val isrcArr = matchedRec.optJSONArray("isrcs")
+                        if (isrcArr != null && isrcArr.length() > 0) {
+                            isrc = isrcArr.optString(0).trim()
+                        }
+                    }
+                    recId = matchedRec.optString("id").trim()
+                }
+            }
+
+            if (recId.isNotBlank()) {
+                val detailBody = musicBrainzGet("https://musicbrainz.org/ws/2/recording/$recId?inc=artist-rels+work-rels+work-level-rels+releases+isrcs&fmt=json")
+                if (detailBody != null) {
+                    val dObj = JSONObject(detailBody)
+                    if (isrc.isBlank()) {
+                        val dIsrcs = dObj.optJSONArray("isrcs")
+                        if (dIsrcs != null && dIsrcs.length() > 0) isrc = dIsrcs.optString(0).trim()
+                    }
+                    val rels = dObj.optJSONArray("relations")
+                    val producers = LinkedHashSet<String>()
+                    val composers = LinkedHashSet<String>()
+                    val lyricists = LinkedHashSet<String>()
+                    val arrangers = LinkedHashSet<String>()
+                    val mixers = LinkedHashSet<String>()
+                    val workIds = LinkedHashSet<String>()
+
+                    fun absorbRelation(r: JSONObject) {
+                        val rType = r.optString("type").lowercase(Locale.US)
+                        val name = r.optJSONObject("artist")?.optString("name").orEmpty()
+                        if (name.isBlank()) return
+                        when {
+                            rType.contains("arranger") || rType.contains("orchestrat") -> arrangers.add(name)
+                            rType.contains("mix") || rType.contains("engineer") || rType.contains("master") || rType.contains("recording") || rType.contains("programming") -> mixers.add(name)
+                            rType.contains("producer") -> producers.add(name)
+                            rType.contains("lyricist") -> lyricists.add(name)
+                            rType.contains("composer") || rType.contains("writer") -> composers.add(name)
+                        }
+                    }
+
+                    if (rels != null) {
+                        for (i in 0 until rels.length()) {
+                            val r = rels.optJSONObject(i) ?: continue
+                            val wObj = r.optJSONObject("work")
+                            if (wObj != null) {
+                                val wid = wObj.optString("id").trim()
+                                if (wid.isNotBlank()) workIds.add(wid)
+                                val inlineWorkRels = wObj.optJSONArray("relations")
+                                if (inlineWorkRels != null) {
+                                    for (j in 0 until inlineWorkRels.length()) {
+                                        inlineWorkRels.optJSONObject(j)?.let(::absorbRelation)
+                                    }
+                                }
+                            }
+                            absorbRelation(r)
+                        }
+                    }
+
+                    if (workIds.isNotEmpty() && (composers.isEmpty() || lyricists.isEmpty())) {
+                        val workBody = musicBrainzGet("https://musicbrainz.org/ws/2/work/${workIds.first()}?inc=artist-rels&fmt=json")
+                        val workRels = workBody?.let { JSONObject(it).optJSONArray("relations") }
+                        if (workRels != null) {
+                            for (i in 0 until workRels.length()) {
+                                workRels.optJSONObject(i)?.let(::absorbRelation)
+                            }
+                        }
+                    }
+
+                    val relList = dObj.optJSONArray("releases")
+                    if (relList != null && relList.length() > 0) {
+                        for (ri in 0 until minOf(relList.length(), 2)) {
+                            val relId = relList.optJSONObject(ri)?.optString("id").orEmpty()
+                            if (relId.isBlank()) continue
+                            val relBody = musicBrainzGet("https://musicbrainz.org/ws/2/release/$relId?inc=labels&fmt=json")
+                            val labArr = relBody?.let { JSONObject(it).optJSONArray("label-info") }
+                            if (labArr != null && labArr.length() > 0) {
+                                val labName = labArr.optJSONObject(0)?.optJSONObject("label")?.optString("name")?.trim().orEmpty()
+                                if (labName.isNotBlank() && !labName.equals("[no label]", ignoreCase = true)) {
+                                    mbLabel = labName
+                                    break
+                                }
+                            }
+                        }
+                    }
+
+                    if (producers.isNotEmpty()) producer = producers.joinToString(", ")
+                    if (composers.isNotEmpty()) composer = composers.joinToString(", ")
+                    if (lyricists.isNotEmpty()) lyricist = lyricists.joinToString(", ")
+                    if (arrangers.isNotEmpty()) arranger = arrangers.joinToString(", ")
+                    if (mixers.isNotEmpty()) mixer = mixers.joinToString(", ")
+                }
+            }
+        }
+        return listOf(isrc, composer, producer, lyricist, mixer, mbLabel, arranger)
     }
 
     suspend fun fetchExtendedTrackCredits(
         title: String,
-        artist: String
+        artist: String,
+        knownVideoId: String = "",
+        knownDescription: String = "",
+        knownIsrc: String = ""
     ): TrackCreditsInfo = withContext(Dispatchers.IO) {
         val (cleanTitle, cleanArtist) = cleanMetadataQuery(title, artist)
-        val cacheKey = "v6_${cleanArtist.lowercase(Locale.US)}|${cleanTitle.lowercase(Locale.US)}"
+        val cacheKey = "v7_${normalizeUnicodeMatch(cleanArtist)}|${normalizeUnicodeMatch(cleanTitle)}|${knownVideoId.take(11)}"
         creditsCache[cacheKey]?.let { (ts, cached) ->
             if (System.currentTimeMillis() - ts < CACHE_TTL_MS) return@withContext cached
         }
 
         val term = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
-        val normTitle = cleanTitle.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
-        val normArtist = cleanArtist.lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), " ").replace(Regex("\\s+"), " ").trim()
+        val normTitle = normalizeUnicodeMatch(cleanTitle)
+        val normArtist = normalizeUnicodeMatch(cleanArtist)
+
+        val inlineYtCredits = parseYouTubeDescriptionCredits(knownDescription)
 
         val result = coroutineScope {
             val appleDeferred = async(Dispatchers.IO) { fetchAppleTrackCredits(term, cleanArtist, normTitle, normArtist) }
             val deezerDeferred = async(Dispatchers.IO) { fetchDeezerTrackCredits(term, normTitle, normArtist) }
             val audioDbDeferred = async(Dispatchers.IO) { fetchAudioDbMoodGenre(cleanArtist, cleanTitle) }
-            val mbDeferred = async(Dispatchers.IO) { fetchMusicBrainzTrackCredits(cleanTitle, cleanArtist, normTitle, normArtist) }
+            val ytDescDeferred = async(Dispatchers.IO) {
+                if (inlineYtCredits.producer.isNotBlank() && inlineYtCredits.composer.isNotBlank()) inlineYtCredits
+                else fetchYouTubeTopicCredits(cleanTitle, cleanArtist, knownVideoId)
+            }
 
             val apple = appleDeferred.await()
             val dzParts = deezerDeferred.await()
-            val dzIsrc = dzParts.getOrNull(0).orEmpty()
+            val dzIsrc = dzParts.getOrNull(0).orEmpty().ifBlank { knownIsrc }
             val dzDate = dzParts.getOrNull(1).orEmpty()
             val dzBpm = dzParts.getOrNull(2)?.toIntOrNull() ?: 0
             val dzLabel = dzParts.getOrNull(3).orEmpty()
@@ -2356,20 +2512,41 @@ object BounzeOnlineService {
             val dzContributors = dzParts.getOrNull(5).orEmpty()
             val dzCoverXl = dzParts.getOrNull(6).orEmpty()
             val (adbMood, adbGenre) = audioDbDeferred.await()
-            val mbParts = mbDeferred.await()
+            val ytCredits = ytDescDeferred.await()
+            val mbParts = fetchMusicBrainzTrackCredits(cleanTitle, cleanArtist, normTitle, normArtist, dzIsrc)
+
+            val mergedComposer = inlineYtCredits.composer.ifBlank { ytCredits.composer }.ifBlank { mbParts.getOrNull(1).orEmpty() }
+            val mergedProducer = inlineYtCredits.producer.ifBlank { ytCredits.producer }.ifBlank { mbParts.getOrNull(2).orEmpty() }
+            val mergedLyricist = inlineYtCredits.lyricist.ifBlank { ytCredits.lyricist }.ifBlank { mbParts.getOrNull(3).orEmpty() }
+            val mergedArranger = inlineYtCredits.arranger.ifBlank { ytCredits.arranger }.ifBlank { mbParts.getOrNull(6).orEmpty() }
+            val mergedMixer = inlineYtCredits.mixer.ifBlank { ytCredits.mixer }.ifBlank { mbParts.getOrNull(4).orEmpty() }
+            val mergedDist = apple.distributor
+                .ifBlank { inlineYtCredits.distributor }
+                .ifBlank { ytCredits.distributor }
+                .ifBlank { dzLabel }
+                .ifBlank { mbParts.getOrNull(5).orEmpty() }
+            val mergedDate = apple.releaseDate
+                .ifBlank { inlineYtCredits.releaseDate }
+                .ifBlank { ytCredits.releaseDate }
+                .ifBlank { dzDate }
+            val mergedCopy = apple.copyright
+                .ifBlank { inlineYtCredits.copyright }
+                .ifBlank { ytCredits.copyright }
+                .ifBlank { dzLabel }
 
             TrackCreditsInfo(
                 albumArtist = dzContributors.ifBlank { apple.albumArtist },
-                composer = mbParts.getOrNull(1).orEmpty(),
-                producer = mbParts.getOrNull(2).orEmpty(),
-                lyricist = mbParts.getOrNull(3).orEmpty(),
-                mixer = mbParts.getOrNull(4).orEmpty(),
-                distributor = apple.distributor.ifBlank { dzLabel.ifBlank { mbParts.getOrNull(5).orEmpty() } },
+                composer = mergedComposer,
+                producer = mergedProducer,
+                lyricist = mergedLyricist,
+                arranger = mergedArranger,
+                mixer = mergedMixer,
+                distributor = mergedDist,
                 isrc = dzIsrc.ifBlank { mbParts.getOrNull(0).orEmpty() },
                 discNumber = apple.discNumber,
                 trackNumber = apple.trackNumber,
-                releaseDate = apple.releaseDate.ifBlank { dzDate },
-                copyright = apple.copyright.ifBlank { dzLabel },
+                releaseDate = mergedDate,
+                copyright = mergedCopy,
                 bpm = dzBpm,
                 mood = adbMood,
                 genre = apple.genre.ifBlank { adbGenre },
@@ -2379,7 +2556,14 @@ object BounzeOnlineService {
             )
         }
 
-        creditsCache[cacheKey] = System.currentTimeMillis() to result
+        // Only cache non-empty credit results so transient timeouts can retry cleanly
+        val hasAnyRichData = listOf(
+            result.composer, result.producer, result.lyricist, result.arranger,
+            result.mixer, result.distributor, result.isrc
+        ).any { it.isNotBlank() }
+        if (hasAnyRichData) {
+            creditsCache[cacheKey] = System.currentTimeMillis() to result
+        }
         result
     }
 

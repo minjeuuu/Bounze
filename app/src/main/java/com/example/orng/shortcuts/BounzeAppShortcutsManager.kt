@@ -24,9 +24,9 @@ sealed class BounzeShortcutAction {
 
 /**
  * Manages Android App Shortcuts (Long-Press App Icon Quick Buttons) & Pinned Shortcuts:
- * - Static shortcuts live in `res/xml/shortcuts.xml` (Play/Resume, Search, Karaoke, Shuffle).
- * - Dynamic shortcuts update automatically with the user's latest played track + Live Radio.
- * - Supports pinning any quick action directly onto the Home Screen.
+ * Static shortcuts live in `res/xml/shortcuts.xml` (Play/Resume, Search, Karaoke, Shuffle).
+ * Dynamic shortcuts update automatically with the user's latest played track + Live Radio.
+ * Supports pinning any quick action directly onto the Home Screen.
  */
 object BounzeAppShortcutsManager {
 

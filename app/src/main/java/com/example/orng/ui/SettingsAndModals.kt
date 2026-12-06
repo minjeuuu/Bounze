@@ -512,7 +512,7 @@ private fun unpackAllTrackCredits(track: TrackEntity): StructuredTrackCredits {
 
 /**
  * Computes the guaranteed safe top inset (maximum of live Compose statusBars, displayCutout,
- * and Android system `status_bar_height` dimen) so full-bleed modal headers NEVER crop under
+ * and Android system `status_bar_height` dimen) so full-bleed modal headers never crop under
  * camera punch-holes or status bars while extending their color 100% edge-to-edge.
  */
 @Composable
@@ -532,7 +532,7 @@ fun rememberSafeEdgeTopPadding(): Dp {
 /**
  * True 100% Zero-Crop Edge-to-Edge Full-Screen Dialog wrapper for Android 8–16:
  * Explicitly configures `fitInsetsTypes = 0` and `setFitInsetsIgnoringVisibility(true)` on API 30+
- * so the Android WindowManager NEVER insets or cuts off the top of the dialog below the status bar.
+ * so the Android WindowManager never insets or cuts off the top of the dialog below the status bar.
  */
 @Composable
 fun BounzeFullBleedDialog(
@@ -676,9 +676,7 @@ fun BrutalModalTopHeader(
     }
 }
 
-// =========================================================================
-// VISUAL SEEKBAR MINI-PREVIEW & LIVE INTERACTIVE SIMULATOR
-// =========================================================================
+// Visual seekbar mini-preview & live interactive simulator
 
 @Composable
 fun SeekbarStyleMiniPreview(
@@ -1849,7 +1847,7 @@ private fun SettingsCategoryBentoTile(
     val shape = RoundedCornerShape(tokens.cardRadius)
     val shadowDp = tokens.shadowOffset.coerceAtLeast(3.5.dp)
     val borderDp = tokens.borderWidth
-    // EXACT UNIFORM FIXED HEIGHT (142.dp) so Equalizer & ALL 14 Bento tiles are 100% pixel-identical squares/cards!
+    // exact UNIFORM FIXED HEIGHT (142.dp) so Equalizer & ALL 14 Bento tiles are 100% pixel-identical squares/cards
     Box(
         modifier = modifier
             .height(142.dp + shadowDp)
@@ -3565,9 +3563,7 @@ private fun BackupStorageSettingsPage(
     BounzeCreatorSignatureCard()
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 1: STUDIO TRACK INFO, CREDITS, BIO & SIGNAL PATH
-// =========================================================================
+// Full-bleed modal 1: studio track info, credits, bio & signal path
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -3612,22 +3608,36 @@ fun AudioSignalInfoDialog(
 
     val resolvedAlbumArtist = unpacked?.albumArtist?.ifBlank { liveCredits?.albumArtist.orEmpty() }
         ?.ifBlank { track?.artist.orEmpty() }.orEmpty()
-    val resolvedComposer = unpacked?.composer?.ifBlank { liveCredits?.composer.orEmpty() }.orEmpty()
-    val resolvedProducer = unpacked?.producer?.ifBlank { liveCredits?.producer.orEmpty() }.orEmpty()
-    val resolvedDistributor = unpacked?.distributor?.ifBlank { liveCredits?.distributor.orEmpty() }.orEmpty()
-    val resolvedIsrc = unpacked?.isrc?.ifBlank { liveCredits?.isrc.orEmpty() }.orEmpty()
-    val resolvedCopyright = unpacked?.copyright?.ifBlank { liveCredits?.copyright.orEmpty() }.orEmpty()
-    val resolvedReleaseDate = unpacked?.releaseDate?.ifBlank { liveCredits?.releaseDate.orEmpty() }
-        ?.ifBlank { track?.year?.takeIf { it > 1900 }?.toString().orEmpty() }.orEmpty()
+    val resolvedComposer = track?.composer.orEmpty().ifBlank { unpacked?.composer.orEmpty() }.ifBlank { liveCredits?.composer.orEmpty() }
+    val resolvedProducer = track?.producer.orEmpty().ifBlank { unpacked?.producer.orEmpty() }.ifBlank { liveCredits?.producer.orEmpty() }
+    val resolvedLyricist = track?.lyricist.orEmpty().ifBlank { liveCredits?.lyricist.orEmpty() }
+    val resolvedArranger = track?.arranger.orEmpty().ifBlank { liveCredits?.arranger.orEmpty() }
+    val resolvedEngineer = track?.engineer.orEmpty().ifBlank { liveCredits?.mixer.orEmpty() }
+    val resolvedMusicalKey = track?.musicalKey.orEmpty().ifBlank { liveCredits?.musicalKey.orEmpty() }
+    val resolvedDistributor = track?.distributor.orEmpty().ifBlank { unpacked?.distributor.orEmpty() }.ifBlank { liveCredits?.distributor.orEmpty() }
+    val resolvedIsrc = track?.isrc.orEmpty().ifBlank { unpacked?.isrc.orEmpty() }.ifBlank { liveCredits?.isrc.orEmpty() }
+    val resolvedCopyright = track?.copyright.orEmpty().ifBlank { unpacked?.copyright.orEmpty() }.ifBlank { liveCredits?.copyright.orEmpty() }
+    val resolvedReleaseDate = track?.releaseDate.orEmpty()
+        .ifBlank { unpacked?.releaseDate.orEmpty() }
+        .ifBlank { liveCredits?.releaseDate.orEmpty() }
+        .ifBlank { track?.year?.takeIf { it > 1900 }?.toString().orEmpty() }
     val cleanUserNotes = unpacked?.userNotes.orEmpty()
 
     fun fetchRichOnlineInfo() {
         val trk = track ?: return
         scope.launch {
             isFetchingOnline = true
+            val ytVid = trk.id.removePrefix("yt_").takeIf { it.length == 11 }.orEmpty()
             val (creditsRes, bioRes) = coroutineScope {
                 val cDef = async {
-                    runCatching { BounzeOnlineService.fetchExtendedTrackCredits(trk.title, trk.artist) }.getOrNull()
+                    runCatching {
+                        BounzeOnlineService.fetchExtendedTrackCredits(
+                            title = trk.title,
+                            artist = trk.artist,
+                            knownVideoId = ytVid,
+                            knownIsrc = trk.isrc
+                        )
+                    }.getOrNull()
                 }
                 val bDef = async {
                     runCatching { BounzeOnlineService.fetchArtistBio(trk.artist) }.getOrNull()
@@ -3998,15 +4008,18 @@ fun AudioSignalInfoDialog(
                                     ) {
                                         CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 2.dp, color = tokens.palette.accent)
                                         Text(
-                                            "Querying Apple, Deezer & MusicBrainz...",
+                                            "Querying YouTube, Apple, Deezer & MusicBrainz...",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                             color = tokens.palette.inkMuted
                                         )
                                     }
                                 }
                                 InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { "—" })
-                                InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "Not listed" })
                                 InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Lyricist", resolvedLyricist.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Arranger", resolvedArranger.ifBlank { "Not listed" })
+                                InfoKeyValueRow("Engineer / Mixer", resolvedEngineer.ifBlank { "Not listed" })
                                 InfoKeyValueRow("Label", resolvedDistributor.ifBlank { "Independent" })
                                 InfoKeyValueRow(
                                     label = "ISRC",
@@ -4019,6 +4032,9 @@ fun AudioSignalInfoDialog(
                                     }
                                 )
                                 InfoKeyValueRow("Release Date", resolvedReleaseDate.ifBlank { "—" })
+                                if (resolvedMusicalKey.isNotBlank()) {
+                                    InfoKeyValueRow("Musical Key", resolvedMusicalKey)
+                                }
                                 InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
                             }
 
@@ -4279,9 +4295,7 @@ private fun SignalStageBlock(
     }
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 2: QUEUE MANAGER (FILTER, DEDUPE, MOVE TO TOP, REMAINING)
-// =========================================================================
+// Full-bleed modal 2: queue manager (filter, dedupe, move to top, remaining)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -4624,9 +4638,7 @@ fun QueueManagerFullScreen(
     }
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 3: EDIT TRACK TAGS (STRUCTURED CREDITS + SMART CLEANERS)
-// =========================================================================
+// Full-bleed modal 3: edit track tags (structured credits + smart cleaners)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -5203,9 +5215,7 @@ private fun BrutalTagInputField(
     }
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 4: QUICK JUMP PALETTE
-// =========================================================================
+// Full-bleed modal 4: quick jump palette
 
 @Composable
 fun QuickJumpPaletteDialog(
@@ -5451,9 +5461,7 @@ fun QuickJumpPaletteDialog(
     }
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 5: LYRICS SOURCE & MANUAL SEARCH
-// =========================================================================
+// Full-bleed modal 5: lyrics source & manual search
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -5570,9 +5578,7 @@ fun LyricsSourceFullScreen(
     }
 }
 
-// =========================================================================
-// FULL-BLEED MODAL 6: EXPORT WAV CLIP / RINGTONE TRIMMER (REAL WAVEFORM)
-// =========================================================================
+// Full-bleed modal 6: export WAV clip / ringtone trimmer (real waveform)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

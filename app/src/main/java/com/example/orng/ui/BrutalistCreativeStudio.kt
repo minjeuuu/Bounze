@@ -441,7 +441,7 @@ fun BrutalistCreativeStudioScreen(
             .map { it.key }
     }
 
-    // Strict artist-scoped tracks: when an artist is chosen, ZERO songs from other artists appear!
+    // Strict artist-scoped tracks: when an artist is chosen, zero songs from other artists appear
     val scopedTracks = remember(tracks, selectedArtistFilter) {
         val filter = selectedArtistFilter?.trim()
         if (filter.isNullOrBlank()) {
@@ -587,7 +587,7 @@ fun BrutalistCreativeStudioScreen(
                         }
                     }
                 }
-                // Compact Artist Scope Selector (ZERO left-right horizontal scroll — clean vertical FlowRow picker!)
+                // Compact Artist Scope Selector (zero left-right horizontal scroll — clean vertical FlowRow picker!)
                 if (availableArtists.isNotEmpty()) {
                     var showArtistPicker by remember { mutableStateOf(false) }
                     Column(
@@ -2104,7 +2104,7 @@ private fun CdBookletStudioTab(
             )
     }
 
-    // Auto-fetch the complete official album tracklist online if the local library only has a partial album!
+    // Auto-fetch the complete official album tracklist online if the local library only has a partial album
     LaunchedEffect(selectedTrack?.id, showBackCover, localAlbumTracks.size) {
         val sel = selectedTrack ?: return@LaunchedEffect
         val alb = sel.album.trim()

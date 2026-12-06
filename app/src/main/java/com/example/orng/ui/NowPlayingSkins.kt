@@ -367,9 +367,7 @@ fun NowPlayingSkinDeck(
     }
 }
 
-// =========================================================================
-// 1. BRUTAL FRAMED COVER SKIN (LIVE SPECTRUM + STEREO SCOPE SWITCHER)
-// =========================================================================
+// 1. brutal framed cover skin (live spectrum + stereo scope switcher)
 
 @Composable
 private fun BrutalFramedCoverSkin(
@@ -561,9 +559,7 @@ private fun BrutalFramedCoverSkin(
     }
 }
 
-// =========================================================================
-// 2. Y2K STATIONERY POP-UP WINDOW SKIN (INTERACTIVE THEME BAR + EQ)
-// =========================================================================
+// 2. Y2K stationery pop-up window skin (interactive theme bar + EQ)
 
 @Composable
 private fun StationeryCardSkin(
@@ -811,9 +807,7 @@ private fun StationeryCardSkin(
     }
 }
 
-// =========================================================================
-// 3. NEOBRUTAL CREAM PILL DECK (INTERACTIVE FRAME COLOR + STEREO LEDS)
-// =========================================================================
+// 3. neobrutal cream pill deck (interactive frame color + stereo leds)
 
 @Composable
 private fun NeobrutalCreamSkin(
@@ -985,9 +979,7 @@ private fun VerticalMiniVuColumn(level: Float, accent: Color) {
     }
 }
 
-// =========================================================================
-// 4. 3D COVERFLOW VINYL RACK (PEEKING SPINNING LP BEHIND CENTER SLEEVE)
-// =========================================================================
+// 4. 3D coverflow vinyl rack (peeking spinning lp behind center sleeve)
 
 /**
  * Persistent frame-clock rotary platter integrator with realistic turntable coast-down inertia:
@@ -1125,8 +1117,8 @@ private fun rememberAlbumVinylPressingColor(track: TrackEntity?): Color {
 
 /**
  * Shared museum-grade Vinyl LP disc renderer supporting BOTH:
- * - Clean Glossy 180g Jet-Black Vinyl (`#090A0D`)
- * - Collector Album-Color-Matched Pressed Vinyl (pigment sampled straight from the album cover!)
+ * Clean Glossy 180g Jet-Black Vinyl (`#090A0D`)
+ * Collector Album-Color-Matched Pressed Vinyl (pigment sampled straight from the album cover!)
  * Features realistic stationary 2-lobe diagonal studio lacquer sheen while concentric micro-grooves
  * and track-gap bands spin smoothly underneath.
  */
@@ -1138,7 +1130,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
     albumVinylColor: Color,
     labelRingColor: Color
 ) {
-    // Pure Jet-Black (#07080B) OR Pure Album-Cover Color — ZERO outer outline or gray side ring!
+    // Pure Jet-Black (#07080B) OR Pure Album-Cover Color — zero outer outline or gray side ring
     val baseBody = if (useAlbumColor) albumVinylColor else Color(0xFF07080B)
     val outerShade = if (useAlbumColor) {
         Color(
@@ -1210,7 +1202,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
     // 3. Smooth dead-wax run-out band around center label
     drawCircle(deadWaxColor, radius = radius * 0.435f, center = center)
 
-    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy lacquer light — NEVER spins!)
+    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy lacquer light — never spins!)
     drawCircle(
         brush = Brush.sweepGradient(
             0.00f to Color.Transparent,
@@ -1228,7 +1220,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
         center = center
     )
 
-    // 5. Center label backing ring only (ZERO ugly outer rim or side outline!)
+    // 5. Center label backing ring only (zero ugly outer rim or side outline!)
     drawCircle(labelRingColor, radius = radius * 0.385f, center = center)
 }
 
@@ -1343,7 +1335,7 @@ private fun CoverflowVinylSkin(
                                 },
                             contentAlignment = Alignment.Center
                         ) {
-                            // Peeking museum-grade 180g Black / Album-Color spinning LP behind the active center sleeve!
+                            // Peeking museum-grade 180g Black / Album-Color spinning LP behind the active center sleeve
                             if (isCenter) {
                                 Box(
                                     modifier = Modifier
@@ -1436,9 +1428,7 @@ private fun CoverflowVinylSkin(
     }
 }
 
-// =========================================================================
-// 5. IPOD CLASSIC CLICK-WHEEL (4 SHELL EDITIONS + 5 LCD MODES)
-// =========================================================================
+// 5. ipod classic click-wheel (4 shell editions + 5 lcd modes)
 
 @Composable
 private fun IpodClassicSkin(
@@ -1969,9 +1959,7 @@ private fun IpodClassicSkin(
     }
 }
 
-// =========================================================================
-// 6. PURE AUDIOPHILE HI-FI VINYL TURNTABLE (BRUSHED PLATTER + REAL GROOVES)
-// =========================================================================
+// 6. pure audiophile hi-fi vinyl turntable (brushed platter + real grooves)
 
 @Composable
 private fun VinylTurntableSkin(
@@ -2123,7 +2111,7 @@ private fun VinylTurntableSkin(
                 }
 
                 // Keep sleeve + vinyl locked inside a centered fixed-proportion assembly so on
-                // tablets & wide screens the vinyl NEVER drifts away from the album cover!
+                // tablets & wide screens the vinyl never drifts away from the album cover
                 val discSize = minOf(maxWidth * 0.59f, maxHeight * 0.90f)
                 val sleeveSize = discSize * 0.92f
                 val assemblyWidth = minOf(maxWidth, discSize * 1.56f)
@@ -2143,7 +2131,7 @@ private fun VinylTurntableSkin(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.495f
                         val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                        // Clean soft ambient shadow directly under the pure vinyl record (ZERO outer gray/beige platter ring!)
+                        // Clean soft ambient shadow directly under the pure vinyl record (zero outer gray/beige platter ring!)
                         drawCircle(Color(0x38000000), radius = r * 0.985f, center = Offset(c.x + 3.dp.toPx(), c.y + 4.dp.toPx()))
 
                         // Pure Jet-Black OR Album-Cover-Color Collector Vinyl (edge-to-edge, zero side outline!)
@@ -2277,9 +2265,7 @@ private fun VinylTurntableSkin(
     }
 }
 
-// =========================================================================
-// 7. TRANSLUCENT CASSETTE DECK (4 SHELL COLORS + LIVE SPOOL MASS + VU)
-// =========================================================================
+// 7. translucent cassette deck (4 shell colors + live spool mass + VU)
 
 @Composable
 private fun CassetteDeckSkin(
@@ -2508,9 +2494,7 @@ private fun CassetteDeckSkin(
     }
 }
 
-// =========================================================================
-// 8. PORTABLE CD DISCMAN (3D HINGED LID + LIVE LASER TRACKING)
-// =========================================================================
+// 8. portable cd discman (3D hinged lid + live laser tracking)
 
 @Composable
 private fun CdDiscmanSkin(
@@ -2748,9 +2732,7 @@ private fun CdDiscmanSkin(
     }
 }
 
-// =========================================================================
-// 9. HI-MD MINIDISC SKIN (SLIDING SHUTTER + LIVE OLED SPECTRUM)
-// =========================================================================
+// 9. hi-md minidisc skin (sliding shutter + live oled spectrum)
 
 @Composable
 private fun MiniDiscSkin(
@@ -2985,9 +2967,7 @@ private fun MiniDiscSkin(
     }
 }
 
-// =========================================================================
-// 10. COLLECTOR PHOTOBOOK SPREAD (UNPACKS DEDICATED CREDITS CLEANLY)
-// =========================================================================
+// 10. collector photobook spread (unpacks dedicated credits cleanly)
 
 @Composable
 private fun BookSpreadSkin(
@@ -3207,9 +3187,7 @@ private fun BookSpreadSkin(
     }
 }
 
-// =========================================================================
-// 11. EDITORIAL MUSEUM GALLERY SKIN (INTERACTIVE FRAME + LIVE SPECTRUM)
-// =========================================================================
+// 11. editorial museum gallery skin (interactive frame + live spectrum)
 
 @Composable
 private fun EditorialGallerySkin(

@@ -1115,8 +1115,8 @@ object NeoBrutalNotificationArtFactory {
     /**
      * Renders a crisp Neo-Brutalist mechanical keycap transport button bitmap with hard offset shadow,
      * heavy black border, and optically centered angular glyph.
-     * Supports: `PLAY`, `PAUSE`, `PREV`, `NEXT`, `REW10`, `FWD10`, `SHUFFLE_ON`, `SHUFFLE_OFF`,
-     * `REPEAT_OFF`, `REPEAT_ALL`, `REPEAT_ONE`, `FAV_ON`, `FAV_OFF`, `STOP`.
+     * Supports: `play`, `pause`, `prev`, `next`, `rew10`, `fwd10`, `shuffle_on`, `shuffle_off`,
+     * `Repeat_off`, `repeat_all`, `repeat_one`, `fav_on`, `fav_off`, `stop`.
      */
     fun renderTransportButtonBitmap(
         context: Context,

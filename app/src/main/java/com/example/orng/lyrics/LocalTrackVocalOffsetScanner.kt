@@ -39,7 +39,7 @@ data class LocalVocalOffsetScanResult(
  * [MediaExtractor] + [MediaCodec], isolates the center-panned human vocal band (320 Hz – 3,100 Hz
  * IIR biquad bandpass on Mid `(L+R)/2` with stereo Side `|L-R|` instrument suppression), and runs a
  * full-span normalized cross-correlation (vocal activity + vocal onset + silence pauses) against
- * [SongVocalFingerprint] across [-30,000 ms .. +45,000 ms] with parabolic sub-bucket interpolation!
+ * [SongVocalFingerprint] across [-30,000 ms .. +45,000 ms] with parabolic sub-bucket interpolation
  *
  * Result: Instant, millisecond-accurate lyric alignment from 0:00 on local & offline tracks.
  */
@@ -151,7 +151,7 @@ object LocalTrackVocalOffsetScanner {
             val bucketCounts = IntArray(totalBuckets)
 
             // 2nd-order Biquad Bandpass centered on human lead vocal formants (~1150 Hz, Q = 0.72 -> ~340–3200 Hz)
-            // IMPORTANT: Always design biquad at the EXACT decimated sample rate (sampleRate / stride) so the vocal band never shifts 2x!
+            // IMPORTANT: Always design biquad at the exact decimated sample rate (sampleRate / stride) so the vocal band never shifts 2x
             var b0 = 0.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
             var decStride = if (sampleRate >= 40_000) 2 else 1
             fun configureBiquad(sr: Int) {
@@ -261,7 +261,7 @@ object LocalTrackVocalOffsetScanner {
                                 }
                             }
 
-                            // Anti-aliased 2x boxcar decimation matched cleanly to decStride's biquad rate!
+                            // Anti-aliased 2x boxcar decimation matched cleanly to decStride's biquad rate
                             val stride = decStride
                             var f = 0
                             while (f < frames) {
@@ -334,7 +334,7 @@ object LocalTrackVocalOffsetScanner {
                     val midBandRms = sqrt(bucketEnergySum[i] / c).toFloat()
                     val sideBandRms = sqrt(bucketSideSum[i] / c).toFloat()
                     val fullRms = sqrt(bucketFullSum[i] / c).toFloat().coerceAtLeast(0.001f)
-                    // Center vocal isolation: reward center-panned vocal band energy and suppress wide stereo instruments & sub-bass drums!
+                    // Center vocal isolation: reward center-panned vocal band energy and suppress wide stereo instruments & sub-bass drums
                     val centerIsolated = (midBandRms - sideBandRms * 0.58f).coerceAtLeast(midBandRms * 0.18f)
                     val vocalBandShare = (midBandRms / fullRms).coerceIn(0.15f, 1.35f)
                     rawVocal[i] = centerIsolated * (0.45f + 0.55f * vocalBandShare)
@@ -380,7 +380,7 @@ object LocalTrackVocalOffsetScanner {
      *
      * Sign convention matches [LrcParser.activeLineIndex]:
      * `effectiveLyricTime = audioPosMs + embeddedOffsetMs + userOffsetMs + autoOffsetMs`
-     * So if a lyric at `t_lrc = 20s` is actually sung at `t_audio = 12s`, then `autoOffsetMs = +8000ms`!
+     * So if a lyric at `t_lrc = 20s` is actually sung at `t_audio = 12s`, then `autoOffsetMs = +8000ms`
      */
     private fun correlateAgainstLyrics(
         acoustic: DecodedVocalEnvelope,
@@ -503,7 +503,7 @@ object LocalTrackVocalOffsetScanner {
         val zeroScore = scores[zeroIdx]
         val bestLagBuckets = bestIdx + minLagBuckets
 
-        // Find strongest competing peak >= 1.5s away to ensure an unambiguous unique global match!
+        // Find strongest competing peak >= 1.5s away to ensure an unambiguous unique global match
         var secondPeak = -1f
         for (idx in scores.indices) {
             if (abs(idx - bestIdx) >= 15 && scores[idx] > secondPeak) {
@@ -513,7 +513,7 @@ object LocalTrackVocalOffsetScanner {
         val peakMargin = bestScore - max(0f, secondPeak)
         val gainOverZero = bestScore - zeroScore
 
-        // Parabolic sub-bucket interpolation for ~20ms precision!
+        // Parabolic sub-bucket interpolation for ~20ms precision
         val refinedLagBuckets = if (bestIdx in 1 until scores.lastIndex) {
             val sL = scores[bestIdx - 1]
             val sC = scores[bestIdx]
@@ -528,7 +528,7 @@ object LocalTrackVocalOffsetScanner {
 
         // Two clean outcomes:
         // 1. Significant genuine shift: locks instantly at 0:00 (handles repetitive songs cleanly via first-vocal tie-breaker!).
-        // 2. Confirmed 0ms lock: local LRC is already accurate -> lock to 0ms so real-time heuristics NEVER falsely drift it!
+        // 2. Confirmed 0ms lock: local LRC is already accurate -> lock to 0ms so real-time heuristics never falsely drift it
         val isSignificant = abs(exactOffsetMs) >= 220L &&
             bestScore >= 0.28f &&
             gainOverZero >= 0.065f &&

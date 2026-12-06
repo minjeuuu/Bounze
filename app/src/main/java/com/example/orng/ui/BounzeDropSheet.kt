@@ -87,11 +87,11 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * BOUNZE! IT — Ultra-Fast Instant Track Throw & Complete Tag + Art + LRC Dropper!
+ * BOUNZE! IT — Instant Track Throw & Complete Tag + Art + LRC Dropper
  *
  * Swipe/Flick the vinyl track card UPWARD to bounce the complete fully-tagged audio file
  * (with embedded ID3v2.3 / FLAC tags + Cover Art + Synced LRC) straight to a nearby friend
- * over Wi-Fi in < 0.3 seconds, OR tap 1-Click Share Audio+LRC / .bounzepack!
+ * over Wi-Fi in < 0.3 seconds, OR tap 1-Click Share Audio+LRC / .bounzepack
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -113,7 +113,6 @@ fun BounzeDropModalScreen(
 
     var activeTab by remember { mutableIntStateOf(if (track != null && LocalTrackLrcSharer.isLocalShareableTrack(track)) 0 else 1) }
     var selectedPeer by remember { mutableStateOf<BounzeNearbyPeer?>(null) }
-    var manualEndpoint by remember { mutableStateOf("") }
     var displayName by remember { mutableStateOf(defaultDisplayName.ifBlank { "Bounzer" }) }
     val dragOffsetY = remember { Animatable(0f) }
 
@@ -122,7 +121,7 @@ fun BounzeDropModalScreen(
             onImportedTrack(pack)
             onShowToast("BOUNZE CAUGHT! Saved ${pack.title} + tags + synced LRC!")
         }
-        BounzeFastThrowEngine.startNearbyRadar(displayName)
+        BounzeFastThrowEngine.startNearbyRadar(context, displayName)
     }
 
     LaunchedEffect(dropState.nearbyPeers) {
@@ -155,22 +154,11 @@ fun BounzeDropModalScreen(
             return
         }
         val peer = selectedPeer
-        val parsedManual = manualEndpoint.trim().takeIf { it.contains(":") }?.let { raw ->
-            val clean = raw.removePrefix("http://").removePrefix("https://").substringBefore("/")
-            val host = clean.substringBefore(":")
-            val port = clean.substringAfter(":").toIntOrNull()
-            if (host.isNotBlank() && port != null && port in 1..65535) host to port else null
-        }
-
-        val targetPair = when {
-            peer != null -> peer.ip to peer.port
-            parsedManual != null -> parsedManual
-            else -> null
-        }
+        val targetPair = peer?.let { it.ip to it.port }
 
         scope.launch {
             view.performHapticFeedback(HapticFeedbackConstants.CONFIRM)
-            // Elastic upward launch animation!
+            // Elastic upward launch animation
             dragOffsetY.animateTo(-420f, spring(dampingRatio = 0.55f, stiffness = Spring.StiffnessMediumLow))
             if (targetPair != null) {
                 val res = BounzeFastThrowEngine.throwTrackToEndpoint(
@@ -185,7 +173,7 @@ fun BounzeDropModalScreen(
                 res.onSuccess { onShowToast(it) }
                     .onFailure { onShowToast(it.message ?: "Could not reach peer") }
             } else {
-                // No Wi-Fi peer open? Launch instant system Share Sheet with complete embedded tags + cover art + LRC!
+                // No Wi-Fi peer open? Launch instant system Share Sheet with complete embedded tags + cover art + LRC
                 val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(
                     context = context,
                     track = t,
@@ -323,7 +311,7 @@ fun BounzeDropModalScreen(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 if (activeTab == 0) {
-                    // ==================== SEND / FLICK-TO-BOUNZE MODE ====================
+                    // Send / flick-to-bounze mode
                     val isShareable = LocalTrackLrcSharer.isLocalShareableTrack(track)
 
                     // Nearby Wi-Fi Radar Strip
@@ -394,7 +382,7 @@ fun BounzeDropModalScreen(
                                                     color = if (isPicked) Color(0xFF111111) else Color.White
                                                 )
                                                 Text(
-                                                    text = peer.ip,
+                                                    text = if (isPicked) "READY TO BOUNZE" else "NEARBY WI-FI",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                                                     color = if (isPicked) Color(0xFF282433) else Color(0xFF7CD4FF)
                                                 )
@@ -406,12 +394,12 @@ fun BounzeDropModalScreen(
                         }
                     }
 
-                    // SWIPE-UP SPRING LAUNCHER TRACK CARD!
+                    // Swipe-up spring launcher track card
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .offset { IntOffset(0, dragOffsetY.value.roundToInt()) }
-                            .pointerInput(track?.id, selectedPeer?.id, manualEndpoint) {
+                            .pointerInput(track?.id, selectedPeer?.id) {
                                 detectVerticalDragGestures(
                                     onVerticalDrag = { _, dragAmount ->
                                         scope.launch {
@@ -501,7 +489,7 @@ fun BounzeDropModalScreen(
                                     }
                                 }
 
-                                // Complete Bundle Payload Checklist!
+                                // Complete Bundle Payload Checklist
                                 FlowRow(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -568,7 +556,7 @@ fun BounzeDropModalScreen(
                         }
                     }
 
-                    // 1-Tap Instant Actions Row
+                    // Unified Launch & Share Controls (zero duplicate share buttons, zero IP typing)
                     if (track != null && isShareable) {
                         BrutalMechanicalButton(
                             onClick = { performLaunchBounce() },
@@ -582,7 +570,7 @@ fun BounzeDropModalScreen(
                             ) {
                                 Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
                                 Text(
-                                    text = if (selectedPeer != null) "INSTANT WI-FI BOUNZE TO ${selectedPeer!!.name.uppercase()}" else "BOUNZE TAGGED AUDIO + SYNCED .LRC",
+                                    text = if (selectedPeer != null) "BOUNZE OVER WI-FI TO ${selectedPeer!!.name.uppercase()}" else "SHARE TAGGED AUDIO + SYNCED .LRC",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -598,26 +586,28 @@ fun BounzeDropModalScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
-                            BrutalMechanicalButton(
-                                onClick = {
-                                    scope.launch {
-                                        val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(context, track, lrcText, lrcOffsetMs)
-                                        res.onSuccess { onShowToast(it) }.onFailure { onShowToast(it.message ?: "Failed") }
+                            if (selectedPeer != null) {
+                                BrutalMechanicalButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(context, track, lrcText, lrcOffsetMs)
+                                            res.onSuccess { onShowToast(it) }.onFailure { onShowToast(it.message ?: "Failed") }
+                                        }
+                                    },
+                                    containerColor = Color(0xFF7CD4FF),
+                                    modifier = Modifier.weight(1f),
+                                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                        Text(
+                                            text = "OTHER APPS",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
                                     }
-                                },
-                                containerColor = Color(0xFF7CD4FF),
-                                modifier = Modifier.weight(1f),
-                                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                    Text(
-                                        text = "AUDIO + .LRC",
-                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                        color = Color(0xFF111111),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
                                 }
                             }
                             BrutalMechanicalButton(
@@ -634,7 +624,7 @@ fun BounzeDropModalScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = ".BOUNZEPACK",
+                                        text = "SINGLE-FILE .BOUNZEPACK",
                                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
                                         maxLines = 1,
@@ -643,25 +633,9 @@ fun BounzeDropModalScreen(
                                 }
                             }
                         }
-
-                        // Optional direct IP:PORT override if Wi-Fi isolates UDP broadcast
-                        OutlinedTextField(
-                            value = manualEndpoint,
-                            onValueChange = { manualEndpoint = it },
-                            singleLine = true,
-                            label = { Text("Direct Friend IP:PORT (optional)", fontFamily = tokens.monoFont, fontSize = 11.sp) },
-                            placeholder = { Text("192.168.1.20:49182", fontFamily = tokens.monoFont) },
-                            modifier = Modifier.fillMaxWidth(),
-                            colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = tokens.palette.ink,
-                                unfocusedBorderColor = tokens.palette.borderColor,
-                                focusedTextColor = tokens.palette.ink,
-                                unfocusedTextColor = tokens.palette.ink
-                            )
-                        )
                     }
                 } else {
-                    // ==================== CATCH BOUNZE RADAR MODE ====================
+                    // Catch bounze radar mode
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -710,7 +684,7 @@ fun BounzeDropModalScreen(
                                 textAlign = TextAlign.Center
                             )
 
-                            if (dropState.myEndpoint.isNotBlank()) {
+                            if (dropState.isCatchingMode) {
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(10.dp))
@@ -719,7 +693,7 @@ fun BounzeDropModalScreen(
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
                                 ) {
                                     Text(
-                                        text = "DIRECT ADDRESS: ${dropState.myEndpoint}",
+                                        text = "VISIBLE ON WI-FI AS: ${displayName.uppercase()}",
                                         style = MaterialTheme.typography.labelMedium.copy(
                                             fontFamily = tokens.monoFont,
                                             fontWeight = FontWeight.Black

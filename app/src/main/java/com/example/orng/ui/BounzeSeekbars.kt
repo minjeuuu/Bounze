@@ -280,9 +280,7 @@ fun BounzeSeekbarRouter(
     }
 }
 
-// =========================================================================
-// 4. LED SEGMENT VU METER SEEKBAR (REAL AUDIO ENVELOPE CONTOUR)
-// =========================================================================
+// 4. led segment VU meter seekbar (real audio envelope contour)
 
 @Composable
 fun LedVuMeterSeekbar(
@@ -362,9 +360,7 @@ fun LedVuMeterSeekbar(
     }
 }
 
-// =========================================================================
-// 5. CASSETTE TAPE WINDOW SEEKBAR (DUAL SPINNING REELS + TAPE TRANSFER)
-// =========================================================================
+// 5. cassette tape window seekbar (dual spinning reels + tape transfer)
 
 @Composable
 fun CassetteTapeSeekbar(
@@ -454,9 +450,7 @@ fun CassetteTapeSeekbar(
     }
 }
 
-// =========================================================================
-// 6. SWISS VERNIER RULER SEEKBAR
-// =========================================================================
+// 6. swiss vernier ruler seekbar
 
 @Composable
 fun SwissVernierRulerSeekbar(
@@ -537,9 +531,7 @@ fun SwissVernierRulerSeekbar(
     }
 }
 
-// =========================================================================
-// 7. OSCILLOSCOPE SINE WAVE SEEKBAR (MODULATED BY REAL AUDIO PEAKS)
-// =========================================================================
+// 7. oscilloscope sine wave seekbar (modulated by real audio peaks)
 
 @Composable
 fun OscilloscopeSineSeekbar(
@@ -621,9 +613,7 @@ fun OscilloscopeSineSeekbar(
     }
 }
 
-// =========================================================================
-// 8. VINYL MICRO-GROOVE SEEKBAR
-// =========================================================================
+// 8. vinyl micro-groove seekbar
 
 @Composable
 fun VinylGrooveSeekbar(
@@ -698,9 +688,7 @@ fun VinylGrooveSeekbar(
     }
 }
 
-// =========================================================================
-// 9. BRAUN / TEENAGE ENGINEERING DOT MATRIX SEEKBAR (AUDIO PEAK DENSITY)
-// =========================================================================
+// 9. braun / teenage engineering dot matrix seekbar (audio peak density)
 
 @Composable
 fun BraunDotMatrixSeekbar(
@@ -758,9 +746,7 @@ fun BraunDotMatrixSeekbar(
     }
 }
 
-// =========================================================================
-// 10. HARD-SHADOW HATCHED NEO-BRUTAL SLAB SEEKBAR
-// =========================================================================
+// 10. hard-shadow hatched neo-brutal slab seekbar
 
 @Composable
 fun BrutalHatchedSlabSeekbar(
@@ -835,9 +821,7 @@ fun BrutalHatchedSlabSeekbar(
     }
 }
 
-// =========================================================================
-// 11. 8-BIT PIXEL ARCADE SEEKBAR (REAL PEAK HEIGHTS)
-// =========================================================================
+// 11. 8-bit pixel arcade seekbar (real peak heights)
 
 @Composable
 fun PixelArcadeSeekbar(
@@ -893,9 +877,7 @@ fun PixelArcadeSeekbar(
     }
 }
 
-// =========================================================================
-// 12. EQUALIZER WAVE SEEKBAR (TRUE REAL-AUDIO STRUCTURE + LIVE BEAT PULSE)
-// =========================================================================
+// 12. equalizer wave seekbar (true real-audio structure + live beat pulse)
 
 @Composable
 fun LiveBeatSpectrumSeekbar(

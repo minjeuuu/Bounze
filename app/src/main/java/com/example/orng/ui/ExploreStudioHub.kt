@@ -178,6 +178,7 @@ import kotlin.math.sin
 
 enum class ExploreDestination(val title: String) {
     BOUNZE_PARTY("BOUNZE! Party"),
+    BOUNZE_IT("BOUNZE! It"),
     YOUTUBE_MUSIC("Video & Stream"),
     LIVE_TV("Live TV"),
     RADIO("World Radio"),
@@ -499,6 +500,8 @@ fun ExploreStudioHub(
                         }
                     }
 
+                    ExploreDestination.BOUNZE_IT -> Unit
+
                     ExploreDestination.ANALYTICS -> ListeningAnalyticsDashboard(
                         tracks = tracks,
                         listeningEvents = listeningEvents
@@ -564,8 +567,13 @@ fun ExploreStudioHub(
             )
             }
         } else {
+            val openBounzeDrop = LocalOpenBounzeDrop.current
+            val socialFeaturedTiles = listOf(
+                StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Live Wi-Fi Jam & Shared Queue", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
+                StudioTile(ExploreDestination.BOUNZE_IT, "BOUNZE! It", "Instant Track + Tags + LRC Throw", "FAST THROW", Icons.Rounded.Bolt, "tile_bounze_it", Color(0xFFFF9DE2))
+            )
+            // 8 balanced studio squares -> 4x2 on phones, 2x4 on tablets (zero orphan tiles on any screen size!)
             val tiles = listOf(
-                StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Live Jam & Drop Track + LRC", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
                 StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Worldwide Live Channels", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
                 StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM & 3-Line Lyrics", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
@@ -577,8 +585,7 @@ fun ExploreStudioHub(
             )
 
             val exploreScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-            // 9 tiles -> symmetric 3x3 on tablets (ZERO orphan tile!) and 2-col on phones!
-            val tileCols = if (exploreScreenWidthDp >= 640) 3 else 2
+            val tileCols = if (exploreScreenWidthDp >= 780) 4 else 2
 
             val exploreIsTablet = exploreScreenWidthDp >= 640
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -596,80 +603,68 @@ fun ExploreStudioHub(
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 item {
+                    val headerBtnSize = if (exploreIsTablet) 42.dp else 38.dp
+                    val headerGap = if (exploreIsTablet) 8.dp else 6.dp
                     Row(
                         modifier = Modifier.fillMaxWidth().coachAnchor("coach_explore_header"),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
+                            modifier = Modifier.weight(1f).padding(end = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             InteractiveBounzyBuddy(
                                 defaultMood = BounzyMood.DANCING_GROOVE,
-                                size = 44.dp
+                                size = if (exploreIsTablet) 44.dp else 38.dp
                             )
                             Text(
                                 text = "STUDIO HUB",
                                 style = MaterialTheme.typography.titleLarge.copy(
                                     fontFamily = tokens.displayFont,
                                     fontWeight = FontWeight.Black,
-                                    fontSize = 20.sp,
-                                    letterSpacing = 0.4.sp
+                                    fontSize = if (exploreIsTablet) 22.sp else 18.sp,
+                                    letterSpacing = 0.2.sp
                                 ),
                                 color = tokens.palette.ink,
                                 maxLines = 1,
+                                softWrap = false,
                                 overflow = TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-                            val openBounzeDrop = LocalOpenBounzeDrop.current
-                            if (openBounzeDrop != null) {
-                                NeoBrutalCircleButton(
-                                    onClick = { openBounzeDrop(playback.currentTrack) },
-                                    bgColor = Color(0xFFCCFF00),
-                                    size = 42.dp
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = "BOUNZE! It Fast Share",
-                                        tint = Color(0xFF111111),
-                                        modifier = Modifier.size(21.dp)
-                                    )
-                                }
-                            }
+                        Row(horizontalArrangement = Arrangement.spacedBy(headerGap), verticalAlignment = Alignment.CenterVertically) {
                             NeoBrutalCircleButton(
                                 onClick = onToggleDarkMode,
                                 bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
-                                size = 42.dp,
+                                size = headerBtnSize,
                                 modifier = Modifier.testTag("menu_dark_mode_btn")
                             ) {
                                 Icon(
                                     imageVector = if (isDarkTheme) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
                                     contentDescription = if (isDarkTheme) "Switch to Light Mode" else "Switch to Dark Mode",
                                     tint = if (isDarkTheme) Color(0xFF111111) else Color(0xFFCCFF00),
-                                    modifier = Modifier.size(20.dp)
+                                    modifier = Modifier.size(19.dp)
                                 )
                             }
                             NeoBrutalCircleButton(
                                 onClick = onOpenQuickJump,
                                 bgColor = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight,
-                                size = 42.dp,
+                                size = headerBtnSize,
                                 modifier = Modifier.coachAnchor("coach_explore_quickjump")
                             ) {
                                 val searchBg = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight
                                 val searchTint = com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), searchBg)
-                                Icon(Icons.Rounded.Search, contentDescription = "Quick Jump", tint = searchTint, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Search, contentDescription = "Quick Jump", tint = searchTint, modifier = Modifier.size(19.dp))
                             }
                             NeoBrutalCircleButton(
                                 onClick = onOpenSettings,
                                 bgColor = tokens.palette.accent,
-                                size = 42.dp,
+                                size = headerBtnSize,
                                 modifier = Modifier.coachAnchor("coach_explore_settings")
                             ) {
-                                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = tokens.palette.onAccent, modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.Settings, contentDescription = "Settings", tint = tokens.palette.onAccent, modifier = Modifier.size(19.dp))
                             }
                         }
                     }
@@ -831,6 +826,105 @@ fun ExploreStudioHub(
                             NeoBrutalOptionPill(label = "Headset / BT", selected = false, onClick = { onOpenSettingsCategory("HEADSET") })
                             NeoBrutalOptionPill(label = "Lyrics Sources", selected = false, onClick = { onOpenSettingsCategory("LYRICS") })
                             NeoBrutalOptionPill(label = "Replay Setup", selected = false, onClick = onReplayWalkthrough)
+                        }
+                    }
+                }
+
+                // Featured Social Row: BOUNZE! Party & BOUNZE! It side-by-side on both phones and tablets
+                item {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        socialFeaturedTiles.forEach { tile ->
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .padding(end = 4.dp, bottom = 4.dp)
+                                    .bouncyClick {
+                                        if (tile.dest == ExploreDestination.BOUNZE_IT) {
+                                            openBounzeDrop?.invoke(playback.currentTrack)
+                                        } else {
+                                            activeDestination = tile.dest
+                                        }
+                                    }
+                                    .testTag(tile.testTag)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 4.dp, y = 4.dp)
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(tokens.palette.ink)
+                                )
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(16.dp))
+                                        .background(tokens.palette.surface)
+                                        .border(2.2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                                ) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .background(tile.accent)
+                                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(34.dp)
+                                                .clip(RoundedCornerShape(9.dp))
+                                                .background(Color(0xFF111111)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(tile.icon, contentDescription = null, tint = tile.accent, modifier = Modifier.size(19.dp))
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(Color(0xFF111111))
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = tile.badge,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 8.5.sp
+                                                ),
+                                                color = Color.White,
+                                                maxLines = 1,
+                                                softWrap = false
+                                            )
+                                        }
+                                    }
+                                    Box(modifier = Modifier.fillMaxWidth().height(2.dp).background(tokens.palette.borderColor))
+                                    Column(
+                                        modifier = Modifier.fillMaxWidth().padding(11.dp),
+                                        verticalArrangement = Arrangement.spacedBy(3.dp)
+                                    ) {
+                                        Text(
+                                            text = tile.title,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontFamily = tokens.displayFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = tokens.palette.ink,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = tile.subtitle,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = tokens.palette.inkMuted,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -2702,7 +2796,7 @@ private fun AestheticLiveTvScreen(
             }
         }
 
-        // Compact Live TV Header — channels are immediately visible right below!
+        // Compact Live TV Header — channels are immediately visible right below
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(

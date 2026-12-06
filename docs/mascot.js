@@ -1,8 +1,4 @@
-/* ==========================================================================
-   OFFICIAL BOUNZY MASCOT CANVAS ENGINE (1:1 Port of BounzeMascotCanvas.kt)
-   Exact articulated arms/legs, studio headphones, pulsing earcups, comic
-   expressions, squash/stretch physics, and funny cartoon props at 60fps.
-   ========================================================================== */
+/* Bounzy canvas mascot renderer */
 
 window.BounzyEngine = (() => {
   const MOODS = {

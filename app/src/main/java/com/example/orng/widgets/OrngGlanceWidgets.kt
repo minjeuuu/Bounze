@@ -170,7 +170,7 @@ private fun sanitizeWidgetLyric(raw: String): String {
 
 /**
  * Thread-safe in-memory cache for the active decoded widget cover bitmap (640x640 HD).
- * Prevents repeated disk decoding when progress or lyrics tick across all 15 widgets.
+ * Prevents repeated disk decoding when progress or lyrics tick across all 36 widgets.
  */
 private object WidgetCoverMemoryCache {
     private val lock = Any()
@@ -204,7 +204,7 @@ private object WidgetCoverMemoryCache {
 }
 
 /**
- * Publishes high-resolution live previews into the Android 15+ / Samsung One UI 7+
+ * Publishes high-resolution live previews into the Android 15+ / Android 15+
  * system widget picker so users see exact Neo-Brutalist cards before adding them.
  */
 object WidgetPickerPreviewPublisher {
@@ -326,12 +326,38 @@ object WidgetSyncManager {
         widgetReceiverPairs.map { it.second to it.third }
     }
 
-    internal fun activePinnedWidgets(context: Context): List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> {
+    @Volatile
+    private var cachedPinnedWidgets: List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> = emptyList()
+    @Volatile
+    private var cachedPinnedWidgetsAtMs: Long = 0L
+
+    @Volatile
+    var liveLyricCurrent: String = ""
+        private set
+    @Volatile
+    var liveLyricNext: String = ""
+        private set
+
+    fun updateLiveLyricsBuffer(currentLine: String, nextLine: String) {
+        val c1 = sanitizeWidgetLyric(currentLine)
+        val c2 = sanitizeWidgetLyric(nextLine)
+        if (c1.isNotBlank()) liveLyricCurrent = c1
+        liveLyricNext = c2
+    }
+
+    internal fun activePinnedWidgets(context: Context, forceRefresh: Boolean = false): List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> {
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && now - cachedPinnedWidgetsAtMs < 8_000L && cachedPinnedWidgetsAtMs > 0L) {
+            return cachedPinnedWidgets
+        }
         val awm = AppWidgetManager.getInstance(context) ?: return allWidgets
-        return widgetReceiverPairs.mapNotNull { (rcv, clazz, widget) ->
+        val found = widgetReceiverPairs.mapNotNull { (rcv, clazz, widget) ->
             val ids = runCatching { awm.getAppWidgetIds(ComponentName(context, rcv)) }.getOrNull()
             if (ids != null && ids.isNotEmpty()) clazz to widget else null
         }
+        cachedPinnedWidgets = found
+        cachedPinnedWidgetsAtMs = now
+        return found
     }
 
     fun getSavedOpacity(context: Context): Float =
@@ -385,10 +411,10 @@ object WidgetSyncManager {
     }
 
     /**
-     * Zero-lag single-flight live sync for lyrics, play/pause, spinning motion & progress ticks:
-     * - Skips completely when screen is OFF or no widgets are pinned.
-     * - Updates ONLY pinned widgets (never loops unpinned providers).
-     * - Drops overlapping ticks cleanly so Samsung One UI / Android Launcher NEVER queues lag!
+     * low-latency single-flight live sync for lyrics, play/pause, spinning motion & progress ticks:
+     * Skips completely when screen is OFF or no widgets are pinned.
+     * Updates only pinned widgets (never loops unpinned providers).
+     * Drops overlapping ticks cleanly so Android Launcher never queues lag
      */
     suspend fun pushLiveLyricsAndProgress(
         context: Context,
@@ -397,31 +423,35 @@ object WidgetSyncManager {
         lyricCurrent: String,
         lyricNext: String = ""
     ) = coroutineScope {
-        val cleanL1 = sanitizeWidgetLyric(lyricCurrent)
-        val cleanL2 = sanitizeWidgetLyric(lyricNext)
-        val clampedProg = progressFrac.coerceIn(0f, 1f)
-
-        context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
-            .putBoolean("playing", isPlaying)
-            .putFloat("progress", clampedProg)
-            .apply {
-                if (cleanL1.isNotBlank()) putString("lyric1", cleanL1)
-                putString("lyric2", cleanL2)
-            }
-            .apply()
-
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
         if (pm != null && !pm.isInteractive) return@coroutineScope
 
         val pinned = activePinnedWidgets(context)
         if (pinned.isEmpty()) return@coroutineScope
 
+        val resolvedL1 = sanitizeWidgetLyric(lyricCurrent).ifBlank { liveLyricCurrent }
+        val resolvedL2 = if (lyricCurrent.isNotBlank() || lyricNext.isNotBlank()) {
+            sanitizeWidgetLyric(lyricNext)
+        } else {
+            liveLyricNext
+        }
+        val clampedProg = progressFrac.coerceIn(0f, 1f)
+
         val now = System.currentTimeMillis()
-        if (now - lastLivePushWallMs < 580L && cleanL1.isBlank()) return@coroutineScope
+        if (now - lastLivePushWallMs < 550L && lyricCurrent.isBlank()) return@coroutineScope
         if (!liveTickBusy.compareAndSet(false, true)) return@coroutineScope
 
         try {
             lastLivePushWallMs = now
+            context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE).edit()
+                .putBoolean("playing", isPlaying)
+                .putFloat("progress", clampedProg)
+                .apply {
+                    if (resolvedL1.isNotBlank()) putString("lyric1", resolvedL1)
+                    if (resolvedL1.isNotBlank() || resolvedL2.isNotBlank()) putString("lyric2", resolvedL2)
+                }
+                .apply()
+
             val manager = GlanceAppWidgetManager(context)
             pinned.map { (clazz, widget) ->
                 async(Dispatchers.IO) {
@@ -432,8 +462,8 @@ object WidgetSyncManager {
                                 val mutable = prefs.toMutablePreferences()
                                 mutable[WidgetKeys.IS_PLAYING] = isPlaying
                                 mutable[WidgetKeys.PROGRESS_FRAC] = clampedProg
-                                if (cleanL1.isNotBlank()) mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
-                                mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
+                                if (resolvedL1.isNotBlank()) mutable[WidgetKeys.LYRIC_CURRENT] = resolvedL1
+                                if (resolvedL1.isNotBlank() || resolvedL2.isNotBlank()) mutable[WidgetKeys.LYRIC_NEXT] = resolvedL2
                                 mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
                                 mutable
                             }
@@ -617,7 +647,7 @@ object WidgetSyncManager {
             val prevArtKey = sp.getString("artSourceKey", "") ?: ""
             val existing = sp.getString("artPath", "") ?: ""
             val curArtKey = "${title}|${artist}|${artUri.orEmpty()}"
-            // Reuse already-encoded cover art file & memory cache whenever track/art hasn't changed!
+            // Reuse already-encoded cover art file & memory cache whenever track/art hasn't changed
             // Eliminates redundant 640px PNG re-encoding & HTTP fetches every few seconds.
             if (existing.isNotBlank() && File(existing).exists() &&
                 (curArtKey == prevArtKey || (artUri.isNullOrBlank() && prevTitle == title && prevArtist == artist))
@@ -647,46 +677,53 @@ object WidgetSyncManager {
         val savedCorner = getSavedCornerDp(context)
         val savedShowBadge = getSavedShowBadge(context)
 
-        val pinned = activePinnedWidgets(context)
+        val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
+        if (pm != null && !pm.isInteractive) return@coroutineScope
+        val pinned = activePinnedWidgets(context, forceRefresh = true)
         if (pinned.isEmpty()) return@coroutineScope
-        val manager = GlanceAppWidgetManager(context)
-        pinned.map { (clazz, widget) ->
-            async(Dispatchers.IO) {
-                runCatching {
-                    val ids = manager.getGlanceIds(clazz)
-                    for (id in ids) {
-                        updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
-                            val mutable = prefs.toMutablePreferences()
-                            mutable[WidgetKeys.TRACK_TITLE] = title
-                            mutable[WidgetKeys.TRACK_ARTIST] = artist
-                            mutable[WidgetKeys.TRACK_ART_PATH] = artPath
-                            mutable[WidgetKeys.IS_PLAYING] = isPlaying
-                            mutable[WidgetKeys.PROGRESS_FRAC] = progressFrac.coerceIn(0f, 1f)
-                            mutable[WidgetKeys.TECH_BADGE] = techBadge
-                            mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
-                            mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
-                            mutable[WidgetKeys.TIMER_TEXT] = timerText
-                            mutable[WidgetKeys.TIMER_RUNNING] = timerRunning
-                            mutable[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
-                            mutable[WidgetKeys.THEME_BG] = bgArgb
-                            mutable[WidgetKeys.THEME_SURFACE] = surfArgb
-                            mutable[WidgetKeys.THEME_INK] = inkArgb
-                            mutable[WidgetKeys.THEME_ACCENT] = accArgb
-                            mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
-                            mutable[WidgetKeys.THEME_ON_ACCENT] = onAccArgb
-                            mutable[WidgetKeys.THEME_BORDER] = borderArgb
-                            mutable[WidgetKeys.THEME_HIGHLIGHT] = highlightArgb
-                            mutable[WidgetKeys.OPACITY] = savedOpacity
-                            mutable[WidgetKeys.CORNER_DP] = savedCorner
-                            mutable[WidgetKeys.SHOW_BADGE] = savedShowBadge
-                            mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
-                            mutable
+        if (!liveTickBusy.compareAndSet(false, true)) return@coroutineScope
+        try {
+            val manager = GlanceAppWidgetManager(context)
+            pinned.map { (clazz, widget) ->
+                async(Dispatchers.IO) {
+                    runCatching {
+                        val ids = manager.getGlanceIds(clazz)
+                        for (id in ids) {
+                            updateAppWidgetState(context, PreferencesGlanceStateDefinition, id) { prefs ->
+                                val mutable = prefs.toMutablePreferences()
+                                mutable[WidgetKeys.TRACK_TITLE] = title
+                                mutable[WidgetKeys.TRACK_ARTIST] = artist
+                                mutable[WidgetKeys.TRACK_ART_PATH] = artPath
+                                mutable[WidgetKeys.IS_PLAYING] = isPlaying
+                                mutable[WidgetKeys.PROGRESS_FRAC] = progressFrac.coerceIn(0f, 1f)
+                                mutable[WidgetKeys.TECH_BADGE] = techBadge
+                                mutable[WidgetKeys.LYRIC_CURRENT] = cleanL1
+                                mutable[WidgetKeys.LYRIC_NEXT] = cleanL2
+                                mutable[WidgetKeys.TIMER_TEXT] = timerText
+                                mutable[WidgetKeys.TIMER_RUNNING] = timerRunning
+                                mutable[WidgetKeys.SHELF_ALBUMS] = shelfAlbums.take(4).joinToString("||")
+                                mutable[WidgetKeys.THEME_BG] = bgArgb
+                                mutable[WidgetKeys.THEME_SURFACE] = surfArgb
+                                mutable[WidgetKeys.THEME_INK] = inkArgb
+                                mutable[WidgetKeys.THEME_ACCENT] = accArgb
+                                mutable[WidgetKeys.THEME_ACCENT2] = acc2Argb
+                                mutable[WidgetKeys.THEME_ON_ACCENT] = onAccArgb
+                                mutable[WidgetKeys.THEME_BORDER] = borderArgb
+                                mutable[WidgetKeys.THEME_HIGHLIGHT] = highlightArgb
+                                mutable[WidgetKeys.OPACITY] = savedOpacity
+                                mutable[WidgetKeys.CORNER_DP] = savedCorner
+                                mutable[WidgetKeys.SHOW_BADGE] = savedShowBadge
+                                mutable[WidgetKeys.REVISION] = (prefs[WidgetKeys.REVISION] ?: 0) + 1
+                                mutable
+                            }
+                            widget.update(context, id)
                         }
-                        widget.update(context, id)
                     }
                 }
-            }
-        }.awaitAll()
+            }.awaitAll()
+        } finally {
+            liveTickBusy.set(false)
+        }
     }
 
     suspend fun syncFromService(
@@ -698,22 +735,27 @@ object WidgetSyncManager {
     ) {
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         val resolvedProgress = if (progressFrac in 0f..1f) progressFrac else sp.getFloat("progress", 0.35f)
+        val savedArtPath = sp.getString("artPath", null)?.takeIf { it.isNotBlank() && File(it).exists() }
+        val activeArtFile = File(context.cacheDir, "widget_cover_active.png").takeIf { it.exists() && it.length() > 1024L }
+        val keepArtUri = activeArtFile?.absolutePath ?: savedArtPath
         pushAllUpdates(
             context = context,
             title = title,
             artist = artist,
             isPlaying = isPlaying,
             techBadge = sp.getString("badge", "FLAC · 24-bit · 48 kHz") ?: "FLAC · 24-bit · 48 kHz",
-            lyricCurrent = sp.getString("lyric1", "Synced lyric lines highlight live right on your home screen.")
-                ?: "Synced lyric lines highlight live right on your home screen.",
-            lyricNext = sp.getString("lyric2", "") ?: "",
+            lyricCurrent = liveLyricCurrent.ifBlank {
+                sp.getString("lyric1", "Synced lyric lines highlight live right on your home screen.")
+                    ?: "Synced lyric lines highlight live right on your home screen."
+            },
+            lyricNext = liveLyricNext.ifBlank { sp.getString("lyric2", "") ?: "" },
             buddyName = "",
             coins = 0,
             timerText = sp.getString("timer", "25:00") ?: "25:00",
             timerRunning = sp.getBoolean("timer_running", false),
             shelfAlbums = (sp.getString("albums", "") ?: "").split("||").filter { it.isNotBlank() },
             themeId = sp.getString("themeId", "acid_lime_brutal") ?: "acid_lime_brutal",
-            artUri = null,
+            artUri = keepArtUri,
             progressFrac = resolvedProgress
         )
     }
@@ -739,9 +781,9 @@ class WidgetControlActionCallback : ActionCallback {
         val cmd = parameters[KEY_CMD] ?: "TOGGLE_PLAY"
         val arg = parameters[KEY_ARG] ?: ""
 
-        // Single-owner command dispatch (ZERO double-toggling!):
+        // Single-owner command dispatch (zero double-toggling!):
         // 1. For live media transport commands, invoke OrngPlaybackService directly first so Play/Pause/Prev/Next/Shuffle
-        //    work instantaneously in both foreground AND background without ever firing twice!
+        // work instantaneously in both foreground AND background without ever firing twice
         // 2. If the service isn't active yet, or for app-level commands (Favorite, Timer, Reset, Album Shelf),
         //    deliver cleanly via WidgetCommandBus to OrngViewModel (or launch service intent fallback).
         val isDirectTransportCmd = cmd in setOf("TOGGLE_PLAY", "NEXT", "PREV", "SHUFFLE", "REPEAT", "TOGGLE_KARAOKE")
@@ -776,7 +818,7 @@ class WidgetControlActionCallback : ActionCallback {
             }
         }
 
-        // Update ONLY pinned widgets across ALL 36 widget classes on Dispatchers.IO (zero wasted work!)
+        // Update only pinned widgets across ALL 36 widget classes on Dispatchers.IO (zero wasted work!)
         val pinned = WidgetSyncManager.activePinnedWidgets(context)
         val manager = GlanceAppWidgetManager(context)
         coroutineScope {
@@ -937,9 +979,7 @@ private data class WidgetCanvasMetrics(
     val isNarrowWidth: Boolean get() = widthDp < 235f
 }
 
-// =========================================================================
-// UNIFIED ULTRA-CRISP STUDIO-MATCHED HIGH-DPI WIDGET ART RENDERER
-// =========================================================================
+// Unified studio-matched high-dpi widget art renderer
 
 object BounzeWidgetArtRenderer {
 
@@ -1000,12 +1040,11 @@ object BounzeWidgetArtRenderer {
         val rawW = launcherSize?.width?.value?.takeIf { it >= 56f } ?: designW
         val rawH = launcherSize?.height?.value?.takeIf { it >= 56f } ?: designH
 
-        // Binder-safe HD pixel budget (~210,000 px = ~840 KB ARGB_8888, strictly under Android's 1 MB RemoteViews IPC limit!)
-        // Prevents silent launcher RemoteViews drops & stutter while keeping crisp edges and typography!
-        val maxPxBudget = 210_000f
-        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.35f, 2.35f)
-        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(220, 820)
-        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(140, 820)
+        // Fast, lightweight pixel budget (~122,000 px = ~488 KB max) so every real-time tick glides over Binder IPC with zero drops
+        val maxPxBudget = 122_000f
+        val idealPxPerDp = sqrt(maxPxBudget / (rawW * rawH)).coerceIn(1.25f, 1.95f)
+        val wPx = (rawW * idealPxPerDp).roundToInt().coerceIn(200, 680)
+        val hPx = (rawH * idealPxPerDp).roundToInt().coerceIn(128, 680)
 
         val actualPxPerDp = wPx.toFloat() / rawW
         val unitScale = min(rawW / designW, rawH / designH).coerceIn(0.62f, 1.24f)
@@ -1167,12 +1206,20 @@ object BounzeWidgetArtRenderer {
         val barW = (heightPx * 0.22f).coerceAtLeast(2.5f)
         val gap = (heightPx * 0.14f).coerceAtLeast(1.8f)
         val paint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = barColor }
+        val liveTel = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+        val realLevels = floatArrayOf(
+            (liveTel.bassEnergy * 1.15f).coerceIn(0.24f, 1f),
+            (liveTel.midEnergy * 1.25f).coerceIn(0.24f, 1f),
+            (liveTel.trebleEnergy * 1.35f).coerceIn(0.24f, 1f)
+        )
+        val hasRealAudio = liveTel.overallEnergy > 0.015f
         val baseLevels = floatArrayOf(0.55f, 0.95f, 0.72f)
         for (i in 0..2) {
             val lvl = if (isPlaying) {
-                (baseLevels[i] * (0.55f + 0.45f * abs(sin(phaseSeed + i * 1.15)).toFloat())).coerceIn(0.25f, 1f)
+                if (hasRealAudio) realLevels[i]
+                else (baseLevels[i] * (0.55f + 0.45f * abs(sin(phaseSeed + i * 1.15)).toFloat())).coerceIn(0.25f, 1f)
             } else {
-                0.28f
+                0.26f
             }
             val bh = heightPx * lvl
             val x = rightX - (3 - i) * barW - (2 - i) * gap
@@ -1383,32 +1430,29 @@ object BounzeWidgetArtRenderer {
             val sr = RectF(rect.left + shadowOff, rect.top + shadowOff, rect.right + shadowOff, rect.bottom + shadowOff)
             c.drawRoundRect(sr, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = borderColor })
         }
-        val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(96, 640)
         val cachedOrRaw = loadCoverBitmapOrNull(context, state.artPath)
-        val squareBmp = if (cachedOrRaw != null && !cachedOrRaw.isRecycled) {
+        val clipPath = Path().apply { addRoundRect(rect, radius, radius, Path.Direction.CW) }
+        c.save()
+        c.clipPath(clipPath)
+        if (cachedOrRaw != null && !cachedOrRaw.isRecycled) {
             val w = cachedOrRaw.width.coerceAtLeast(1)
             val h = cachedOrRaw.height.coerceAtLeast(1)
             val minSide = min(w, h)
-            val out = Bitmap.createBitmap((targetSize).coerceAtLeast(1), (targetSize).coerceAtLeast(1), Bitmap.Config.ARGB_8888)
-            AndroidCanvas(out).drawBitmap(
+            val srcRect = Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2)
+            c.drawBitmap(
                 cachedOrRaw,
-                Rect((w - minSide) / 2, (h - minSide) / 2, (w + minSide) / 2, (h + minSide) / 2),
-                Rect(0, 0, targetSize, targetSize),
+                srcRect,
+                rect,
                 Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
             )
-            out
         } else {
-            Bitmap.createBitmap((targetSize).coerceAtLeast(1), (targetSize).coerceAtLeast(1), Bitmap.Config.ARGB_8888).also { gen ->
-                drawGenerativeSleeve(AndroidCanvas(gen), targetSize, state.title, state.artist)
-            }
+            val targetSize = max(rect.width(), rect.height()).roundToInt().coerceIn(72, 256)
+            val gen = Bitmap.createBitmap(targetSize, targetSize, Bitmap.Config.RGB_565)
+            drawGenerativeSleeve(AndroidCanvas(gen), targetSize, state.title, state.artist)
+            c.drawBitmap(gen, null, rect, Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG))
+            gen.recycle()
         }
-        val shader = BitmapShader(squareBmp, Shader.TileMode.CLAMP, Shader.TileMode.CLAMP)
-        val m = Matrix().apply {
-            setScale(rect.width() / targetSize.toFloat(), rect.height() / targetSize.toFloat())
-            postTranslate(rect.left, rect.top)
-        }
-        shader.setLocalMatrix(m)
-        c.drawRoundRect(rect, radius, radius, Paint(Paint.ANTI_ALIAS_FLAG).apply { this.shader = shader })
+        c.restore()
         if (strokeW > 0f) {
             c.drawRoundRect(
                 rect, radius, radius,
@@ -1419,7 +1463,6 @@ object BounzeWidgetArtRenderer {
                 }
             )
         }
-        squareBmp.recycle()
     }
 
     fun drawGenerativeSleeve(canvas: AndroidCanvas, size: Int, title: String, artist: String) {
@@ -1700,7 +1743,7 @@ object BounzeWidgetArtRenderer {
 
         val fullRect = safeOuterRect(m, stroke)
         // Lock authentic iPod Classic proportions (width : height ≈ 1 : 1.62) centered in canvas
-        // so it NEVER stretches into an inaccurately skinny/tall rectangle on any home screen grid!
+        // so it never stretches into an inaccurately skinny/tall rectangle on any home screen grid
         val idealW = min(fullRect.width(), fullRect.height() / 1.48f)
         val idealH = min(fullRect.height(), idealW * 1.66f)
         val outer = RectF(
@@ -2145,11 +2188,19 @@ object BounzeWidgetArtRenderer {
         val bw = ((outer.width() - pad * 2f) - gap * (heights.size - 1)) / heights.size
         val barPaint = Paint(Paint.ANTI_ALIAS_FLAG)
         val capPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.WHITE }
+        val liveTel = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+        val liveBins = liveTel.fftBins
+        val hasRealFft = liveBins.size >= 12 && liveTel.overallEnergy > 0.015f
         val phase = st.revision * 0.75f + st.progressFrac * 24f
 
         heights.forEachIndexed { i, base ->
             val level = if (st.isPlaying) {
-                (base * (0.68f + 0.32f * abs(sin(phase + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
+                if (hasRealFft) {
+                    val binIdx = ((i.toFloat() / heights.size) * (liveBins.size - 1)).toInt().coerceIn(0, liveBins.lastIndex)
+                    (liveBins[binIdx] * 1.18f + 0.14f).coerceIn(0.18f, 1f)
+                } else {
+                    (base * (0.68f + 0.32f * abs(sin(phase + i * 0.85)).toFloat())).coerceIn(0.24f, 1f)
+                }
             } else {
                 base * 0.42f
             }
@@ -2995,10 +3046,19 @@ object BounzeWidgetArtRenderer {
         drawBrutalCard(c, outer, m.cornerPx, metal, 0xFFFF9F68.toInt(), stroke)
         val pad = m.dp(11f); val gap = m.dp(8f)
         val vuW = (outer.width() - pad * 2f - gap) * 0.5f; val vuH = (outer.height() * 0.48f).coerceAtLeast(m.dp(42f))
+        val liveTel = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+        val hasRealVu = liveTel.overallEnergy > 0.012f
         listOf(outer.left + pad, outer.left + pad + vuW + gap).forEachIndexed { idx, x0 ->
             val r = RectF(x0, outer.top + pad, x0 + vuW, outer.top + pad + vuH)
             drawBrutalCard(c, r, m.dp(7f), warmGlass, ink, m.dp(1.6f))
-            val swing = if (st.isPlaying) (0.35f + 0.55f * abs(sin(st.revision * 0.9 + idx * 1.4 + st.progressFrac * 18.0)).toFloat()) else 0.14f
+            val swing = if (st.isPlaying) {
+                if (hasRealVu) {
+                    val chVu = if (idx == 0) liveTel.leftVu else liveTel.rightVu
+                    (0.18f + chVu * 0.80f).coerceIn(0.18f, 0.96f)
+                } else {
+                    (0.35f + 0.55f * abs(sin(st.revision * 0.9 + idx * 1.4 + st.progressFrac * 18.0)).toFloat())
+                }
+            } else 0.14f
             val angleRad = Math.toRadians(-140.0 + swing * 100.0)
             val pivotX = r.centerX(); val pivotY = r.bottom + m.dp(6f); val len = vuH * 0.88f
             c.drawLine(pivotX, r.bottom - m.dp(2f), pivotX + (cos(angleRad) * len).toFloat(), pivotY + (sin(angleRad) * len).toFloat(), Paint(Paint.ANTI_ALIAS_FLAG).apply { color = if (swing > 0.78f) red else ink; strokeWidth = m.dp(2.2f); strokeCap = Paint.Cap.ROUND })
@@ -3157,7 +3217,7 @@ object BounzeWidgetArtRenderer {
         drawBrutalCard(c, outer, m.cornerPx, bg, ink, stroke)
         drawSubtleDotTexture(c, outer, m.cornerPx, 0x16111111, m.dp(10f))
         val pad = m.dp(12f)
-        // Draw Bounzy Cartoon Mascot with studio headphones on the left!
+        // Draw Bounzy Cartoon Mascot with studio headphones on the left
         val cx = outer.left + pad + m.dp(34f); val cy = outer.centerY() + m.dp(2f); val bw = m.dp(42f); val bh = m.dp(34f)
         // Headphone arch & cups
         c.drawArc(RectF(cx - bw * 0.62f, cy - bh * 0.85f, cx + bw * 0.62f, cy + bh * 0.35f), 190f, 160f, false, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = ink; style = Paint.Style.STROKE; strokeWidth = m.dp(4.2f); strokeCap = Paint.Cap.ROUND })
@@ -3186,9 +3246,7 @@ object BounzeWidgetArtRenderer {
 
 }
 
-// =========================================================================
-// SHARED 1-TO-1 INTERACTIVE GLANCE SHELL
-// =========================================================================
+// Shared 1-to-1 interactive GLANCE shell
 
 private enum class WidgetHitLayout {
     BOTTOM_THREE_TRANSPORT,
@@ -3252,7 +3310,7 @@ private fun resolveNativeWidgetTheme(widgetId: String, state: BounzeWidgetRender
 /**
  * Ultra-lightweight (< 48 KB!) live animated mini thumbnail renderer (128×128 px) for native Glance widgets:
  * Renders spinning Vinyl/CD, live moving EQ spectrum bars, spinning Cassette reels, bouncing Bounzy mascot,
- * or crisp rounded ink-framed Album Art — 15x smaller IPC payload than full-widget bitmaps -> ZERO LAG!
+ * or crisp rounded ink-framed Album Art — 15x smaller IPC payload than full-widget bitmaps -> zero LAG
  */
 private fun renderLightweightWidgetThumb(
     context: Context,
@@ -3294,7 +3352,7 @@ private fun renderLightweightWidgetThumb(
             }
             c.drawCircle(cx, cy, r, discPaint)
             if (visualKind == "VINYL") {
-                // Authentic 180g vinyl glossy specular reflection sheen + micro-grooves (ZERO DJ dots!)
+                // Authentic 180g vinyl glossy specular reflection sheen + micro-grooves (zero DJ dots!)
                 val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     shader = SweepGradient(
                         cx, cy,
@@ -3383,7 +3441,7 @@ private fun renderLightweightWidgetThumb(
                 c.drawRect(rect, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = acc })
             }
             if (visualKind == "SPECTRUM" || state.isPlaying) {
-                // Crisp bottom animated 7-bar Neo-Brutal VU strip!
+                // Crisp bottom animated 7-bar Neo-Brutal VU strip
                 val barStrip = RectF(rect.left, rect.bottom - 30f, rect.right, rect.bottom)
                 c.drawRect(barStrip, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = android.graphics.Color.argb(185, 17, 17, 17) })
                 val barW = (rect.width() - 18f) / 7f
@@ -3403,11 +3461,11 @@ private fun renderLightweightWidgetThumb(
 }
 
 /**
- * 1:1 STUDIO-EXACT NEO-BRUTALIST GLANCE WIDGET ENGINE (ALL 36 BESPOKE WIDGETS!):
- * - Renders the exact bespoke artwork from [BounzeWidgetArtRenderer.renderWidgetBitmap] so every
- *   home-screen widget matches its Theme & Widget Studio preview PIXEL-FOR-PIXEL!
- * - Overlays precision transparent interactive hit targets mapped directly onto every drawn
- *   Play/Pause, Previous, Next, Timer, Reset, and Album Spine button with zero double-firing!
+ * 1:1 studio-exact neo-brutalist GLANCE widget engine (all 36 bespoke widgets!):
+ * Renders the exact bespoke artwork from [BounzeWidgetArtRenderer.renderWidgetBitmap] so every
+ * home-screen widget matches its Theme & Widget Studio preview consistently
+ * Overlays precision transparent interactive hit targets mapped directly onto every drawn
+ * Play/Pause, Previous, Next, Timer, Reset, and Album Spine button with zero double-firing
  */
 @Composable
 private fun StudioSyncedGlanceBody(
@@ -3438,7 +3496,7 @@ private fun StudioSyncedGlanceBody(
             .fillMaxSize()
             .cornerRadius(state.cornerRadiusDp.coerceIn(8f, 28f).dp)
     ) {
-        // Full-bleed pixel-exact bespoke Neo-Brutal widget artwork (identical to Theme & Widget Studio preview!)
+        // Full-bleed accurate bespoke Neo-Brutal widget artwork (identical to Theme & Widget Studio preview!)
         Image(
             provider = ImageProvider(artBitmap),
             contentDescription = "$widgetId widget",
@@ -3622,9 +3680,7 @@ private fun StudioSyncedGlanceBody(
     }
 }
 
-// =========================================================================
-// ALL 15 GLANCE APP WIDGETS & RECEIVERS
-// =========================================================================
+// All 15 GLANCE app widgets & receivers
 
 class NowPlayingGlanceWidget : GlanceAppWidget() {
     override val stateDefinition = PreferencesGlanceStateDefinition

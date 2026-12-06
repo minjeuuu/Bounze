@@ -142,13 +142,13 @@ data class PcmAudioClip(
 }
 
 /**
- * Studio-grade signal conditioning for acoustic recognition:
- * - DC-offset removal
- * - 85 Hz 1st-order high-pass rumble filter (removes mic handling, wind & AC hum)
- * - 1st-order vocal/melodic pre-emphasis
- * - Catmull-Rom cubic interpolation resampling
- * - Peak-energy window extraction (skips silence/speech intros)
- * - RMS Auto-Gain Control (AGC) normalization & SNR estimation
+ * signal conditioning for acoustic recognition:
+ * DC-offset removal
+ * 85 Hz 1st-order high-pass rumble filter (removes mic handling, wind & AC hum)
+ * 1st-order vocal/melodic pre-emphasis
+ * Catmull-Rom cubic interpolation resampling
+ * Peak-energy window extraction (skips silence/speech intros)
+ * RMS Auto-Gain Control (AGC) normalization & SNR estimation
  */
 object AcousticSignalConditioner {
 
@@ -188,7 +188,7 @@ object AcousticSignalConditioner {
     }
 
     /**
-     * Linear speed-ratio resampler to recover TikTok Sped-Up (ratio ~0.84) or Slowed+Reverb (ratio ~1.18) audio!
+     * Linear speed-ratio resampler to recover TikTok Sped-Up (ratio ~0.84) or Slowed+Reverb (ratio ~1.18) audio
      */
     fun resampleBySpeedRatio(samples: FloatArray, speedRatio: Float): FloatArray {
         if (samples.size < 8 || abs(speedRatio - 1.0f) < 0.02f) return samples
@@ -848,7 +848,7 @@ object LocalLibraryFingerprintCache {
 }
 
 /**
- * Full Shazam-style Song Identification Orchestrator for BOUNZE!
+ * Full Shazam-style Song Identification Orchestrator for BOUNZE
  */
 object BounzeSongDetector {
 
@@ -1333,7 +1333,7 @@ object BounzeSongDetector {
             val deezerObj = res.optJSONObject("deezer")
 
             // Prioritize Spotify exact capitalization for Title & Artist, while preferring
-            // Apple Music 3000x3000 ultra-high-resolution square artwork!
+            // Apple Music 3000x3000 ultra-high-resolution square artwork
             val spotifyTitle = spotifyObj?.optString("name")?.trim().orEmpty()
             val spotifyArtist = spotifyObj?.optJSONArray("artists")
                 ?.optJSONObject(0)

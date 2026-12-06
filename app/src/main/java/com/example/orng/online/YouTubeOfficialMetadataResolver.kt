@@ -91,6 +91,10 @@ object YouTubeOfficialMetadataResolver {
         cache.clear()
     }
 
+    private val coverOrUnofficialKeepChannelRx = Regex(
+        """(?i)\b(?:cover|covered\s+by|acoustic|unplugged|remix|slowed|sped\s*up|nightcore|mashup|tribute|acapella|fancam|live\s+at|live\s+from|live\s+session|piano\s+ver|guitar\s+ver|lyric\s+video)\b"""
+    )
+
     fun cleanYouTubeTitleAndArtist(rawTitle: String, rawChannel: String): Pair<String, String> {
         val cleanedChannel = rawChannel
             .trim()
@@ -99,6 +103,12 @@ object YouTubeOfficialMetadataResolver {
             .replace(Regex("""(?i)\s+official$"""), "")
             .replace(Regex("""(?i)\s*-\s*official.*$"""), "")
             .trim()
+
+        // For covers, live sessions, remixes, and unofficial uploads, keep the user's title intact and preserve the creator's channel
+        if (coverOrUnofficialKeepChannelRx.containsMatchIn(rawTitle)) {
+            val cleanKeep = rawTitle.replace(Regex("""\s+"""), " ").trim()
+            return cleanKeep.ifBlank { rawTitle.trim() } to cleanedChannel.ifBlank { "YouTube" }
+        }
 
         val title = rawTitle
             .replace(noiseBracketRegex, " ")
@@ -148,6 +158,19 @@ object YouTubeOfficialMetadataResolver {
             .joinToString(" ")
             .trim()
 
+        // Never hijack covers, remixes, slowed/sped-up, acoustic, or unofficial uploads with official studio metadata
+        if (coverOrUnofficialKeepChannelRx.containsMatchIn(rawTitle)) {
+            return@withContext OfficialTrackMetadata(
+                title = rawTitle.trim(),
+                artist = rawChannel.trim().ifBlank { "YouTube" },
+                album = "YouTube Video",
+                artworkUrl = fallbackThumbnailUrl,
+                isOfficialMatch = false,
+                sourceName = "YouTube",
+                confidenceScore = 0
+            )
+        }
+
         // Race iTunes & Deezer in parallel on the primary query first
         val primaryBest = searchParallelProviders(primaryQuery, cleanTitle, cleanArtist)
 
@@ -155,7 +178,7 @@ object YouTubeOfficialMetadataResolver {
             ?: (if (secondaryQuery != primaryQuery && secondaryQuery.length >= 3) {
                 searchParallelProviders(secondaryQuery, simplifiedTitle, simplifiedArtist)
             } else null)
-            ?: (if (simplifiedTitle.length >= 3 && simplifiedTitle != secondaryQuery) {
+            ?: (if (simplifiedArtist.isBlank() && simplifiedTitle.length >= 3 && simplifiedTitle != secondaryQuery) {
                 fetchFromItunes(simplifiedTitle, simplifiedTitle, simplifiedArtist)
                     ?: fetchFromDeezer(simplifiedTitle, simplifiedTitle, simplifiedArtist)
             } else null)
@@ -178,9 +201,9 @@ object YouTubeOfficialMetadataResolver {
 
     /**
      * Multi-Source Metadata Consensus Engine:
-     * - Prioritizes **Spotify / Deezer / MusicBrainz** canonical title & artist capitalization
+     * Prioritizes **Spotify / Deezer / MusicBrainz** canonical title & artist capitalization
      *   (avoiding Apple Music's forced Title-Case & "- Single" / "- EP" suffixes).
-     * - Combines with **Apple Music 3000×3000 Ultra-HD Square Artwork**, genre & release year!
+     * Combines with **Apple Music 3000×3000 Ultra-HD Square Artwork**, genre & release year
      */
     private suspend fun searchParallelProviders(
         query: String,
@@ -195,7 +218,7 @@ object YouTubeOfficialMetadataResolver {
         val deezerRes = deezerDef.await()
         val mbRes = mbDef.await()
 
-        // Prefer Deezer / MusicBrainz canonical capitalization (Spotify-grade casing), NEVER Apple title when available
+        // Prefer Deezer / MusicBrainz canonical capitalization (Spotify-grade casing), never Apple title when available
         val titleSource = when {
             deezerRes != null && deezerRes.confidenceScore >= 12 -> deezerRes
             mbRes != null && mbRes.confidenceScore >= 14 -> mbRes
@@ -204,7 +227,7 @@ object YouTubeOfficialMetadataResolver {
             else -> itunesRes
         } ?: return@coroutineScope null
 
-        // Prefer the track's OWN release artwork (NEVER overwrite with Eurovision/compilation artwork unless explicitly requested!)
+        // Prefer the track's OWN release artwork (never overwrite with Eurovision/compilation artwork unless explicitly requested!)
         val itunesIsComp = itunesRes != null && isCompilationAlbumName(itunesRes.album, expectedTitle)
         val deezerIsComp = deezerRes != null && isCompilationAlbumName(deezerRes.album, expectedTitle)
         val bestArtwork = when {
@@ -324,7 +347,7 @@ object YouTubeOfficialMetadataResolver {
                 val albName = obj.optString("collectionName")
                 val albArtist = obj.optString("collectionArtistName")
                 var score = matchScore(tName, aName, expectedTitle, expectedArtist)
-                // Keep the track's OWN release cover (e.g. "Liekinheitin" single/album art) instead of Eurovision/compilation covers!
+                // Keep the track's OWN release cover (e.g. "Liekinheitin" single/album art) instead of Eurovision/compilation covers
                 if (isCompilationAlbumName(albName, expectedTitle) || albArtist.equals("Various Artists", ignoreCase = true)) {
                     score -= 32
                 } else if (albName.isNotBlank() && normalizeText(albName).contains(normalizeText(expectedTitle))) {
@@ -457,7 +480,7 @@ object YouTubeOfficialMetadataResolver {
 
     /**
      * Counts extra unmatched title words in [candidateNorm] beyond [expectedNorm] (ignoring artist name words
-     * and common version noise) so "Wish upon a star" NEVER beats exact match "Star"!
+     * and common version noise) so "Wish upon a star" never beats exact match "Star"
      */
     internal fun extraTitleWordPenalty(expectedNorm: String, candidateNorm: String, expectedArtistNorm: String): Int {
         val expSet = expectedNorm.split(" ").filter { it.isNotBlank() }.toSet()
@@ -489,7 +512,7 @@ object YouTubeOfficialMetadataResolver {
         else if (et.isNotBlank() && (ct.contains(et) || et.contains(ct))) score += 12
         else score += (tokenOverlap(et, ct) * 8f).toInt()
 
-        // Penalize extra words so "Wish upon a star" never beats exact "Star"!
+        // Penalize extra words so "Wish upon a star" never beats exact "Star"
         if (et.isNotBlank() && ct != et) {
             score -= (extraTitleWordPenalty(et, ct, ea) / 2)
         }
@@ -511,12 +534,12 @@ object YouTubeOfficialMetadataResolver {
 /**
  * Dual-Version Official Stream Router (Strict Audio vs. Video Separation):
  *
- * - **AUDIO MODE (`resolveBestOfficialAudioItem`)**:
+ * **AUDIO MODE (`resolveBestOfficialAudioItem`)**:
  *   Strictly targets clean studio masters (**YouTube Music "- Topic" Art Tracks -> Official Audio**).
  *   Rejects music videos, live performances, MV skits, covers, reactions, and slowed/reverb edits.
  *
- * - **VIDEO MODE (`resolveBestOfficialVideoItem`)**:
- *   Runs a strict 3-tier waterfall so switching from Audio -> Video NEVER shows static album covers:
+ * **VIDEO MODE (`resolveBestOfficialVideoItem`)**:
+ * Runs a strict 3-tier waterfall so switching from Audio -> Video never shows static album covers:
  *     Tier 1: **Official Music Video** (`Official Music Video`, `Official M/V`, `Official Video`)
  *     Tier 2: **Official Performance Video** (`Performance Video`, `Live Performance`, `The First Take`, `COLORS`, `Stage`)
  *     Tier 3: **Official Visualizer** (STRICTLY from the official artist / VEVO / label channel only)
@@ -713,8 +736,8 @@ object YouTubeStreamVersionRouter {
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
     ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
-        // 1. Respect explicitly locked UNOFFICIAL user uploads (covers, fancams, fan remixes, etc.) directly!
-        //    Official Music Videos are NOT locked here so Video -> Audio switching ALWAYS upgrades to Official Audio!
+        // 1. Respect explicitly locked UNOFFICIAL user uploads (covers, fancams, fan remixes, etc.) directly
+        // Official Music Videos are NOT locked here so Video -> Audio switching always upgrades to Official Audio
         if (ExactVideoSelectionLock.isUnofficialLocked(sourceItem.videoId)) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem,
@@ -724,9 +747,9 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED AUDIO"
             )
         }
-        // 2. Respect exact official Album / YouTube Music Song tracks directly!
+        // 2. Respect exact official Album / YouTube Music Song tracks directly
         //    When a user clicks a track in Album View (e.g. a Live album track or specific album edition),
-        //    NEVER throw away its authentic 11-char official audio videoId to search a random studio/other-album version!
+        // never throw away its authentic 11-char official audio videoId to search a random studio/other-album version
         if (sourceItem.videoId.length == 11 &&
             !sourceItem.isVideo &&
             !looksLikeVideoTitle(sourceItem.title) &&
@@ -741,14 +764,16 @@ object YouTubeStreamVersionRouter {
                 tierBadge = OfficialAudioTier.TOPIC_ART_TRACK.badge
             )
         }
-        // 3. Respect user-clicked non-official audio uploads (covers, live stages, remixes, slowed, acoustic, etc.)
-        //    when they already have a real 11-char videoId and are NOT an official Music Video!
-        if (sourceItem.videoId.length == 11 && !sourceItem.isVideo && !looksLikeVideoTitle(sourceItem.title) && isExplicitUserChosenNonOfficial(sourceItem.title)) {
+        // 3. Respect user-clicked non-official uploads (covers, live stages, remixes, slowed, acoustic, etc.)
+        // in BOTH Audio and Video modes so user's exact chosen upload is never swapped to studio Topic audio
+        if (sourceItem.videoId.length == 11 &&
+            (isExplicitUserChosenNonOfficial(sourceItem.title) || OfficialVideoFilter.isLikelyUnofficialUpload(sourceItem))
+        ) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem.copy(isVideo = false),
                 isOfficialAudioVersion = false,
                 isOfficialVideoVersion = false,
-                qualityScore = 82,
+                qualityScore = 88,
                 tierBadge = "SELECTED AUDIO"
             )
         }
@@ -759,7 +784,7 @@ object YouTubeStreamVersionRouter {
             .trim()
             .ifBlank { officialMeta?.artist.orEmpty() }
         val requestedAlbum = sourceItem.album.takeUnless { isGenericAlbumName(it) }.orEmpty()
-        // Combine title + album context so Live / Acoustic / Deluxe album context is NEVER lost!
+        // Combine title + album context so Live / Acoustic / Deluxe album context is never lost
         val versionSpecSource = listOf(rawRequestedTitle, requestedAlbum).filter { it.isNotBlank() }.joinToString(" ")
         val (cleanedTitle, cleanedArtist) = YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(
             officialMeta?.title?.takeIf {
@@ -804,8 +829,8 @@ object YouTubeStreamVersionRouter {
             baseQuery
         }
 
-        // STRICT AUDIO MODE ROUTING:
-        // 1. Query YouTube Music's dedicated SONGS catalog (pure official "- Topic" Art Tracks / Album Tracks) FIRST!
+        // strict AUDIO MODE ROUTING:
+        // 1. Query YouTube Music's dedicated SONGS catalog (pure official "- Topic" Art Tracks / Album Tracks) FIRST
         // 2. Also query with album context when a specific album was requested, plus explicit "official audio".
         val (officialCatalogSongs, albumCatalogSongs, explicitAudioHits) = coroutineScope {
             val a = async {
@@ -837,7 +862,7 @@ object YouTubeStreamVersionRouter {
         var bestScore = Int.MIN_VALUE
 
         for (cand in pool) {
-            // When switching FROM a Music Video to Audio mode, NEVER pick the exact same MV videoId!
+            // When switching FROM a Music Video to Audio mode, never pick the exact same MV videoId
             if (sourceLooksLikeMv && cand.videoId == sourceItem.videoId) continue
             // Never swap to an unrequested language or edition variant (e.g. Live -> Studio, Polish -> English)
             val candVersionText = listOf(cand.title, cand.album.takeUnless { isGenericAlbumName(it) }.orEmpty())
@@ -895,7 +920,7 @@ object YouTubeStreamVersionRouter {
         sourceItem: YtMusicItem,
         officialMeta: OfficialTrackMetadata? = null
     ): RoutedStreamCandidate = withContext(Dispatchers.IO) {
-        // 1. Respect explicitly locked UNOFFICIAL user uploads directly without EVER swapping!
+        // 1. Respect explicitly locked UNOFFICIAL user uploads directly without EVER swapping
         if (ExactVideoSelectionLock.isUnofficialLocked(sourceItem.videoId)) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem.copy(isVideo = true),
@@ -905,7 +930,7 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED VIDEO"
             )
         }
-        // Respect user-clicked non-official videos (covers, fancams, live stages, lyric videos, remixes, etc.) directly!
+        // Respect user-clicked non-official videos (covers, fancams, live stages, lyric videos, remixes, etc.) directly
         if (sourceItem.videoId.length == 11 && sourceItem.isVideo && isExplicitUserChosenNonOfficial(sourceItem.title)) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem.copy(isVideo = true),
@@ -922,7 +947,7 @@ object YouTubeStreamVersionRouter {
             officialMeta?.artist?.takeIf { it.isNotBlank() } ?: sourceItem.artist
         )
         // Strip album-edition suffixes like "(Remastered 2023)" / "(Deluxe)" when looking up the Official MV
-        // so switching Audio -> Video ALWAYS finds the true Official Music Video instead of failing back to Topic audio!
+        // so switching Audio -> Video always finds the true Official Music Video instead of failing back to Topic audio
         val mvCleanTitle = cleanedTitle
             .replace(Regex("""\s*[\(\[]\s*(?:\d{4}\s+)?(?:remaster(?:ed)?|deluxe|bonus\s+track|album\s+ver(?:sion)?|explicit|clean|standard|mono|stereo)[^\)\]]*[\)\]]""", RegexOption.IGNORE_CASE), "")
             .replace(Regex("""\s*-\s*(?:\d{4}\s+)?remaster(?:ed)?$""", RegexOption.IGNORE_CASE), "")
@@ -932,7 +957,7 @@ object YouTubeStreamVersionRouter {
         val cacheKey = "${YouTubeOfficialMetadataResolver.normalizeText(cleanedArtist)}|${YouTubeOfficialMetadataResolver.normalizeText(mvCleanTitle)}|$reqVariantsKey|${sourceItem.videoId}|${sourceItem.isVideo}"
         videoVersionCache[cacheKey]?.let { return@withContext it }
 
-        // ONLY keep sourceItem directly if it was ALREADY an actual Official Video stream (NEVER short-circuit an Audio Art Track!)
+        // only keep sourceItem directly if it was ALREADY an actual Official Video stream (never short-circuit an Audio Art Track!)
         if (sourceItem.isVideo && !isTopicChannel(sourceItem.artist)) {
             val sourceMvScore = scoreVideoCandidateForTier(
                 item = sourceItem,
@@ -960,9 +985,9 @@ object YouTubeStreamVersionRouter {
                 .joinToString(" ")
         }
 
-        // STRICT VIDEO MODE ROUTING:
+        // strict VIDEO MODE ROUTING:
         // Whenever switching from Audio mode (!sourceItem.isVideo) or a "- Topic" Art Track,
-        // ALWAYS exclude sourceItem.videoId so Video mode NEVER settles for the static album cover track!
+        // always exclude sourceItem.videoId so Video mode never settles for the static album cover track
         val excludeAudioVid = if (!sourceItem.isVideo || isTopicChannel(sourceItem.artist)) sourceItem.videoId else ""
 
         // TIER 1: Official Music Video (parallel YouTube Music Official Videos + MV searches for maximum accuracy)
@@ -1096,7 +1121,7 @@ object YouTubeStreamVersionRouter {
         val rawTitleLow = item.title.lowercase(Locale.US)
         val rawArtistLow = item.artist.lowercase(Locale.US)
         if (audioRejectKeywords.any { rawTitleLow.contains(it) }) return -160
-        // HARD-BAN Music Videos in Audio mode so Audio mode NEVER plays MV intros/SFX!
+        // HARD-BAN Music Videos in Audio mode so Audio mode never plays MV intros/SFX
         if (mvKeywords.any { rawTitleLow.contains(it) }) return -240
         if (item.isVideo && !isTopicChannel(item.artist) && !rawTitleLow.contains("official audio") && !rawTitleLow.contains("(audio)")) {
             return -220
@@ -1124,13 +1149,13 @@ object YouTubeStreamVersionRouter {
                 YouTubeOfficialMetadataResolver.tokenOverlap(normExpectedArtist, normTitle) >= 0.5f)
         val isTrustedLabel = trustedOfficialLabelChannels.any { rawArtistLow.contains(it) }
 
-        // STRICT ARTIST GUARD: NEVER play another artist's track!
+        // strict ARTIST GUARD: never play another artist's track
         if (normExpectedArtist.length >= 2 && !isArtistMatch && !titleHasArtist && !isTrustedLabel) {
             return -220
         }
 
         var score = (titleRatio * 42f).toInt()
-        // Exact title match massive boost + strict extra-word penalty so "Star" NEVER plays "Wish upon a star"!
+        // Exact title match massive boost + strict extra-word penalty so "Star" never plays "Wish upon a star"
         val cleanCandTitle = YouTubeOfficialMetadataResolver.normalizeText(
             YouTubeOfficialMetadataResolver.cleanYouTubeTitleAndArtist(item.title, item.artist).first
         )
@@ -1151,7 +1176,7 @@ object YouTubeStreamVersionRouter {
         else if (isTrustedLabel) score += 16
         else if (titleHasArtist) score += 12
 
-        // Strong album fidelity bonus so clicking a track from Album A prefers Album A over Album B!
+        // Strong album fidelity bonus so clicking a track from Album A prefers Album A over Album B
         val normExpectedAlbum = YouTubeOfficialMetadataResolver.normalizeText(expectedAlbum)
         if (normExpectedAlbum.length >= 2) {
             val normCandAlbum = YouTubeOfficialMetadataResolver.normalizeText(item.album)
@@ -1224,7 +1249,7 @@ object YouTubeStreamVersionRouter {
         if (isAudioUpload) return -110
 
         // Allow genuine Official Music Videos on VEVO / Official Artist Channels even when the artist
-        // omits the literal "(Official Video)" tag (e.g. "Billie Eilish - BIRDS OF A FEATHER")!
+        // omits the literal "(Official Video)" tag (e.g. "Billie Eilish - BIRDS OF A FEATHER")
         if (!hasTierKeyword) {
             val isUnlabeledOfficialMv = tier == OfficialVideoTier.OFFICIAL_MV &&
                 isOfficialChannel &&

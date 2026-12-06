@@ -231,9 +231,7 @@ private fun ArcadeGameOverCard(
     }
 }
 
-// =========================================================================
 // 9. SIMON BEATS (Chunky 2x2 Synth Pads + Shockwaves + Progress Dots + Fever Mode)
-// =========================================================================
 
 @Composable
 fun SimonBeatsGame(
@@ -484,9 +482,7 @@ fun SimonBeatsGame(
     }
 }
 
-// =========================================================================
 // 10. BEAT 2048 (Pure Swipe 4x4 + 1-Tap Undo + Merge Pop Animation + Milestones)
-// =========================================================================
 
 @Composable
 fun Beat2048Game(
@@ -804,9 +800,7 @@ fun Beat2048Game(
     }
 }
 
-// =========================================================================
-// 11. SYNTH SNAKE (ZERO CONTROLLERS · 60/120 FPS SMOOTH GLIDE + WALL-WRAP + SHIELD & FEVER ORBS)
-// =========================================================================
+// 11. synth snake (zero controllers · 60/120 fps smooth glide + wall-wrap + shield & fever orbs)
 
 @Composable
 fun SynthSnakeGame(
@@ -1122,7 +1116,7 @@ fun SynthSnakeGame(
                             color = if (wallWrapMode) Color(0xFF8CFF9B) else Color(0xFFFF4D9E),
                             shape = RoundedCornerShape(16.dp)
                         )
-                        // Smart Tap-to-Steer relative to snake's head!
+                        // Smart Tap-to-Steer relative to snake's head
                         .pointerInput(Unit) {
                             detectTapGestures { tap ->
                                 val cell = size.width / gridSize.toFloat()
@@ -1138,7 +1132,7 @@ fun SynthSnakeGame(
                                 queueTurn(desired)
                             }
                         }
-                        // Ultra-responsive continuous L-curve swipe steering
+                        // continuous L-curve swipe steering
                         .pointerInput(Unit) {
                             var dragX = 0f
                             var dragY = 0f
@@ -1265,9 +1259,7 @@ fun SynthSnakeGame(
     }
 }
 
-// =========================================================================
 // 12. TEMPO TAPPER (Shockwave Ring + Visual Metronome Guide + BPM Sparkline)
-// =========================================================================
 
 @Composable
 fun TempoTapperGame(

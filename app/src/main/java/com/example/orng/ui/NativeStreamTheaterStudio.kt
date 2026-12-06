@@ -189,11 +189,11 @@ private data class StreamReactionBurst(
 
 /**
  * Complete Neo-Brutalist Native Stream Theater Overlay for BOUNZE!:
- * - Tight top-pinned header and true fullscreen HUD with Screen-Lock toggle.
- * - Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with 1-tap Reload/Force-HLS
- *   recovery bar for `.m3u8` / `ERROR_CODE_IO_BAD_HTTP_STATUS` / `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`.
- * - Live 32-bar beat-reactive Neo-Brutalist spectrum with peak caps driven by `AudioTelemetry`.
- * - Pure vector icon reaction bursts with combo counter, instant Previous/Next stream switching,
+ * Tight top-pinned header and true fullscreen HUD with Screen-Lock toggle.
+ * Embeds the pure native Media3 ExoPlayer (`AdFreeYouTubeVideoStage`) with 1-tap Reload/Force-HLS
+ * Recovery bar for `.m3u8` / `error_code_io_bad_http_status` / `error_code_parsing_container_unsupported`.
+ * Live 32-bar beat-reactive Neo-Brutalist spectrum with peak caps driven by `AudioTelemetry`.
+ * Pure vector icon reaction bursts with combo counter, instant Previous/Next stream switching,
  *   Up-Next Queue rail, and 1-tap Offline HD Download.
  */
 @OptIn(ExperimentalFoundationApi::class)
@@ -227,7 +227,7 @@ fun NativeStreamTheaterOverlay(
     var theaterVideoPlaying by remember { mutableStateOf(true) }
     val activeItem = session.activeItem
     val activeVid = session.activeVideoId ?: activeItem?.videoId
-    // NEVER pass an adaptive video-only YouTube DASH URL as directVideoUrl when videoId is known!
+    // never pass an adaptive video-only YouTube DASH URL as directVideoUrl when videoId is known
     // Doing so bypasses MergingMediaSource(video + audio) and causes silent video playback.
     val rawDirectUrl = if (activeVid.isNullOrBlank()) session.resolvedStreams?.videoStreamUrl else null
     val isHlsStream = remember(rawDirectUrl) {
@@ -263,13 +263,13 @@ fun NativeStreamTheaterOverlay(
         if (theaterLyricsLrc.isBlank()) null else com.example.orng.lyrics.LrcParser.parse(theaterLyricsLrc)
     }
     val theaterVocalTracker = remember(activeVid, theaterLyricsLrc) { com.example.orng.lyrics.LiveVocalSyncTracker() }
-    var theaterAutoOffsetMs by remember(activeVid, theaterLyricsLrc) { mutableLongStateOf(0L) }
-    var theaterMvAligned by remember(activeVid, theaterLyricsLrc) { mutableStateOf(false) }
+    var theaterAutoOffsetMs by remember(activeVid) { mutableLongStateOf(0L) }
+    var theaterMvAligned by remember(activeVid) { mutableStateOf(false) }
 
-    LaunchedEffect(activeVid, parsedTheaterLyrics, showFullLyricsOverlay, theaterMvAligned) {
+    LaunchedEffect(activeVid, parsedTheaterLyrics, theaterMvAligned) {
         val p = parsedTheaterLyrics ?: return@LaunchedEffect
-        if (!showFullLyricsOverlay || !p.isSynced || theaterMvAligned) {
-            if (theaterMvAligned) theaterAutoOffsetMs = 0L
+        if (!p.isSynced || theaterMvAligned) {
+            theaterAutoOffsetMs = 0L
             return@LaunchedEffect
         }
         while (kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]?.isActive == true) {
@@ -277,24 +277,30 @@ fun NativeStreamTheaterOverlay(
                 plan = null,
                 positionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L),
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
-                isPlaying = true,
+                isPlaying = theaterVideoPlaying,
                 voiceSyncEnabled = true,
                 parsedLyrics = p,
-                rawPositionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L)
+                rawPositionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L),
+                allowAutoGlobalOffset = true,
+                appliedAutoOffsetMs = theaterAutoOffsetMs
             )
-            theaterAutoOffsetMs = snap.recommendedGlobalOffsetMs.coerceIn(-25_000L, 45_000L)
+            val candidateOff = snap.recommendedGlobalOffsetMs.coerceIn(-90_000L, 20_000L)
+            if (candidateOff != theaterAutoOffsetMs) {
+                theaterAutoOffsetMs = candidateOff
+            }
             delay(45L)
         }
     }
 
     val activeTheaterLyricIdx = remember(parsedTheaterLyrics, theaterVideoPosMs, theaterAutoOffsetMs) {
         val p = parsedTheaterLyrics ?: return@remember -1
-        if (!p.isSynced || p.lines.isEmpty()) 0
+        if (!p.isSynced || p.lines.isEmpty()) -1
         else com.example.orng.lyrics.LrcParser.activeLineIndex(p, theaterVideoPosMs, 0L, theaterAutoOffsetMs)
     }
 
-    LaunchedEffect(showFullLyricsOverlay, activeVid, displayTitle, displayArtist) {
-        if (showFullLyricsOverlay && theaterLyricsLrc.isBlank() && !theaterLyricsLoading && displayTitle.isNotBlank()) {
+    // Pre-fetch & MV-align lyrics automatically as soon as the video loads (including SponsorBlock & timed captions)
+    LaunchedEffect(activeVid, displayTitle, displayArtist) {
+        if (theaterLyricsLrc.isBlank() && !theaterLyricsLoading && displayTitle.isNotBlank()) {
             theaterLyricsLoading = true
             val res = runCatching {
                 com.example.orng.lyrics.OnlineLyricsRepository.fetchLyrics(
@@ -311,13 +317,15 @@ fun NativeStreamTheaterOverlay(
                     val mvAligned = runCatching {
                         com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.alignForMusicVideo(
                             videoId = vid,
-                            studioLrc = res.lrcText
+                            studioLrc = res.lrcText,
+                            studioTrackDurationMs = (activeItem?.durationSec ?: 0L) * 1000L
                         )
                     }.getOrNull()
                     if (mvAligned != null && mvAligned.alignedLrc.isNotBlank()) {
                         finalLrc = mvAligned.alignedLrc
                         badge = mvAligned.strategyLabel
                         theaterMvAligned = true
+                        theaterAutoOffsetMs = 0L
                     }
                 }
                 theaterLyricsLrc = finalLrc
@@ -358,7 +366,7 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    // TRUE 100% BORDERLESS VIDEO-ONLY PICTURE-IN-PICTURE MODE: Hide all app/theater chrome & padding!
+    // true 100% BORDERLESS VIDEO-only PICTURE-IN-PICTURE MODE: Hide all app/theater chrome & padding
     val effectivePip = isInPipMode || NativePictureInPictureHelper.isActivityInPipMode
     if (effectivePip) {
         Box(
@@ -390,7 +398,7 @@ fun NativeStreamTheaterOverlay(
         return
     }
 
-    // TRUE FULLSCREEN MODE: Video fills entire screen with top-pinned compact title, screen lock & recovery controls
+    // true FULLSCREEN MODE: Video fills entire screen with top-pinned compact title, screen lock & recovery controls
     if (isLocalFullscreen) {
         Box(
             modifier = modifier
@@ -570,7 +578,7 @@ fun NativeStreamTheaterOverlay(
         return
     }
 
-    // STANDARD THEATER MODE + PERSISTENT FULL-SCREEN LYRICS OVERLAY (VIDEO NEVER STOPS!)
+    // Standard theater mode + persistent full-screen lyrics overlay (video never stops!)
     Box(modifier = modifier.fillMaxSize()) {
     LazyColumn(
         modifier = Modifier
@@ -580,7 +588,7 @@ fun NativeStreamTheaterOverlay(
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 8.dp, bottom = 148.dp),
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
-        // 1. TOP THEATER CONSOLE HEADER (CLEAN 2-ROW STUDIO BAR)
+        // 1. top theater console header (clean 2-row studio bar)
         item {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -779,7 +787,7 @@ fun NativeStreamTheaterOverlay(
             }
         }
 
-        // 2. PURE NATIVE EXOPLAYER STAGE + FLOATING VECTOR ICON BURSTS
+        // 2. pure native EXOPLAYER stage + floating vector icon bursts
         item {
             Box(modifier = Modifier.fillMaxWidth()) {
                 key(activeVid, rawDirectUrl, stageReloadNonce) {
@@ -839,7 +847,7 @@ fun NativeStreamTheaterOverlay(
             }
         }
 
-        // 3. LIVE SPECTRUM + TRACK ACTION DECK
+        // 3. live spectrum + track action deck
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -995,7 +1003,7 @@ fun NativeStreamTheaterOverlay(
             }
         }
 
-        // 4. UP-NEXT NATIVE STREAM QUEUE RAIL
+        // 4. up-next native stream queue rail
         if (session.streamQueue.isNotEmpty()) {
             item {
                 Row(
@@ -1118,7 +1126,7 @@ fun NativeStreamTheaterOverlay(
         }
     }
 
-    // FULL-SCREEN SYNCED LYRICS OVERLAY: Video stays 100% mounted and playing continuously underneath!
+    // full-SCREEN SYNCED LYRICS OVERLAY: Video stays 100% mounted and playing continuously underneath
     AnimatedVisibility(
         visible = showFullLyricsOverlay,
         enter = fadeIn(tween(180)),
@@ -1231,8 +1239,26 @@ fun NativeStreamTheaterOverlay(
                                         )
                                     }.getOrNull()
                                     if (res != null && res.lrcText.isNotBlank()) {
-                                        theaterLyricsLrc = res.lrcText
-                                        theaterLyricsSource = res.provider.badge
+                                        var finalLrc = res.lrcText
+                                        var badge = res.provider.badge
+                                        val vid = activeVid
+                                        if (!vid.isNullOrBlank() && vid.length == 11) {
+                                            val mvAligned = runCatching {
+                                                com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.alignForMusicVideo(
+                                                    videoId = vid,
+                                                    studioLrc = res.lrcText,
+                                                    studioTrackDurationMs = (activeItem?.durationSec ?: 0L) * 1000L
+                                                )
+                                            }.getOrNull()
+                                            if (mvAligned != null && mvAligned.alignedLrc.isNotBlank()) {
+                                                finalLrc = mvAligned.alignedLrc
+                                                badge = mvAligned.strategyLabel
+                                                theaterMvAligned = true
+                                                theaterAutoOffsetMs = 0L
+                                            }
+                                        }
+                                        theaterLyricsLrc = finalLrc
+                                        theaterLyricsSource = badge
                                     }
                                     theaterLyricsLoading = false
                                 }

@@ -748,7 +748,7 @@ fun CompanionAndArcadeScreen(
         }
     }
 
-    // TRUE EDGE-TO-EDGE ZERO-CROP FULL-BLEED ARCADE CABINET (ALL 12 GAMES)
+    // true EDGE-TO-EDGE zero-CROP full-BLEED ARCADE CABINET (ALL 12 GAMES)
     activeGame?.let { runningGameId ->
         val meta = games.firstOrNull { it.id == runningGameId }
         val useScrollContainer = meta?.needsVerticalScroll ?: true

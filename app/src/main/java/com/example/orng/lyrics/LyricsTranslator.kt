@@ -1905,7 +1905,7 @@ object LyricsTranslator {
     /**
      * Atomic single-line delimiter separating Line 2 (Pronunciation / Native Script / Baybayin)
      * from Line 3 (Target Translation) inside a single `[mm:ss.xx]` LRC line so
-     * `LrcParser` NEVER drops Line 3 when splitting synced files by newline.
+     * `LrcParser` never drops Line 3 when splitting synced files by newline.
      */
     const val TRILINE_DELIMITER = " ||| "
 
@@ -1961,9 +1961,7 @@ object LyricsTranslator {
     }
 
     val targetLanguages: List<TranslationLanguage> = listOf(
-        // =========================================================================
-        // TOP 32 GLOBAL MAJOR LANGUAGES
-        // =========================================================================
+        // Top 32 global major languages
         TranslationLanguage("en", "English", "English", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("es", "Spanish", "Español", REGION_EUROPE, isGlobalMajor = true),
         TranslationLanguage("fr", "French", "Français", REGION_EUROPE, isGlobalMajor = true),
@@ -1997,9 +1995,7 @@ object LyricsTranslator {
         TranslationLanguage("ur", "Urdu", "اردو", REGION_SOUTH_ASIA, isGlobalMajor = true),
         TranslationLanguage("sw", "Swahili", "Kiswahili", REGION_AFRICA, isGlobalMajor = true),
 
-        // =========================================================================
         // EUROPE
-        // =========================================================================
         TranslationLanguage("no", "Norwegian", "Norsk", REGION_EUROPE),
         TranslationLanguage("nb", "Norwegian Bokmål", "Bokmål", REGION_EUROPE),
         TranslationLanguage("nn", "Norwegian Nynorsk", "Nynorsk", REGION_EUROPE),
@@ -2158,9 +2154,7 @@ object LyricsTranslator {
         TranslationLanguage("pt-BR", "Brazilian Portuguese", "Português do Brasil", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("fr-CA", "Canadian French", "Français canadien", REGION_AMERICAS_PACIFIC),
 
-        // =========================================================================
-        // CAUCASUS, TURKIC & CENTRAL ASIA
-        // =========================================================================
+        // Caucasus, turkic & central asia
         TranslationLanguage("ka", "Georgian", "ქართული", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("xmf", "Mingrelian", "მარგალური", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("sva", "Svan", "ლუშნუ ნინ", REGION_CAUCASUS_TURKIC),
@@ -2244,9 +2238,7 @@ object LyricsTranslator {
         TranslationLanguage("bdk", "Budukh", "Будад мез", REGION_CAUCASUS_TURKIC),
         TranslationLanguage("kry", "Kryts", "КърыцӀ мез", REGION_CAUCASUS_TURKIC),
 
-        // =========================================================================
-        // EAST & SOUTHEAST ASIA
-        // =========================================================================
+        // East & southeast asia
         TranslationLanguage("yue", "Cantonese", "粵語", REGION_EAST_ASIA),
         TranslationLanguage("nan", "Hokkien / Min Nan", "閩南語", REGION_EAST_ASIA),
         TranslationLanguage("hak", "Hakka", "客家語", REGION_EAST_ASIA),
@@ -2347,9 +2339,7 @@ object LyricsTranslator {
         TranslationLanguage("osn", "Old Sundanese", "ᮘᮞ ᮞᮥᮔ᮪ᮓ", REGION_SOUTHEAST_ASIA),
         TranslationLanguage("kaw", "Kawi / Old Javanese", "Bhāṣa Kawi", REGION_SOUTHEAST_ASIA),
 
-        // =========================================================================
-        // MIDDLE EAST & SOUTH ASIA
-        // =========================================================================
+        // Middle east & south asia
         TranslationLanguage("he", "Hebrew (ISO)", "עברית", REGION_MIDDLE_EAST),
         TranslationLanguage("arz", "Egyptian Arabic", "مصري", REGION_MIDDLE_EAST),
         TranslationLanguage("ary", "Moroccan Arabic (Darija)", "الدارجة", REGION_MIDDLE_EAST),
@@ -2458,9 +2448,7 @@ object LyricsTranslator {
         TranslationLanguage("kfb", "Northwestern Kolami", "కోలామి", REGION_SOUTH_ASIA),
         TranslationLanguage("sck", "Sadri / Nagpuri", "सादरी", REGION_SOUTH_ASIA),
 
-        // =========================================================================
         // PHILIPPINES
-        // =========================================================================
         TranslationLanguage("ilo", "Ilocano", "Ilokano", REGION_PHILIPPINES),
         TranslationLanguage("ceb", "Cebuano / Bisaya", "Binisaya", REGION_PHILIPPINES),
         TranslationLanguage("hil", "Hiligaynon / Ilonggo", "Hiligaynon", REGION_PHILIPPINES),
@@ -2530,9 +2518,7 @@ object LyricsTranslator {
         TranslationLanguage("dgc", "Casiguran Agta", "Agta", REGION_PHILIPPINES),
         TranslationLanguage("smk", "Bolinao", "Binubolinao", REGION_PHILIPPINES),
 
-        // =========================================================================
         // AFRICA
-        // =========================================================================
         TranslationLanguage("am", "Amharic", "አማርኛ", REGION_AFRICA),
         TranslationLanguage("ti", "Tigrinya", "ትግርኛ", REGION_AFRICA),
         TranslationLanguage("om", "Oromo", "Afaan Oromoo", REGION_AFRICA),
@@ -2643,9 +2629,7 @@ object LyricsTranslator {
         TranslationLanguage("urh", "Urhobo", "Urhobo", REGION_AFRICA),
         TranslationLanguage("its", "Itsekiri", "Itsekiri", REGION_AFRICA),
 
-        // =========================================================================
-        // AMERICAS & PACIFIC
-        // =========================================================================
+        // Americas & pacific
         TranslationLanguage("ht", "Haitian Creole", "Kreyòl Ayisyen", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("pap", "Papiamento", "Papiamentu", REGION_AMERICAS_PACIFIC),
         TranslationLanguage("jam", "Jamaican Patois", "Patwa", REGION_AMERICAS_PACIFIC),
@@ -3083,7 +3067,7 @@ object LyricsTranslator {
     /**
      * Resolves an artist's actual Country of Origin (ISO 3166-1 alpha-2, e.g. "GE", "KR", "JP", "FI")
      * via cached MusicBrainz Artist lookup so romanized songs (like Georgian, Armenian, Kazakh, Greek,
-     * Finnish, Serbian, Ukrainian) get exact country-aware language priors with ZERO cross-script bleed!
+     * Finnish, Serbian, Ukrainian) get exact country-aware language priors with zero cross-script bleed
      */
     fun resolveArtistCountryOnline(rawArtist: String): String {
         val cleanArtist = rawArtist
@@ -3585,7 +3569,7 @@ object LyricsTranslator {
         if (rawTokens.isEmpty()) return false
 
         // Zero-False-Positive Guard: if ANY clear foreign token exists (Filipino, Spanish, French,
-        // Romanized Korean/Japanese/Georgian/Indonesian/German/Italian/Turkish), NEVER skip translating!
+        // Romanized Korean/Japanese/Georgian/Indonesian/German/Italian/Turkish), never skip translating
         if (rawTokens.any { tok -> strongForeignDisqualifiers.contains(tok) }) return false
 
         if (LyricsMultilingualBrain.isDefinitelyEnglishLine(line)) return true
@@ -3766,7 +3750,7 @@ object LyricsTranslator {
                 MorphologicalLanguageScorer.scoreMorphology(lang, rawTokens, normTokens)
 
             // Strong song-level coherence lock: prevents Georgian/Armenian/Kazakh/Greek/Slavic lines
-            // from EVER getting hijacked by Japanese/Korean/Chinese false positives on generic syllables!
+            // from EVER getting hijacked by Japanese/Korean/Chinese false positives on generic syllables
             if (songIsRomanizedNonLatin && lang == songDefaultLang && (hits > 0 || score > 0)) {
                 score += 18
             }
@@ -3782,7 +3766,7 @@ object LyricsTranslator {
             if (songDefaultLang != "auto" && lang != songDefaultLang) {
                 score -= BounzeFalseFriendShield.computeFalseFriendPenalty(rawTokens, songDefaultLang, lang)
             }
-            // STRICT LEXICAL GUARD: NEVER allow pure trigram/morphology noise (hits == 0) to hijack a line
+            // strict LEXICAL GUARD: never allow pure trigram/morphology noise (hits == 0) to hijack a line
             // into a DIFFERENT non-Latin language (e.g. Japanese appearing inside a pure Georgian song!).
             val allowSwitch = if (songIsRomanizedNonLatin && lang != songDefaultLang) {
                 hits >= 3 && score >= 22
@@ -3808,7 +3792,7 @@ object LyricsTranslator {
      * Only activates when a line genuinely mixes TWO OR MORE DISTINCT languages across segments
      * (e.g., "Saranghae my love, mahal kita" or "Claridad, alegria, kasanag, kasadya").
      * Single-language lines with commas bypass the polyglot splitter so the ENTIRE line receives
-     * full native script restoration!
+     * full native script restoration
      */
     private suspend fun resolvePolyglotLineSegments(
         line: String,
@@ -3860,7 +3844,7 @@ object LyricsTranslator {
 
         // Strict Zero-False-Positive Polyglot Guard:
         // Only split a line into multiple scripts when there is indisputable multi-language evidence
-        // AND zero false-friend overlap with the song's locked native language!
+        // AND zero false-friend overlap with the song's locked native language
         if (!BounzePolyglotAccuracyGuard.shouldAllowPolyglotSplit(
                 line = clean,
                 segments = segmentsToProcess,
@@ -4098,7 +4082,7 @@ object LyricsTranslator {
         val lowerPlain = LyricsMultilingualBrain.stripTypographicSymbols(plain).lowercase(Locale.US)
         val metadataPriors = LyricsMultilingualBrain.inferLanguagePriorsFromMetadata(trackContext)
         // High-precision English & Latin arbiter FIRST so English songs are never hijacked by
-        // Greek/Dutch/Arabic/Pinyin substring morphology rules!
+        // Greek/Dutch/Arabic/Pinyin substring morphology rules
         val arbitrated = LyricsMultilingualBrain.arbitrateLatinSongLanguage(plain, trackContext)
         if (arbitrated != null) return arbitrated
 
@@ -4130,7 +4114,7 @@ object LyricsTranslator {
             val totalHits = rawTokens.count { hints.contains(it) || hints.contains(normalizeLatinToken(it)) }
             val distinctHits = normalizedSet.count { hints.contains(it) } +
                 rawTokens.toSet().count { hints.contains(it) && !normalizedSet.contains(it) }
-            // Require real lexical dictionary evidence (distinctHits >= 2) — NEVER morphology alone!
+            // Require real lexical dictionary evidence (distinctHits >= 2) — never morphology alone
             if (distinctHits < 2) continue
             val score = distinctHits * 4 + totalHits +
                 discriminativeBonus(lang, rawTokens, normalizedSet) +
@@ -4326,7 +4310,7 @@ object LyricsTranslator {
         val fastCacheKey = "v35_fast_ctx|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$baseMetaSig"
         translationCache[fastCacheKey]?.let { return@withContext it }
 
-        // 2. Only call MusicBrainz country lookup for ambiguous PURE-LATIN songs (never stall on Korean/Japanese/Armenian/etc.!)
+        // 2. Only call MusicBrainz country lookup for ambiguous pure-LATIN songs (never stall on Korean/Japanese/Armenian/etc.!)
         val enrichedContext = if (
             !hasNonLatinScript(lrcText) &&
             trackContext.countryCode.isBlank() &&
@@ -4350,7 +4334,7 @@ object LyricsTranslator {
         val uniqueNonBlank = texts.filter { it.isNotBlank() }.distinct()
         if (uniqueNonBlank.isEmpty()) return@withContext ""
 
-        // Evaluate the FULL song first (with country + track metadata tie-breaker) so English songs stay pure English!
+        // Evaluate the full song first (with country + track metadata tie-breaker) so English songs stay pure English
         val fullSongDetected = detectSourceLanguageHint(lrcText, enrichedContext)
         val nonEnglishLines = uniqueNonBlank.filterNot { isPureEnglishLine(it) }
         if (effectiveTarget.startsWith("en", ignoreCase = true) &&
@@ -4425,7 +4409,7 @@ object LyricsTranslator {
                         !LyricsTranslatorProEngine.isLikelyFilipino(orig) &&
                         isPureEnglishLine(orig)
                     ) {
-                        // Pure English lines NEVER get non-Latin native script or Baybayin attached
+                        // Pure English lines never get non-Latin native script or Baybayin attached
                         if (!effectiveTarget.equals("en", ignoreCase = true)) {
                             synchronized(linePlans) {
                                 linePlans.add(LinePlan(orig, "en", LyricDisplayRule.LATIN_BILINGUAL))
@@ -4455,7 +4439,7 @@ object LyricsTranslator {
         }
 
         // Preserve exact chronological song order inside every language group so verse/chorus
-        // pronouns, metaphors, and idioms translate with full narrative context!
+        // pronouns, metaphors, and idioms translate with full narrative context
         val origOrderIndex = uniqueNonBlank.withIndex().associate { (i, line) -> line to i }
         val orderedLinePlans = linePlans.sortedBy { origOrderIndex[it.originalLine] ?: Int.MAX_VALUE }
         val grouped = orderedLinePlans.groupBy { it.rule to it.detectedLang }
@@ -4546,7 +4530,7 @@ object LyricsTranslator {
         }
 
         // Guaranteed zero-skip final pass across ALL languages: any non-target line missing or weak
-        // gets a 3-line verse-context rescue + multi-tier explicit/auto/ProEngine fallback!
+        // gets a 3-line verse-context rescue + multi-tier explicit/auto/ProEngine fallback
         val missingTransPlans = orderedLinePlans.filter { plan ->
             !plan.detectedLang.equals(effectiveTarget, ignoreCase = true) && (
                 line3Map[plan.originalLine].isNullOrBlank() ||
@@ -4571,7 +4555,7 @@ object LyricsTranslator {
                                 plan.originalLine
                             }
                             val explicitSrc = normalizeApiSourceLang(plan.detectedLang, effectiveTarget)
-                            // Try contextual 3-line verse window FIRST so short/idiomatic lines keep song context!
+                            // Try contextual 3-line verse window FIRST so short/idiomatic lines keep song context
                             val posIdx = origOrderIndex[plan.originalLine] ?: -1
                             val prevCtx = if (posIdx > 0) uniqueNonBlank.getOrNull(posIdx - 1).orEmpty() else ""
                             val nextCtx = if (posIdx >= 0) uniqueNonBlank.getOrNull(posIdx + 1).orEmpty() else ""
@@ -4643,8 +4627,8 @@ object LyricsTranslator {
             }
         }
 
-        // CRITICAL FIX: Always emit every line's timestamp (even when outputLine is empty for
-        // ENGLISH_ONLY lines) so 1-to-1 line alignment in LrcParser NEVER shifts subsequent lines!
+        // Always emit every line's timestamp (even when outputLine is empty for
+        // ENGLISH_ONLY lines) so 1-to-1 line alignment in LrcParser never shifts subsequent lines
         val formatted = buildString {
             parsed.lines.forEach { line ->
                 val rawOrig = cleanInputText(line.text)
@@ -4680,8 +4664,8 @@ object LyricsTranslator {
                     else -> ""
                 }
 
-                // CRITICAL FIX: Emit KEEP_ENGLISH_SENTINEL for skipped English/vocal lines so
-                // LrcParser NEVER steals an adjacent foreign line's translation or shifts unsynced indices!
+                // Emit KEEP_ENGLISH_SENTINEL for skipped English/vocal lines so
+                // LrcParser never steals an adjacent foreign line's translation or shifts unsynced indices
                 val serializedLine = outputLine.ifBlank { LrcParser.KEEP_ENGLISH_SENTINEL }
                 if (parsed.isSynced) {
                     val ms = line.timestampMs.coerceAtLeast(0L)
@@ -4750,7 +4734,7 @@ object LyricsTranslator {
                 nativeScriptCache[key]?.let { return@async it }
 
                 // Normalize Kazakh 2021 Latin letters (q -> k, ğ -> g, ñ/ń -> n, ş -> sh, ä -> a, ı -> y, ö -> o, ü -> u)
-                // so Google Input Tools (`kk-t-i0-und`) restores accurate Kazakh Cyrillic!
+                // so Google Input Tools (`kk-t-i0-und`) restores accurate Kazakh Cyrillic
                 val inputToolsQuery = when (langCode) {
                     "hy", "hyw", "ka" -> clean.replace("'", "")
                     "kk" -> clean
@@ -5037,7 +5021,7 @@ object LyricsTranslator {
     ): List<String> {
         if (slice.isEmpty()) return emptyList()
         // Preserve exact ISO source language across ALL languages (European, Asian, Middle-Eastern, Slavic,
-        // Filipino, Armenian, Georgian, etc.) so Google Neural MT NEVER guesses the wrong language on short lines!
+        // Filipino, Armenian, Georgian, etc.) so Google Neural MT never guesses the wrong language on short lines
         val effectiveApiSource = normalizeApiSourceLang(sourceLang, targetLang)
         if (slice.size == 1) {
             val single = translateChunkFastRace(slice[0], effectiveApiSource, targetLang, expectedLineCount = 1)
@@ -5163,7 +5147,7 @@ object LyricsTranslator {
             return !TranslationQualityValidator.isSuspicious(text, candidate, targetLang, strongEnglishWords, ::hasNonLatinScript)
         }
 
-        // Primary fast path: Google GTX POST (supports up to 5000+ chars with ZERO 414 URL overflow and halves 429 rate burn!)
+        // Primary fast path: Google GTX POST (supports up to 5000+ chars with zero 414 URL overflow and halves 429 rate burn!)
         if (!TranslationEndpointTracker.isCoolingDown("gtx")) {
             val gtxRes = withTimeoutOrNull(4_500L) { translateViaGtxAsync(text, sourceLang, targetLang) }
             if (gtxRes == null) {
@@ -5874,7 +5858,7 @@ object LyricsTranslator {
                 }
             }
 
-            // Thai preposed vowels (เ แ โ ไ ใ) precede their consonant visually -> reorder phonetically (ไป -> pai, ใจ -> chai)!
+            // Thai preposed vowels (เ แ โ ไ ใ) precede their consonant visually -> reorder phonetically (ไป -> pai, ใจ -> chai)
             if (ch in "เแโไใ" && i + 1 < line.length && line[i + 1].code in 0x0E01..0x0E2E) {
                 val cRom = thaiMap[line[i + 1]] ?: ""
                 val vRom = thaiMap[ch] ?: ""
@@ -6082,9 +6066,7 @@ object LyricsTranslator {
 }
 
 
-// =============================================================================
-// BOUNZE! ULTRA-PRECISION MULTILINGUAL, POLYGLOT, FALSE-FRIEND & COUNTRY ENGINE
-// =============================================================================
+// Bounze! ultra-precision multilingual, polyglot, false-friend & country engine
 
 
 /**
@@ -6153,12 +6135,12 @@ private object BounzePolyglotAccuracyGuard {
         val nonAuto = detectedLangs.filter { it != "auto" }.toSet()
         if (nonAuto.size < 2) return false
 
-        // Genuine dual-script Unicode lines (e.g. Hangul + Kana, Cyrillic + Georgian) are always truly polyglot!
+        // Genuine dual-script Unicode lines (e.g. Hangul + Kana, Cyrillic + Georgian) are always truly polyglot
         if (countDistinctNonLatinScripts(line) >= 2) return true
 
         // If the song is locked to a single non-Latin language (like pure Georgian "ka"),
-        // NEVER split on commas unless there are >= 2 explicit multi-language dictionary hits
-        // from genuinely distinct non-English languages (or clear English + native split with >= 2 hits)!
+        // never split on commas unless there are >= 2 explicit multi-language dictionary hits
+        // from genuinely distinct non-English languages (or clear English + native split with >= 2 hits)
         if (songDefaultLang in nonLatinLockedCodes) {
             val foreignNonDefault = nonAuto.filter { it != songDefaultLang && it != "en" }
             if (foreignNonDefault.isNotEmpty() && lexiconHits < 2) return false

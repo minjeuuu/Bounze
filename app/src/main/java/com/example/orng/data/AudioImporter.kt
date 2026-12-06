@@ -73,6 +73,10 @@ private data class RichFileTags(
     val bpm: Int? = null,
     val composer: String? = null,
     val producer: String? = null,
+    val lyricist: String? = null,
+    val arranger: String? = null,
+    val engineer: String? = null,
+    val musicalKey: String? = null,
     val isrc: String? = null,
     val label: String? = null,
     val copyright: String? = null,
@@ -115,7 +119,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             var distributor = track.distributor.trim()
             var isrc = track.isrc.trim()
             var copyright = track.copyright.trim()
-            var releaseDate = if (track.year > 1900) track.year.toString() else ""
+            var releaseDate = track.releaseDate.trim().ifBlank { if (track.year > 1900) track.year.toString() else "" }
             val freeNotes = mutableListOf<String>()
 
             val raw = track.linerNotes.trim()
@@ -269,7 +273,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                                 LyricsEntity(
                                     trackId = track.id,
                                     lrcText = embeddedLrc,
-                                    isEnhanced = embeddedLrc.contains("<")
+                                    isEnhanced = embeddedLrc.contains("<"),
+                                    source = "EMBEDDED",
+                                    trustExactTiming = true
                                 )
                             )
                         }
@@ -322,7 +328,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
     }
 
     /**
-     * Ultra-Fast Parallel MediaStore + FileSystem Audio & .LRC Scanner:
+     * Parallel MediaStore + FileSystem Audio & .LRC Scanner:
      * 1. Pre-filters invalid cache/temp files (like `au_uu_SzH34yR2`, chat voice notes, and system sounds)
      *    via `TrackSanitizer.isGarbageFilePath` BEFORE opening files.
      * 2. Scans ALL MediaStore.Audio.Media + MediaStore.Files entries so valid music never stops early.
@@ -547,7 +553,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                             LyricsEntity(
                                 trackId = track.id,
                                 lrcText = embeddedLrc,
-                                isEnhanced = embeddedLrc.contains("<")
+                                isEnhanced = embeddedLrc.contains("<"),
+                                source = "EMBEDDED",
+                                trustExactTiming = true
                             )
                         )
                     }
@@ -578,7 +586,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                             lrcText = lrcText,
                             isEnhanced = lrcText.contains("<"),
                             offsetMs = prev?.offsetMs ?: 0L,
-                            translationText = prev?.translationText ?: ""
+                            translationText = prev?.translationText ?: "",
+                            source = "LOCAL_SIDECAR",
+                            trustExactTiming = true
                         )
                     )
                 }
@@ -771,7 +781,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         lrcText = lrcText,
                         isEnhanced = lrcText.contains("<"),
                         offsetMs = prev?.offsetMs ?: 0L,
-                        translationText = prev?.translationText ?: ""
+                        translationText = prev?.translationText ?: "",
+                        source = "LOCAL_SIDECAR",
+                        trustExactTiming = true
                     )
                 )
                 pairedCount++
@@ -816,7 +828,9 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                         lrcText = lrcText,
                         isEnhanced = lrcText.contains("<"),
                         offsetMs = prev?.offsetMs ?: 0L,
-                        translationText = prev?.translationText ?: ""
+                        translationText = prev?.translationText ?: "",
+                        source = "LOCAL_SIDECAR",
+                        trustExactTiming = true
                     )
                 )
                 pairedCount++
@@ -1049,7 +1063,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         runCatching { retriever.release() }
 
         // Fast 5-format binary header parser (FLAC, ID3v2, MP4/M4A, WAV RIFF INFO, OGG Vorbis)
-        // Run BEFORE folder cover registration so `album` has the real album tag!
+        // Run BEFORE folder cover registration so `album` has the real album tag
         val richTags = parseRichBinaryTags(uri)
         richTags.title?.let { if (title == rawBaseName || title == "Untitled") title = it }
         richTags.artist?.let { if (artist == "Unknown Artist") artist = it }
@@ -1060,7 +1074,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
         richTags.discNumber?.let { discNumber = it }
 
         // Folder artwork detection (cover.jpg / folder.jpg / front.jpg / album.jpg or any image in album folder).
-        // Registers folder cover for Album/CD views while keeping each track's individual embedded artUri!
+        // Registers folder cover for Album/CD views while keeping each track's individual embedded artUri
         val rawPath = hints["path"]
         if (!rawPath.isNullOrBlank()) {
             findFolderCoverArt(File(rawPath).parentFile)?.let { coverFile ->
@@ -1145,7 +1159,6 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             t += stepMs
         }
 
-        // Write EVERY detected credit directly to its own dedicated TrackEntity column!
         val entity = TrackEntity(
             id = id,
             uriString = uri.toString(),
@@ -1156,6 +1169,11 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             albumArtist = (richTags.albumArtist ?: mmrAlbumArtist).orEmpty(),
             composer = (richTags.composer ?: mmrComposer).orEmpty(),
             producer = richTags.producer.orEmpty(),
+            lyricist = richTags.lyricist.orEmpty(),
+            arranger = richTags.arranger.orEmpty(),
+            engineer = richTags.engineer.orEmpty(),
+            releaseDate = richTags.releaseDate.orEmpty(),
+            musicalKey = richTags.musicalKey.orEmpty(),
             distributor = richTags.label.orEmpty(),
             isrc = richTags.isrc.orEmpty(),
             copyright = richTags.copyright.orEmpty(),
@@ -1346,8 +1364,12 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             trackNumber = map["TRACKNUMBER"]?.substringBefore('/')?.toIntOrNull(),
             discNumber = map["DISCNUMBER"]?.substringBefore('/'),
             bpm = map["BPM"]?.toFloatOrNull()?.toInt(),
-            composer = map["COMPOSER"] ?: map["WRITER"] ?: map["LYRICIST"],
-            producer = map["PRODUCER"] ?: map["ENGINEER"],
+            composer = map["COMPOSER"] ?: map["WRITER"],
+            producer = map["PRODUCER"],
+            lyricist = map["LYRICIST"],
+            arranger = map["ARRANGER"],
+            engineer = map["ENGINEER"] ?: map["MIXER"],
+            musicalKey = map["INITIALKEY"] ?: map["KEY"],
             isrc = map["ISRC"],
             label = map["LABEL"] ?: map["PUBLISHER"] ?: map["ORGANIZATION"] ?: map["DISTRIBUTOR"],
             copyright = map["COPYRIGHT"],
@@ -1437,6 +1459,22 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
                 if (value.isNotBlank() && !map.containsKey(frameId)) {
                     map[frameId] = value
                 }
+            } else if (frameId == "TXXX" && frameSize > 2) {
+                val enc = buf[pos].toInt() and 0xFF
+                val charset = when (enc) {
+                    1, 2 -> Charsets.UTF_16
+                    3 -> Charsets.UTF_8
+                    else -> Charsets.ISO_8859_1
+                }
+                val rawTxxx = String(buf, pos + 1, frameSize - 1, charset)
+                val nullIdx = rawTxxx.indexOf('\u0000')
+                if (nullIdx > 0 && nullIdx + 1 < rawTxxx.length) {
+                    val desc = rawTxxx.substring(0, nullIdx).trim().uppercase(Locale.US)
+                    val value = rawTxxx.substring(nullIdx + 1).replace("\u0000", "").trim()
+                    if (desc.isNotBlank() && value.isNotBlank()) {
+                        map.putIfAbsent("TXXX:$desc", value)
+                    }
+                }
             } else if (frameId == "USLT" && usltLyrics == null && frameSize > 5) {
                 val enc = buf[pos].toInt() and 0xFF
                 val charset = when (enc) {
@@ -1473,7 +1511,11 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
             discNumber = map["TPOS"]?.substringBefore('/'),
             bpm = map["TBPM"]?.toFloatOrNull()?.toInt(),
             composer = map["TCOM"],
-            producer = map["TIPL"] ?: map["TMCL"],
+            producer = map["TXXX:PRODUCER"] ?: map["TIPL"] ?: map["TMCL"],
+            lyricist = map["TEXT"] ?: map["TXXX:LYRICIST"],
+            arranger = map["TPE4"] ?: map["TXXX:ARRANGER"],
+            engineer = map["TXXX:ENGINEER"] ?: map["TXXX:MIXER"],
+            musicalKey = map["TKEY"] ?: map["TXXX:KEY"] ?: map["TXXX:INITIALKEY"],
             isrc = map["TSRC"],
             label = map["TPUB"],
             copyright = map["TCOP"],
@@ -1548,7 +1590,7 @@ class AudioImporter(private val context: Context, private val db: OrngDatabase) 
 /**
  * Persistent registry mapping album folders (e.g. `cover.jpg`, `folder.jpg`, `front.png`) to
  * app-private cached artwork URIs. Used by Album/CD/Bookshelf views to display the folder cover
- * as the album cover while keeping every individual track's own embedded `track.artUri` intact!
+ * as the album cover while keeping every individual track's own embedded `track.artUri` intact
  */
 object AlbumFolderCoverRegistry {
     private val map = ConcurrentHashMap<String, String>()
@@ -1613,7 +1655,7 @@ object AlbumFolderCoverRegistry {
 
     /**
      * Copies a SAF or MediaStore image URI into app-private covers storage so Album/CD views
-     * can display folder artwork reliably across app restarts & Android 10–15 Scoped Storage!
+     * can display folder artwork reliably across app restarts & Android 10–15 Scoped Storage
      */
     fun registerFolderCoverUri(
         context: Context,
@@ -1693,7 +1735,7 @@ object AlbumFolderCoverRegistry {
         for (trk in albumTracks.take(2)) {
             val uri = runCatching { Uri.parse(trk.uriString) }.getOrNull() ?: continue
 
-            // Strategy 1: Android 10–15 Scoped Storage MediaStore.Images query matching RELATIVE_PATH!
+            // Strategy 1: Android 10–15 Scoped Storage MediaStore.Images query matching RELATIVE_PATH
             if (uri.scheme == "content" && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
                 val relPath = runCatching {
                     context.contentResolver.query(uri, arrayOf(MediaStore.Audio.Media.RELATIVE_PATH), null, null, null)?.use { c ->

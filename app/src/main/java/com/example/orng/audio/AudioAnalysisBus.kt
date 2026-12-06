@@ -62,7 +62,9 @@ object AudioAnalysisBus {
  * exact singing voice of Music Videos (including compensating 5s–45s cinematic MV intros!).
  */
 @UnstableApi
-class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
+class VideoAudioTelemetryProcessor(
+    private val feedPcmTap: Boolean = false
+) : BaseAudioProcessor() {
 
     private var sampleRateHz: Int = 48000
     private var channelCount: Int = 2
@@ -154,6 +156,9 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
                 rRaw / 32768f
             } else l
             val mono = (l + r) * 0.5f
+            if (feedPcmTap) {
+                AudioPcmTapBus.pushMono(mono, sampleRateHz)
+            }
             val side = (l - r) * 0.5f
             val ym = vB0 * mono + vB2 * mX2 - vA1 * mY1 - vA2 * mY2
             mX2 = mX1; mX1 = mono; mY2 = mY1; mY1 = ym
@@ -191,8 +196,8 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
         fftRadix2(real, imag)
 
         val half = fftSize / 2
-        // Use the EXACT same 32-band vocal-formant-aligned Hz edges as OrngDspAudioProcessor
-        // so VocalFormantAnalyzer reads F1 (250-900 Hz), F2 (900-3200 Hz), and Sibilance (3.2-7.5 kHz) accurately!
+        // Use the exact same 32-band vocal-formant-aligned Hz edges as OrngDspAudioProcessor
+        // so VocalFormantAnalyzer reads F1 (250-900 Hz), F2 (900-3200 Hz), and Sibilance (3.2-7.5 kHz) accurately
         val hzPerBin = (sampleRateHz / fftSize.toFloat()).coerceAtLeast(1f)
         val bandEdgesHz = floatArrayOf(
             30f, 60f, 105f, 170f, 250f,

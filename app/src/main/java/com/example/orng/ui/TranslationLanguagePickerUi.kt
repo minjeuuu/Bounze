@@ -83,9 +83,9 @@ private object RecentTranslationLanguagesStore {
 
 /**
  * Inline Neo-Brutalist Global Translation Language Selector for Settings:
- * - Shows the currently active language with native script + ISO code + region badge
- * - Displays all 32 Global Major Languages cleanly (never replaced by regional subsets!)
- * - Opens a full-screen searchable 156-language directory so ZERO languages are ever cut off.
+ * Shows the currently active language with native script + ISO code + region badge
+ * Displays all 32 Global Major Languages cleanly (never replaced by regional subsets!)
+ * Opens a full-screen searchable 156-language directory so zero languages are ever cut off.
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -222,7 +222,7 @@ fun GlobalTranslationLanguageSelectorBlock(
             }
         }
 
-        // Quick-Tap Global Major Languages Grid (ZERO regional crowding!)
+        // Quick-Tap Global Major Languages Grid (zero regional crowding!)
         FlowRow(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(7.dp),
@@ -281,10 +281,10 @@ fun GlobalTranslationLanguageSelectorBlock(
 
 /**
  * Full-Screen Zero-Crop Searchable 156-Language Directory Modal:
- * - Instant search across English names, native script names, ISO codes, and regions
- * - Region filter tabs (Global Major, All, Europe, East Asia, Southeast Asia, Caucasus & Turkic,
+ * Instant search across English names, native script names, ISO codes, and regions
+ * Region filter tabs (Global Major, All, Europe, East Asia, Southeast Asia, Caucasus & Turkic,
  *   Middle East, South Asia, Philippines, Africa, Americas & Pacific)
- * - Recent language shortcuts + active selection indicator
+ * Recent language shortcuts + active selection indicator
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable

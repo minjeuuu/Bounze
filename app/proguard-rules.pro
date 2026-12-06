@@ -1,6 +1,6 @@
 # BOUNZE! Release R8 / ProGuard Configuration
 # Preserves Media3 ExoPlayer (HLS, DASH, OkHttpDataSource, MediaSession),
-# Room Database, Kotlinx Serialization, OkHttp/Okio, Firebase, and Glance Widgets.
+# Room Database, Kotlinx Serialization, OkHttp/Okio, and Glance Widgets.
 
 # --- Core Kotlin & Annotations ---
 -keepattributes Signature,InnerClasses,EnclosingMethod,RuntimeVisibleAnnotations,AnnotationDefault
@@ -57,13 +57,6 @@
 -keep @androidx.room.Entity class * { *; }
 -keepclassmembers class * {
     @androidx.room.* <methods>;
-}
-
-# --- Firebase & Google Auth ---
--keep class com.google.firebase.** { *; }
--dontwarn com.google.firebase.**
--keepclassmembers class * {
-    @com.google.firebase.firestore.PropertyName *;
 }
 
 # BOUNZE_KEEP_RULES

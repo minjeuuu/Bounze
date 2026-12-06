@@ -771,10 +771,10 @@ private fun ParamSlider(label: String, value: Float, onChange: (Float) -> Unit) 
 
 /**
  * Poweramp-Style True Edge-to-Edge Full-Screen Immersive Visualizer:
- * - Auto-fading transport & preset HUD (driven by `fadeControlsSec`, tap anywhere to reveal)
- * - Swipe left/right to cycle visualizer geometry presets live
- * - One-tap "Apply Across App" button + Shuffle + Play/Pause/Prev/Next
- * - Honors `keepScreenOn` & `fpsCap` settings
+ * Auto-fading transport & preset HUD (driven by `fadeControlsSec`, tap anywhere to reveal)
+ * Swipe left/right to cycle visualizer geometry presets live
+ * One-tap "Apply Across App" button + Shuffle + Play/Pause/Prev/Next
+ * Honors `keepScreenOn` & `fpsCap` settings
  */
 @Composable
 fun PowerampFullScreenVisualizerDialog(
@@ -1001,16 +1001,28 @@ fun PowerampFullScreenVisualizerDialog(
                         }
                     }
 
-                    // Floating Bottom-Right Stage Mascot Companion (never crowds the top VIS header bar!)
+                    // Floating bottom-right stage mascot reacting live to the playing track's genre, mood, and beat
+                    val visMascotMood = remember(track?.id, isPlaying, activeLyricLine) {
+                        BounzyMusicReactor.resolveMoodForTrack(
+                            track = track,
+                            isPlaying = isPlaying,
+                            telemetry = telemetry,
+                            activeLyricLine = activeLyricLine
+                        )
+                    }
                     BounzeMascotCanvas(
-                        mood = if (isPlaying) BounzyMood.FIRE_FLAME_HYPE else BounzyMood.BUBBLE_CHILL,
+                        mood = visMascotMood,
                         accentColor = Color(0xFFCCFF00),
                         secondaryColor = Color(0xFFFF4D9E),
                         forceLightRim = true,
+                        beatPulse = if (isPlaying) telemetry.beatPulse else 0f,
+                        vocalLevel = if (isPlaying) telemetry.centerVocalEnergy.coerceAtLeast(telemetry.midEnergy * 0.6f) else 0f,
+                        energy = if (isPlaying) telemetry.overallEnergy else 0.25f,
+                        choreoSeed = BounzyMusicReactor.trackChoreoSeed(track),
                         modifier = Modifier
                             .align(Alignment.BottomEnd)
                             .padding(bottom = navBottom + 80.dp, end = 16.dp)
-                            .size(48.dp)
+                            .size(50.dp)
                     )
 
                     // Bottom Transport & Preset Bar — compact 48dp square buttons + single-line PAUSE/PLAY pill

@@ -86,19 +86,19 @@ data class OfflineVaultStats(
 
 /**
  * High-Speed Native Offline Media Downloader for BOUNZE!:
- * - Resolves official square 1000x1000+ album artwork & studio metadata (title, artist, album,
+ * Resolves official square 1000x1000+ album artwork & studio metadata (title, artist, album,
  *   genre, release year) via `YouTubeOfficialMetadataResolver`.
- * - Routes Audio downloads to Official Audio / Topic and Video downloads to Official Music Video
+ * Routes Audio downloads to Official Audio / Topic and Video downloads to Official Music Video
  *   via `YouTubeStreamVersionRouter`.
- * - Downloads adaptive HD Video + HQ Audio **concurrently** in parallel coroutines, then natively
+ * Downloads adaptive HD Video + HQ Audio **concurrently** in parallel coroutines, then natively
  *   muxes them into a single MP4 via Android `MediaExtractor` + `MediaMuxer` with orientation
  *   preservation and strictly monotonic PTS normalization.
- * - Uses anti-throttle 512 KB chunked slices for `googlevideo.com` (with automatic `?range=` to
+ * Uses anti-throttle 512 KB chunked slices for `googlevideo.com` (with automatic `?range=` to
  *   HTTP `Range:` header fallback) and 1 MB chunks for other CDNs, plus automatic URL refresh on
  *   HTTP 403/410 CDN expiration.
- * - Fetches & saves complete synced `.lrc` lyrics + translations in the user's active target
+ * Fetches & saves complete synced `.lrc` lyrics + translations in the user's active target
  *   language (`LyricsTranslator.activeTargetLanguageCode`).
- * - Verifies available disk space (`StatFs`), enforces bounded concurrency (`Semaphore`), and
+ * Verifies available disk space (`StatFs`), enforces bounded concurrency (`Semaphore`), and
  *   validates final file integrity (`MediaExtractor`) before atomically committing to storage.
  */
 object OfflineMediaDownloader {
@@ -510,7 +510,7 @@ object OfflineMediaDownloader {
 
                 // 1. Resolve official studio metadata (title, artist, album, genre, year, high-res square art)
                 // Respect TrackVersionGuard + ExactVideoSelectionLock so non-English / live / acoustic /
-                // user-chosen videos NEVER have their title or version silently overwritten!
+                // user-chosen videos never have their title or version silently overwritten
                 val officialMeta = withTimeoutOrNull(3_500L) {
                     YouTubeOfficialMetadataResolver.resolve(
                         videoId = rawVideoId,
@@ -534,7 +534,7 @@ object OfflineMediaDownloader {
                 val finalYear = officialMeta?.releaseYear.orEmpty()
 
                 // 2. Route to the best Official Audio (Topic) or Official Music/Performance Video
-                // NEVER swap an explicitly locked or user-selected video!
+                // never swap an explicitly locked or user-selected video
                 val routedItem = if (isUserExactVideoLocked || (downloadVideo && item.isVideo)) {
                     item
                 } else {
@@ -794,7 +794,7 @@ object OfflineMediaDownloader {
                     }
 
                     if (!savedViaNativeMux) {
-                        // NEVER fall back to an adaptive video-only stream without audio!
+                        // never fall back to an adaptive video-only stream without audio
                         var muxedFallback = bestMuxed
                         if (muxedFallback == null) {
                             val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true, requireVideo = true)
@@ -1162,7 +1162,7 @@ object OfflineMediaDownloader {
                                     if (!refreshed.isNullOrBlank()) {
                                         activeUrl = refreshed
                                         val refreshedLen = probeContentLength(taskKey, activeUrl, StreamUserAgentRegistry.resolveForUrl(activeUrl, resolvedUa))
-                                        // If refreshed URL points to a different bitrate/size stream, rewind so container stays valid!
+                                        // If refreshed URL points to a different bitrate/size stream, rewind so container stays valid
                                         if (refreshedLen > 0L && refreshedLen != totalLength) {
                                             output.flush()
                                             output.channel.truncate(0L)
@@ -1179,7 +1179,7 @@ object OfflineMediaDownloader {
                                 throw IllegalStateException("HTTP ${resp.code} on chunk $offset-$endByte")
                             }
                             // If server ignored HTTP Range header and sent 200 OK from byte 0 while we
-                            // already wrote partial bytes, truncate & rewind so we never corrupt the container!
+                            // already wrote partial bytes, truncate & rewind so we never corrupt the container
                             if (!useQueryRange && resp.code == 200 && offset > 0L) {
                                 output.flush()
                                 output.channel.truncate(0L)
@@ -1403,8 +1403,8 @@ object OfflineMediaDownloader {
 
     /**
      * Natively muxes adaptive MP4 video + M4A audio into a single offline MP4 with:
-     * - Rotation / orientation hint preservation (`MediaFormat.KEY_ROTATION`).
-     * - Strictly monotonic PTS normalization (prevents MediaMuxer IllegalStateException on B-frames).
+     * Rotation / orientation hint preservation (`MediaFormat.KEY_ROTATION`).
+     * Strictly monotonic PTS normalization (prevents MediaMuxer IllegalStateException on B-frames).
      */
     private fun muxMp4AudioVideo(videoFile: File, audioFile: File, outFile: File): Boolean {
         val videoExtractor = MediaExtractor()

@@ -105,12 +105,12 @@ object StreamUrlRefreshRegistry {
 
 /**
  * High-Speed, Anti-Throttle, Unlimited-Length YouTube DataSource:
- * - Uses standard HTTP `Range: bytes=start-end` FIRST (never mutates signed query params and
+ * Uses standard HTTP `Range: bytes=start-end` FIRST (never mutates signed query params and
  *   receives `206 Partial Content` + exact `Content-Range` total length).
- * - Automatically flips to `&range=start-end&rn=N` if a CDN node rejects HTTP Range headers.
- * - Zero cap on total chunks, total file size, or total playback duration: retry & refresh
+ * Automatically flips to `&range=start-end&rn=N` if a CDN node rejects HTTP Range headers.
+ * Zero cap on total chunks, total file size, or total playback duration: retry & refresh
  *   counters reset automatically whenever playback advances by >= 4 KB.
- * - Adapts chunk window dynamically (1 MB -> 2 MB on fast links, 512 KB after a drop) and
+ * Adapts chunk window dynamically (1 MB -> 2 MB on fast links, 512 KB after a drop) and
  *   transparently refreshes expired/403 URLs at the exact byte offset.
  */
 @OptIn(UnstableApi::class)

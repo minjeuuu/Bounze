@@ -437,7 +437,7 @@ object BounzeReplayStoryExporter {
     }
 
     /**
-     * Full Expressive Official Cartoon Bounzy rendered natively onto Android Canvas!
+     * Full Expressive Official Cartoon Bounzy rendered natively onto Android Canvas
      * Features articulated rubber-hose arms & legs, chunky studio headphones, expressive cartoon faces,
      * and mood-specific cartoon props (crown, karaoke mic, shades, DJ vinyl, music notes & sparkles).
      */
@@ -491,7 +491,7 @@ object BounzeReplayStoryExporter {
         val bh = u * 0.46f
         val bodyRect = RectF(cx - bw * 0.5f, y - bh * 0.5f, cx + bw * 0.5f, y + bh * 0.5f)
 
-        // 2. Articulated rubber-hose legs + chunky sneaker feet!
+        // 2. Articulated rubber-hose legs + chunky sneaker feet
         val lHipX = cx - bw * 0.23f
         val rHipX = cx + bw * 0.23f
         val hipY = bodyRect.bottom - u * 0.03f
@@ -509,7 +509,7 @@ object BounzeReplayStoryExporter {
         canvas.drawRoundRect(shoeR, u * 0.03f, u * 0.03f, shoeFill)
         canvas.drawRoundRect(shoeR, u * 0.03f, u * 0.03f, inkStroke)
 
-        // 3. Articulated rubber-hose arms reacting to the cartoon pose!
+        // 3. Articulated rubber-hose arms reacting to the cartoon pose
         val lShX = bodyRect.left + u * 0.02f
         val rShX = bodyRect.right - u * 0.02f
         val shY = y + bh * 0.04f
@@ -533,7 +533,7 @@ object BounzeReplayStoryExporter {
                 val rHandY = y + u * 0.05f - wave * u * 0.03f
                 drawLimb(lShX, shY, lShX - u * 0.13f, shY - u * 0.04f, lHandX, lHandY)
                 drawLimb(rShX, shY, rShX + u * 0.12f, shY + u * 0.06f, rHandX, rHandY)
-                // Studio karaoke microphone in right hand!
+                // Studio karaoke microphone in right hand
                 val micHeadX = rHandX + u * 0.04f
                 val micHeadY = rHandY - u * 0.12f
                 canvas.drawLine(rHandX, rHandY + u * 0.03f, micHeadX, micHeadY, Paint(inkStroke).apply { strokeWidth = strokeW * 1.15f })
@@ -643,7 +643,7 @@ object BounzeReplayStoryExporter {
                 canvas.drawPath(winkP, inkStroke)
             }
             CanvasBounzyPose.PARTY -> {
-                // Sparkly hype star eyes!
+                // Sparkly hype star eyes
                 listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                     drawBurstStar(canvas, ex, eyeY, eyeR * 1.25f, INK, GOLD, strokeW * 0.35f)
                 }
@@ -679,7 +679,7 @@ object BounzeReplayStoryExporter {
             )
         }
 
-        // 6. Pose-Specific Cartoon Crown / Floating Props!
+        // 6. Pose-Specific Cartoon Crown / Floating Props
         if (pose == CanvasBounzyPose.CROWN) {
             val crownY = bodyRect.top - bh * 0.22f
             val crown = Path().apply {
@@ -697,7 +697,7 @@ object BounzeReplayStoryExporter {
         }
         canvas.restore()
 
-        // 7. Orbiting floating music notes / DJ vinyl beside Bounzy!
+        // 7. Orbiting floating music notes / DJ vinyl beside Bounzy
         if (pose == CanvasBounzyPose.DJ) {
             val vx = cx - u * 0.42f + cosW * u * 0.03f
             val vy = y - u * 0.22f + wave * u * 0.04f
@@ -850,9 +850,7 @@ object BounzeReplayStoryExporter {
         )
     }
 
-    // =========================================================================
     // LAYOUT 0: VINYL MAGAZINE COVER (Spotify Wrapped × Apple Music × Cartoon Bounzy!)
-    // =========================================================================
     private fun drawVinylMagazineStory(
         canvas: Canvas,
         data: BounzeReplayData,
@@ -870,14 +868,14 @@ object BounzeReplayStoryExporter {
         val countFrac = if (isStaticExport) 1f else (animPhase * 2.2f).coerceIn(0.18f, 1f)
         val shownMins = (data.totalMinutes * countFrac).toInt()
 
-        // Angled Street-Poster Marquee Tape across top!
+        // Angled Street-Poster Marquee Tape across top
         drawPosterTapeBanner(
             canvas, 96f * s, w,
             "BOUNZE! ${data.periodLabel.uppercase(Locale.US)} ZINE  ·  ${data.yearLabel} COLLECTOR EDITION",
             INK, periodPrimary, fonts.mono, s, rotationDeg = -1.6f, animShift = animPhase
         )
 
-        // Magazine Masthead Header with Singing Bounzy Cartoon Hero!
+        // Magazine Masthead Header with Singing Bounzy Cartoon Hero
         val topTrack = data.topTracks.firstOrNull()
         val topArtist = data.topArtists.firstOrNull()
         val mastP = fitTextPaint("BOUNZE! REPLAY", w - pad * 2f - 180f * s, fonts.display, 86f * s, 52f * s, INK)
@@ -885,7 +883,7 @@ object BounzeReplayStoryExporter {
         drawBrutalPill(canvas, pad, 244f * s, "${data.periodLabel.uppercase(Locale.US)} ${data.yearLabel} ISSUE", periodSecondary, CREAM, fonts.mono, s, 20f)
         drawCanvasBounzy(canvas, w - pad - 88f * s, 212f * s, 190f * s, animPhase, LIME, PINK, pose = CanvasBounzyPose.SINGING)
 
-        // Centerpiece Editorial Stage: Giant #1 Album Sleeve + Glossy 180g Spinning Black Vinyl + Comic Callout!
+        // Centerpiece Editorial Stage: Giant #1 Album Sleeve + Glossy 180g Spinning Black Vinyl + Comic Callout
         val heroCard = RectF(pad, 332f * s, w - pad, 982f * s)
         drawBrutalBox(canvas, heroCard, 32f * s, periodPrimary, INK, 8f * s, 14f * s)
 
@@ -1019,9 +1017,7 @@ object BounzeReplayStoryExporter {
         )
     }
 
-    // =========================================================================
     // LAYOUT 1: HOLO COLLECTOR TCG CARD (PTCGP Foil × Crowned Cartoon Bounzy!)
-    // =========================================================================
     private fun drawHoloCardStory(
         canvas: Canvas,
         data: BounzeReplayData,
@@ -1066,7 +1062,7 @@ object BounzeReplayStoryExporter {
         val personaPaint = fitTextPaint(personaTitle, inner.width() - 64f * s, fonts.display, 56f * s, 34f * s, INK)
         canvas.drawText(personaTitle, inner.left + 32f * s, inner.top + 156f * s, personaPaint)
 
-        // Giant Dark Prismatic Holo Art Frame featuring BIG Crowned Cartoon Bounzy + Real #1 Album Sleeve!
+        // Giant Dark Prismatic Holo Art Frame featuring BIG Crowned Cartoon Bounzy + Real #1 Album Sleeve
         val stageRect = RectF(inner.left + 30f * s, inner.top + 186f * s, inner.right - 30f * s, inner.top + 860f * s)
         drawBrutalBox(canvas, stageRect, 28f * s, AColor.parseColor("#111320"), INK, 7f * s, 12f * s)
 
@@ -1109,7 +1105,7 @@ object BounzeReplayStoryExporter {
             displayTypeface = fonts.display
         )
 
-        // Right: BIG Crowned Cartoon Bounzy + Giant Minutes Callout!
+        // Right: BIG Crowned Cartoon Bounzy + Giant Minutes Callout
         drawCanvasBounzy(canvas, stageRect.right - 168f * s, stageRect.top + 256f * s, 270f * s, animPhase, LIME, PINK, lightRim = true, pose = CanvasBounzyPose.CROWN)
         drawComicBubble(canvas, stageRect.right - 294f * s, stageRect.top + 38f * s, "CERTIFIED LEGEND!", GOLD, INK, fonts.display, s, rotationDeg = 4f)
 
@@ -1192,9 +1188,7 @@ object BounzeReplayStoryExporter {
         canvas.drawText(power, x + width - 24f * s - powW, top + 58f * s, powP)
     }
 
-    // =========================================================================
     // LAYOUT 2: CARTOON POP BENTO POSTER (Spider-Verse × Spotify Wrapped Fun!)
-    // =========================================================================
     private fun drawBentoGridStory(
         canvas: Canvas,
         data: BounzeReplayData,
@@ -1234,10 +1228,10 @@ object BounzeReplayStoryExporter {
         })
         drawComicBubble(canvas, hero.left + 28f * s, hero.bottom - 94f * s, "$shownPlays REAL SPINS!", CREAM, INK, fonts.display, s, rotationDeg = -2.5f)
 
-        // Right: BIG Party Jumping Bounzy Mascot!
+        // Right: BIG Party Jumping Bounzy Mascot
         drawCanvasBounzy(canvas, hero.right - 178f * s, hero.centerY() + 22f * s, 300f * s, animPhase, CREAM, PINK, pose = CanvasBounzyPose.PARTY)
 
-        // Full-Width Vibrant Obsidian Top 5 Tracks Card WITH REAL COVER ART!
+        // Full-Width Vibrant Obsidian Top 5 Tracks Card WITH real COVER ART
         val tracksRect = RectF(pad, 602f * s, w - pad, 1298f * s)
         drawBrutalBox(canvas, tracksRect, 30f * s, AColor.parseColor("#121420"), INK, 8f * s, 14f * s)
         drawBrutalPill(canvas, tracksRect.left + 30f * s, tracksRect.top + 28f * s, "★ TOP 5 TRACKS ON HEAVY REPEAT", GOLD, INK, fonts.mono, s, 21f)
@@ -1317,9 +1311,7 @@ object BounzeReplayStoryExporter {
         })
     }
 
-    // =========================================================================
     // LAYOUT 3: DESIGNER RECORD-SHOP RECEIPT (Jagged Paper + Cool Shades Bounzy + Ink Stamp!)
-    // =========================================================================
     private fun drawReceiptStory(
         canvas: Canvas,
         data: BounzeReplayData,
@@ -1388,7 +1380,7 @@ object BounzeReplayStoryExporter {
             }
         }
 
-        // Cool Shades Cartoon Bounzy Mascot + Bold Record-Shop Header!
+        // Cool Shades Cartoon Bounzy Mascot + Bold Record-Shop Header
         drawCanvasBounzy(canvas, left + 150f * s, top + 148f * s, 210f * s, animPhase, LIME, PINK, pose = CanvasBounzyPose.SHADES)
         drawBrutalPill(canvas, left + 270f * s, top + 66f * s, "HI-RES RECORD SHOP", INK, LIME, fonts.mono, s, 19f)
         val shopTitle = "BOUNZE! RECEIPT"
@@ -1450,7 +1442,7 @@ object BounzeReplayStoryExporter {
         drawTotalLine("PERSONA:", data.personaTitle.uppercase(Locale.US))
         drawTotalLine("FIDELITY:", "${data.losslessPercent}% HI-RES · ${data.avgBpm.coerceAtLeast(90)} BPM")
 
-        // Playful Angled Pink "CERTIFIED VIBES!" Ink Stamp right over the total area!
+        // Playful Angled Pink "CERTIFIED VIBES!" Ink Stamp right over the total area
         drawComicBubble(canvas, right - 310f * s, y - 34f * s, "100% CERTIFIED!", PINK, CREAM, fonts.display, s, rotationDeg = -8f)
 
         val barTop = bottom - 224f * s
@@ -1465,9 +1457,7 @@ object BounzeReplayStoryExporter {
         canvas.drawText("★ THANK YOU FOR BOUNZING IN HI-RES ★", cx, bottom - 56f * s, monoCenter)
     }
 
-    // =========================================================================
     // LAYOUT 4: AUDIO DNA CONCERT POSTER (DJ Cartoon Bounzy + Neon 24H Wave!)
-    // =========================================================================
     private fun drawAudioDnaStory(
         canvas: Canvas,
         data: BounzeReplayData,
@@ -1486,7 +1476,7 @@ object BounzeReplayStoryExporter {
             LIME, INK, fonts.mono, s, rotationDeg = -1.5f, animShift = animPhase
         )
 
-        // Hero DJ Cartoon Bounzy + Bold White Display Persona Title!
+        // Hero DJ Cartoon Bounzy + Bold White Display Persona Title
         drawBrutalPill(canvas, pad, 148f * s, "AUDIO DNA // ${data.periodLabel.uppercase(Locale.US)}", PINK, CREAM, fonts.mono, s, 20f)
         val pTitle = data.personaTitle.uppercase(Locale.US)
         val titleP = fitTextPaint(pTitle, w - pad * 2f - 236f * s, fonts.display, 62f * s, 36f * s, AColor.WHITE)
@@ -1657,7 +1647,7 @@ object BounzeReplayStoryExporter {
     /**
      * Generates a silky-smooth 10-second 30fps cinematic MP4 Story clip cycling through all 4
      * redesigned Neo-Brutalist Replay chapters with real fonts, real album art, live animated stats,
-     * and bouncing Bounzy mascot, saves to `Movies/BOUNZE`, and launches Instagram Stories / Share Sheet!
+     * and bouncing Bounzy mascot, saves to `Movies/BOUNZE`, and launches Instagram Stories / Share Sheet
      */
     suspend fun shareAnimatedClipToInstagramStory(
         context: Context,
@@ -1834,7 +1824,7 @@ object BounzeReplayStoryExporter {
                 try {
                     val slideIdx = min(layouts.lastIndex, f / framesPerSlide)
                     val localT = ((f % framesPerSlide).toFloat() / framesPerSlide.toFloat()).coerceIn(0f, 1f)
-                    // Smooth cubic ease-out pop-in + gentle editorial pan-zoom!
+                    // Smooth cubic ease-out pop-in + gentle editorial pan-zoom
                     val inv = (1f - (localT * 5.0f).coerceIn(0f, 1f))
                     val easeIn = 1f - inv.pow(3)
                     val zoomScale = 0.94f + 0.06f * easeIn + 0.014f * localT

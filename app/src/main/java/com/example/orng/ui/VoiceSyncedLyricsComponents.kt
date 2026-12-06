@@ -72,7 +72,8 @@ fun rememberLiveVocalSyncState(
     positionMs: Long,
     isPlaying: Boolean,
     voiceSyncEnabled: Boolean,
-    parsedLyrics: ParsedLyrics? = null
+    parsedLyrics: ParsedLyrics? = null,
+    allowAutoGlobalOffset: Boolean = false
 ): Pair<TimedLyricLinePlan?, LiveVocalSyncSnapshot> {
     val trackResetKey = parsedLyrics?.lines?.firstOrNull()?.text.orEmpty() + "_" + (parsedLyrics?.lines?.size ?: 0)
     val tracker = remember(trackResetKey) { LiveVocalSyncTracker() }
@@ -104,7 +105,8 @@ fun rememberLiveVocalSyncState(
                 telemetry = AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
                 voiceSyncEnabled = voiceSyncEnabled,
-                parsedLyrics = currentParsed
+                parsedLyrics = currentParsed,
+                allowAutoGlobalOffset = allowAutoGlobalOffset
             )
             delay(if (playingNow) 16L else 85L)
         }
@@ -331,7 +333,7 @@ fun VoiceSyncedSyllableLine(
                 }
             } else {
                 // Whole-word highlight pill + smooth internal syllable illumination:
-                // Eliminates mid-syllable BackgroundColorSpan glyph clipping and kerning jitter (e.g. "Qa|mi")!
+                // Eliminates mid-syllable BackgroundColorSpan glyph clipping and kerning jitter (e.g. "Qa|mi")
                 val styledWord = buildAnnotatedString {
                     word.syllables.forEach { syl ->
                         val sylSung = progress >= syl.endFrac

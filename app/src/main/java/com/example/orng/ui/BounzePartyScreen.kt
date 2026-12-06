@@ -55,6 +55,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -108,7 +109,7 @@ private fun moodFromKey(key: String): BounzyMood =
  * BOUNZE! PARTY — Real Live Collaborative Listening Jam Screen (like Spotify Jam, powered by BOUNZE!).
  * Supports responsive Phone stacked flow AND Tablet 2-Pane Editorial Split (>= 720dp),
  * Scannable QR Invites, Shared Live Queue, Live Bounzy Crew, Floating Reactions,
- * AND 1-Tap Local Track + Synced LRC File Sharing & Wi-Fi Receiving!
+ * AND 1-Tap Local Track + Synced LRC File Sharing & Wi-Fi Receiving
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -139,12 +140,19 @@ fun BounzePartyScreen(
     var trackFilter by remember { mutableStateOf("") }
     var isSavingHostTrack by remember { mutableStateOf(false) }
 
+    DisposableEffect(Unit) {
+        BounzePartyEngine.startNearbyPartyDiscovery(context)
+        onDispose {
+            BounzePartyEngine.stopNearbyPartyDiscovery()
+        }
+    }
+
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val isTablet = maxWidth >= 720.dp
         val horizPad = if (isTablet) 24.dp else 14.dp
 
         if (partyState.role == BounzePartyRole.IDLE) {
-            // LOBBY: Start a BOUNZE! Party OR Join a Friend's Party + Share Local Track + LRC Card!
+            // LOBBY: Start a BOUNZE! Party OR Join a Friend's Party + Share Local Track + LRC Card
             val scrollState = rememberScrollState()
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Column(
@@ -156,7 +164,7 @@ fun BounzePartyScreen(
                         .padding(bottom = 110.dp),
                     verticalArrangement = Arrangement.spacedBy(16.dp)
                 ) {
-                    // Hero Banner with Official Dancing Bounzy Crew!
+                    // Hero Banner with Official Dancing Bounzy Crew
                     Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                         Box(
                             modifier = Modifier
@@ -333,11 +341,81 @@ fun BounzePartyScreen(
                                     ),
                                     color = tokens.palette.ink
                                 )
+                                if (partyState.discoveredParties.isNotEmpty()) {
+                                    Text(
+                                        text = "NEARBY PARTIES ON WI-FI (1-TAP JOIN)",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 10.sp
+                                        ),
+                                        color = tokens.palette.accent
+                                    )
+                                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        partyState.discoveredParties.forEach { nearby ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(Color(0xFF141622))
+                                                    .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                                                    .bouncyClick {
+                                                        val ok = BounzePartyEngine.joinPartyGuest(
+                                                            rawInviteOrEndpoint = nearby.roomCode,
+                                                            guestName = nickname,
+                                                            moodKey = selectedMoodKey
+                                                        )
+                                                        if (ok) onShowToast("Joining ${nearby.hostName}'s Party!")
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                            ) {
+                                                BounzeMascotCanvas(
+                                                    mood = runCatching { BounzyMood.valueOf(nearby.hostMoodKey) }
+                                                        .getOrDefault(BounzyMood.UPBEAT_PARTY_JUMP),
+                                                    accentColor = Color(0xFFFFD84D),
+                                                    secondaryColor = Color(0xFFFF4D9E),
+                                                    stableBodyColor = true,
+                                                    modifier = Modifier.size(36.dp)
+                                                )
+                                                Column(modifier = Modifier.weight(1f)) {
+                                                    Text(
+                                                        text = "${nearby.hostName} · ${nearby.roomCode}",
+                                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                                        color = Color.White,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = nearby.trackTitle.ifBlank { "Live Jam Ready" },
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = Color(0xFF7CD4FF),
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                                OrngPillBadge(
+                                                    text = "JOIN",
+                                                    bgColor = Color(0xFFCCFF00),
+                                                    contentColor = Color(0xFF111111),
+                                                    useMono = true
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    Text(
+                                        text = "Scanning Wi-Fi automatically for nearby BOUNZE! Parties...",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = tokens.palette.inkMuted
+                                    )
+                                }
                                 OutlinedTextField(
                                     value = joinInput,
                                     onValueChange = { joinInput = it },
-                                    label = { Text("Invite Link or Host IP:PORT") },
-                                    placeholder = { Text("bounze://party/... or 192.168.1.5:49182") },
+                                    label = { Text("Party Code or Invite Link") },
+                                    placeholder = { Text("BNZ-4821 or paste invite link") },
                                     singleLine = true,
                                     modifier = Modifier.fillMaxWidth(),
                                     colors = OutlinedTextFieldDefaults.colors(
@@ -357,7 +435,7 @@ fun BounzePartyScreen(
                                         if (ok) {
                                             onShowToast("Joining BOUNZE! Party...")
                                         } else {
-                                            onShowToast("Paste a valid invite link or IP:PORT from the host.")
+                                            onShowToast("Enter a nearby Party Code (e.g. BNZ-4821) or paste a Party invite link.")
                                         }
                                     },
                                     containerColor = Color(0xFF7CD4FF),
@@ -395,110 +473,10 @@ fun BounzePartyScreen(
                         hostCard(Modifier.fillMaxWidth())
                         joinCard(Modifier.fillMaxWidth())
                     }
-
-                    // BOUNZE! DROP — Instant Local Track File + Synced LRC Sharing Card!
-                    if (currentTrack != null && LocalTrackLrcSharer.isLocalShareableTrack(currentTrack)) {
-                        OrngCard(containerColor = Color(0xFFFFD84D)) {
-                            Column(
-                                modifier = Modifier.fillMaxWidth().padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    OrngPillBadge(
-                                        text = "BOUNZE! DROP · TRACK + LRC",
-                                        bgColor = Color(0xFF111111),
-                                        contentColor = Color(0xFFFFD84D),
-                                        useMono = true
-                                    )
-                                    OrngPillBadge(
-                                        text = if (currentLrcText.isNotBlank()) "LRC READY" else "AUDIO ONLY",
-                                        bgColor = Color(0xFFFFFBF0),
-                                        contentColor = Color(0xFF111111),
-                                        useMono = true
-                                    )
-                                }
-                                Text(
-                                    text = "Share \"${currentTrack.title}\" + Synced LRC",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
-                                    ),
-                                    color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Send your local audio file together with its synced .LRC lyrics to any friend via Quick Share, Telegram, or a 1-file .bounzepack bundle!",
-                                    style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
-                                    color = Color(0xFF181A24)
-                                )
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(9.dp)
-                                ) {
-                                    BrutalMechanicalButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(
-                                                    context = context,
-                                                    track = currentTrack,
-                                                    lrcText = currentLrcText,
-                                                    offsetMs = currentLrcOffsetMs
-                                                )
-                                                onShowToast(res.getOrElse { it.localizedMessage ?: "Share failed" })
-                                            }
-                                        },
-                                        containerColor = Color(0xFFCCFF00),
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 8.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                                            Text(
-                                                text = "AUDIO + .LRC",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                                color = Color(0xFF111111),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                    BrutalMechanicalButton(
-                                        onClick = {
-                                            scope.launch {
-                                                val res = LocalTrackLrcSharer.sharePortableBounzePack(
-                                                    context = context,
-                                                    track = currentTrack,
-                                                    lrcText = currentLrcText,
-                                                    offsetMs = currentLrcOffsetMs
-                                                )
-                                                onShowToast(res.getOrElse { it.localizedMessage ?: "Bundle failed" })
-                                            }
-                                        },
-                                        containerColor = Color(0xFFFFFBF0),
-                                        modifier = Modifier.weight(1f),
-                                        contentPadding = PaddingValues(vertical = 11.dp, horizontal = 8.dp)
-                                    ) {
-                                        Text(
-                                            text = ".BOUNZEPACK",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111),
-                                            maxLines = 1,
-                                            softWrap = false
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
                 }
             }
         } else {
-            // LIVE ACTIVE BOUNZE! PARTY ROOM (Host or Guest) — Responsive 2-Pane Split on Tablets!
+            // LIVE ACTIVE BOUNZE! PARTY ROOM (Host or Guest) — Responsive 2-Pane Split on Tablets
             val leftStageContent: @Composable (Modifier) -> Unit = { mod ->
                 Column(
                     modifier = mod,
@@ -571,14 +549,14 @@ fun BounzePartyScreen(
                                 )
                                 Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                     Text(
-                                        text = partyState.hostEndpoint,
-                                        style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        text = "CODE: ${partyState.roomCode}",
+                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Friends on same Wi-Fi/hotspot paste this IP:PORT or scan QR!",
+                                        text = "Friends on the same Wi-Fi see your Party automatically, or they can scan this QR / enter the code!",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF334155)
                                     )
@@ -608,7 +586,7 @@ fun BounzePartyScreen(
                                                 .clickable {
                                                     val share = Intent(Intent.ACTION_SEND).apply {
                                                         type = "text/plain"
-                                                        putExtra(Intent.EXTRA_TEXT, "Join my BOUNZE! Party (${partyState.roomCode}): ${partyState.inviteDeepLink}  |  Direct Wi-Fi: ${partyState.hostEndpoint}")
+                                                        putExtra(Intent.EXTRA_TEXT, "Join my BOUNZE! Party (${partyState.roomCode}): ${partyState.inviteDeepLink}")
                                                     }
                                                     context.startActivity(Intent.createChooser(share, "Invite Friends to BOUNZE! Party"))
                                                 }
@@ -648,7 +626,7 @@ fun BounzePartyScreen(
                         }
                     }
 
-                    // Connected Party Crew with Official Animated Bounzy Avatars!
+                    // Connected Party Crew with Official Animated Bounzy Avatars
                     OrngCard(containerColor = tokens.palette.surface) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -702,7 +680,7 @@ fun BounzePartyScreen(
                     modifier = mod,
                     verticalArrangement = Arrangement.spacedBy(12.dp)
                 ) {
-                    // Synced Now Playing Stage + Live Reactions + Guest Save Local Track + LRC!
+                    // Synced Now Playing Stage + Live Reactions + Guest Save Local Track + LRC
                     OrngCard(containerColor = tokens.palette.surface) {
                         Column(
                             modifier = Modifier.fillMaxWidth().padding(14.dp),
@@ -787,7 +765,7 @@ fun BounzePartyScreen(
                                 }
                             }
 
-                            // Guest 1-Tap Save Host's Local Track + Synced LRC directly over Wi-Fi!
+                            // Guest 1-Tap Save Host's Local Track + Synced LRC directly over Wi-Fi
                             if (partyState.role == BounzePartyRole.GUEST && partyState.nowPlaying.isLocalStreamable) {
                                 BrutalMechanicalButton(
                                     onClick = {

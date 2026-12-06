@@ -297,7 +297,7 @@ fun BounzeSplashScreen(
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
 
-        // Trampoline Drop-In Entrance with Elastic Bounce + Landing Impact Ripple!
+        // Trampoline Drop-In Entrance with Elastic Bounce + Landing Impact Ripple
         launch {
             heroDropY.animateTo(
                 targetValue = 0f,
@@ -518,7 +518,7 @@ fun BounzeSplashScreen(
                                 drawPath(dPath, Color(0xFF111111).copy(alpha = alpha), style = Stroke(1.9.dp.toPx()))
                             }
                             1 -> {
-                                // Mini flying vinyl record confetti!
+                                // Mini flying vinyl record confetti
                                 drawCircle(Color(0xFF111111).copy(alpha = alpha), radius = sz * 0.85f, center = Offset(px, py))
                                 drawCircle(cCol.copy(alpha = alpha), radius = sz * 0.36f, center = Offset(px, py))
                             }
@@ -673,7 +673,7 @@ fun BounzeSplashScreen(
                     }
                 }
 
-                // ICONIC KINETIC CENTER STAGE: Spinning 180g Turntable + Pivoting Tonearm + 9-Bar Spectrum + Interactive Bounzy Show!
+                // ICONIC KINETIC CENTER STAGE: Spinning 180g Turntable + Pivoting Tonearm + 9-Bar Spectrum + Interactive Bounzy Show
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 14.dp else 18.dp),
@@ -690,7 +690,7 @@ fun BounzeSplashScreen(
                         modifier = Modifier.size(stageBoxSize),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Spinning 180g Black Vinyl Turntable + Pivoting Tonearm + 9-Bar Stereo Spectrum Arch!
+                        // Spinning 180g Black Vinyl Turntable + Pivoting Tonearm + 9-Bar Stereo Spectrum Arch
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val c = Offset(size.width * 0.5f, size.height * 0.46f)
                             val vinylR = size.minDimension * 0.42f
@@ -739,7 +739,7 @@ fun BounzeSplashScreen(
                             drawCircle(color = Color(0xFFFFD84D), radius = vinylR * 0.34f, center = c)
                             drawCircle(color = Color(0xFF111111), radius = vinylR * 0.34f, center = c, style = Stroke(2.4.dp.toPx()))
 
-                            // Live Pivoting Brushed Aluminum Turntable Tonearm swinging smoothly onto the record!
+                            // Live Pivoting Brushed Aluminum Turntable Tonearm swinging smoothly onto the record
                             val pivot = Offset(size.width * 0.86f, size.height * 0.16f)
                             val armAngleDeg = 16f + (progress.value.coerceIn(0f, 1f) * 18f)
                             rotate(degrees = armAngleDeg, pivot = pivot) {
@@ -1013,7 +1013,7 @@ fun BounzeSplashScreen(
                         }
                     }
 
-                    // Staggered Interactive Pop-Art Kinetic Wordmark: Tap ANY tile in B O U N Z E ! to pop it!
+                    // Staggered Interactive Pop-Art Kinetic Wordmark: Tap ANY tile in B O U N Z E ! to pop it
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 4.dp else 5.dp),
                         verticalAlignment = Alignment.CenterVertically

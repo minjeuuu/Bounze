@@ -69,9 +69,9 @@ private data class PaletteQuickAction(
 
 /**
  * Floating Brutalist Command Bar / Quick-Action Palette:
- * - Triggered via long-press on bottom dock or swipe-up gesture.
- * - Detects YouTube links, video IDs, and direct HLS/DASH/audio stream URLs for 1-tap native launch.
- * - Supports live filtering & keyboard Go execution across songs, themes, EQ presets, sleep timers,
+ * Triggered via long-press on bottom dock or swipe-up gesture.
+ * Detects YouTube links, video IDs, and direct HLS/DASH/audio stream URLs for 1-tap native launch.
+ * Supports live filtering & keyboard Go execution across songs, themes, EQ presets, sleep timers,
  *   and Creative Lab tools.
  */
 @OptIn(ExperimentalLayoutApi::class)

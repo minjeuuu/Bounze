@@ -165,7 +165,7 @@ fun LaunchWalkthroughScreen(
                 .fillMaxSize()
                 .widthIn(max = 860.dp)
         ) {
-            // 1. SOLID NEO-BRUTALIST HEADER WITH INTERACTIVE STEP PILLS
+            // 1. solid neo-brutalist header with interactive step pills
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -272,7 +272,7 @@ fun LaunchWalkthroughScreen(
                 )
             }
 
-            // 2. INTERACTIVE STEP STAGE
+            // 2. interactive step stage
             AnimatedContent(
                 targetState = step,
                 transitionSpec = {
@@ -329,7 +329,7 @@ fun LaunchWalkthroughScreen(
                 }
             }
 
-            // 3. SOLID BOTTOM NAVIGATION BAR
+            // 3. solid bottom navigation bar
             Column(
                 modifier = Modifier
                     .fillMaxWidth()

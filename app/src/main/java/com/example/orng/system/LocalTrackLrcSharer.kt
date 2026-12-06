@@ -45,7 +45,7 @@ data class ImportedBounzePack(
 )
 
 /**
- * BOUNZE! Drop — Share Local Audio Track Files + Synced LRC Lyrics to Other Users!
+ * BOUNZE! Drop — Share Local Audio Track Files + Synced LRC Lyrics to Other Users
  *
  * Supports TWO real-world sharing workflows:
  * 1. [shareTrackAndLrcFiles]: Sends BOTH the actual local audio file (MP3/FLAC/M4A/WAV)
@@ -53,7 +53,7 @@ data class ImportedBounzePack(
  *    Android `ACTION_SEND_MULTIPLE` (works with Quick Share, Nearby Share, Telegram, WhatsApp, etc.).
  * 2. [sharePortableBounzePack]: Packages Audio + Synced LRC + Translations + Offset metadata
  *    into a single portable `.bounzepack` ZIP bundle that another BOUNZE! user can tap to
- *    auto-import straight into their library with lyrics already synced!
+ * auto-import straight into their library with lyrics already synced
  */
 object LocalTrackLrcSharer {
 
@@ -127,7 +127,7 @@ object LocalTrackLrcSharer {
     }
 
     /**
-     * Shares BOTH the local audio track file AND its synced `.lrc` file via Android Share Sheet!
+     * Shares BOTH the local audio track file AND its synced `.lrc` file via Android Share Sheet
      */
     suspend fun shareTrackAndLrcFiles(
         context: Context,
@@ -146,7 +146,7 @@ object LocalTrackLrcSharer {
             val baseName = sanitizeFileName("${track.artist} - ${track.title}")
             val ext = detectExtension(track)
             val audioFile = File(shareDir, "$baseName.$ext")
-            // Embed COMPLETE tags (ID3v2.3 / FLAC Vorbis) + Cover Art + Synced LRC directly into the audio file (< 25ms)!
+            // Embed COMPLETE tags (ID3v2.3 / FLAC Vorbis) + Cover Art + Synced LRC directly into the audio file (< 25ms)
             val taggedSummary = BounzeAudioTagWriter.writeCompleteTaggedAudio(
                 context = context,
                 track = track,
@@ -202,7 +202,7 @@ object LocalTrackLrcSharer {
 
     /**
      * Packages Audio + Synced LRC + Translations + Offset into a single 1-file `.bounzepack` bundle
-     * that any BOUNZE! user can tap to import track + lyrics together in 1 click!
+     * that any BOUNZE! user can tap to import track + lyrics together in 1 click
      */
     suspend fun sharePortableBounzePack(
         context: Context,
@@ -298,7 +298,7 @@ object LocalTrackLrcSharer {
 
     /**
      * Saves an audio byte stream + optional LRC directly into `Music/BOUNZE_Shared` and returns the
-     * saved MediaStore/file URI so the receiver can play it immediately offline!
+     * saved MediaStore/file URI so the receiver can play it immediately offline
      */
     suspend fun saveReceivedTrackAndLrc(
         context: Context,
@@ -399,7 +399,7 @@ object LocalTrackLrcSharer {
     }
 
     /**
-     * Imports a `.bounzepack` file received from another user via Share Sheet / File Manager!
+     * Imports a `.bounzepack` file received from another user via Share Sheet / File Manager
      */
     suspend fun importBounzePackUri(context: Context, packUri: Uri): ImportedBounzePack? = withContext(Dispatchers.IO) {
         runCatching {

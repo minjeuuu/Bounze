@@ -713,7 +713,7 @@ fun NowPlayingSheet(
         }
     }
 
-    // ZERO-CROP UP NEXT QUEUE MODAL
+    // Zero-crop up next queue modal
     if (showQueueDialog) {
         var newPlName by remember { mutableStateOf("") }
         BounzeFullBleedDialog(onDismissRequest = { showQueueDialog = false }, lightStatusBarIcons = true) {
@@ -810,7 +810,7 @@ fun NowPlayingSheet(
         }
     }
 
-    // ZERO-CROP BOOKMARK STUDIO MODAL
+    // Zero-crop bookmark studio modal
     if (showBookmarkDialog && track != null) {
         var note by remember { mutableStateOf("") }
         val quickTags = remember { listOf("Chorus", "Drop", "Bridge", "Solo", "Favorite Line", "Outro") }

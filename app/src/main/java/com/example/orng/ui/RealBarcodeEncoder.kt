@@ -158,9 +158,7 @@ object RealBarcodeEncoder {
         }
     }
 
-    // =========================================================================
     // ISO/IEC 18004 QR CODE ENCODER (Byte Mode, Error Correction Level L, V1-V6)
-    // =========================================================================
 
     private data class QrVersionSpec(
         val version: Int,
@@ -171,7 +169,7 @@ object RealBarcodeEncoder {
         val alignmentCenters: IntArray
     )
 
-    // Single-block EC-L versions (Versions 1..5) cover up to 106 UTF-8 bytes cleanly!
+    // Single-block EC-L versions (Versions 1..5) cover up to 106 UTF-8 bytes cleanly
     private val QR_SPECS = listOf(
         QrVersionSpec(1, 21, 26, 7, 19, intArrayOf()),
         QrVersionSpec(2, 25, 44, 10, 34, intArrayOf(6, 18)),
@@ -566,7 +564,7 @@ fun RealCode128Barcode(
 }
 
 /**
- * Composable real ISO/IEC 18004 QR Code Matrix — genuinely scannable by phone cameras!
+ * Composable real ISO/IEC 18004 QR Code Matrix — genuinely scannable by phone cameras
  */
 @Composable
 fun RealQrCodeMatrix(

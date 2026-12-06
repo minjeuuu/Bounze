@@ -79,11 +79,11 @@ data class HighResVideoPackage(
 
 /**
  * High-Resolution (720p / 1080p60 / 1440p / 4K) Video Stream Engine for BOUNZE!:
- * - Extracts all adaptive video-only (`H.264 / VP9 / AV1`) and audio-only (`AAC / Opus`)
+ * Extracts all adaptive video-only (`H.264 / VP9 / AV1`) and audio-only (`AAC / Opus`)
  *   variants from InnerTube `/youtubei/v1/player` JSON.
- * - Registers per-URL User-Agent bindings in [StreamUserAgentRegistry] so every HD chunk
+ * Registers per-URL User-Agent bindings in [StreamUserAgentRegistry] so every HD chunk
  *   passes `googlevideo.com` verification cleanly.
- * - Builds a Media3 [MergingMediaSource] pairing the chosen HD/4K video stream with the
+ * Builds a Media3 [MergingMediaSource] pairing the chosen HD/4K video stream with the
  *   highest-bitrate audio stream, or an instant-max-bitrate [HlsMediaSource] when HLS is used.
  */
 @OptIn(UnstableApi::class)
@@ -237,7 +237,7 @@ object HighResVideoStreamEngine {
         val chosenAudio = selectBestAudioVariant(pkg)
 
         // Priority 1: Adaptive MergingMediaSource for ANY resolution (480p / 720p / 1080p60 / 1440p / 4K)
-        // Always merges chosenVideo + chosenAudio so selecting 480p or lower NEVER produces silent video!
+        // Always merges chosenVideo + chosenAudio so selecting 480p or lower never produces silent video
         if (chosenVideo != null && chosenAudio != null) {
             val videoItem = MediaItem.Builder()
                 .setUri(Uri.parse(chosenVideo.url))

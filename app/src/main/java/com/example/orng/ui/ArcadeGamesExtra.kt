@@ -76,7 +76,7 @@ import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.random.Random
 
-// --- Pure helpers ---
+// Pure helpers
 
 data class BlockShape(
     val id: String,
@@ -322,9 +322,7 @@ private fun BlastBannerPop(
     }
 }
 
-// =========================================================================
-// 6. BLOCK BLAST 8x8 — SHATTER PARTICLES + MICRO-SHAKE + 18 SHAPES + NONSTOP WAVES
-// =========================================================================
+// 6. block blast 8x8 — shatter particles + micro-shake + 18 shapes + nonstop waves
 
 @Composable
 fun BlockBlastGame(
@@ -504,7 +502,7 @@ fun BlockBlastGame(
             triggerBoardShake(14f)
         } else if (cleared > 0 && remainingFilled <= 6) {
             val candidateWave = generateBlockBlastWaveBoard(workingBoard)
-            // Only drop new wave blocks if remaining tray pieces (or fresh tray) can still fit!
+            // Only drop new wave blocks if remaining tray pieces (or fresh tray) can still fit
             val canFitAfterWave = trayWasEmptied || anyBlockBlastMovePossible(candidateWave, nextTray)
             if (canFitAfterWave) {
                 wave++
@@ -919,9 +917,7 @@ fun BlockBlastGame(
     }
 }
 
-// =========================================================================
-// 7. PASTEL TETRIS (10x18 — ZERO CONTROLLERS · PURE SILKY TOUCH + 500MS LOCK DELAY)
-// =========================================================================
+// 7. pastel tetris (10x18 — zero controllers · pure silky touch + 500ms lock delay)
 
 private data class TetrisPiece(val id: Int, val cells: List<Pair<Int, Int>>, val colorIdx: Int)
 
@@ -1211,7 +1207,7 @@ fun PastelTetrisGame(
         gameOver = false
     }
 
-    // Smooth gravity loop with piece-identity guarded lock-delay so hard-drop / swaps never lock the NEXT piece!
+    // Smooth gravity loop with piece-identity guarded lock-delay so hard-drop / swaps never lock the NEXT piece
     LaunchedEffect(paused, gameOver, level) {
         while (!paused && !gameOver) {
             val tickMs = (620L - (level - 1) * 52L).coerceAtLeast(155L)
@@ -1331,10 +1327,10 @@ fun PastelTetrisGame(
                                 detectTapGestures(onTap = { rotateWithWallKick() })
                             }
                             // Pure Precision Drag Engine:
-                            // - Smooth 1:1 horizontal column slide
-                            // - Slow drag down = soft drop
-                            // - Brisk flick down = hard drop (velocity-gated)
-                            // - Swipe up = HOLD swap
+                            // Smooth 1:1 horizontal column slide
+                            // Slow drag down = soft drop
+                            // Brisk flick down = hard drop (velocity-gated)
+                            // Swipe up = HOLD swap
                             .pointerInput(Unit) {
                                 var startCol = 0
                                 var totalDragX = 0f
@@ -1607,9 +1603,7 @@ private fun TetrisPreviewBox(
     }
 }
 
-// =========================================================================
 // 8. BEAT BRICK BREAKER (60/120 FPS + Multi-Wave Formations + Fireball & Powerups)
-// =========================================================================
 
 @Composable
 fun BeatBrickBreakerGame(
@@ -1870,7 +1864,7 @@ fun BeatBrickBreakerGame(
                     }
                 }
 
-                // Endless Wave Escalation when all bricks are smashed!
+                // Endless Wave Escalation when all bricks are smashed
                 if (bricks.isEmpty() && !ended) {
                     view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                     val clearedWave = wave

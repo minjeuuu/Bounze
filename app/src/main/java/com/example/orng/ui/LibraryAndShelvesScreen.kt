@@ -422,7 +422,7 @@ private fun formatTotalRuntime(tracks: List<TrackEntity>): String {
 /**
  * Zero-Crop Full-Bleed Modal Top Header:
  * Extends the solid `headerBg` color seamlessly behind the status bar and camera punch-hole
- * using `rememberSafeEdgeTopPadding()` so modals NEVER show a sudden top crop.
+ * using `rememberSafeEdgeTopPadding()` so modals never show a sudden top crop.
  */
 @Composable
 private fun LibraryModalHeader(
@@ -863,7 +863,7 @@ fun LibraryAndShelvesScreen(
                             }
                         }
                     } else {
-                        // Clean 6-Tab Neo-Brutalist Filing Index: 1 crisp 6-column hardware strip on tablets, 2x3 on phones!
+                        // Clean 6-Tab Neo-Brutalist Filing Index: 1 crisp 6-column hardware strip on tablets, 2x3 on phones
                         item {
                             val allIndexTabs = listOf(
                                 Triple("01", "ALL", Color(0xFFCCFF00)),
@@ -2450,7 +2450,7 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // ZERO-CROP FULL-BLEED LIBRARY OPTIONS MODAL
+    // zero-CROP full-BLEED LIBRARY OPTIONS MODAL
     if (showListOptionsDialog) {
         BounzeFullBleedDialog(onDismissRequest = { showListOptionsDialog = false }, lightStatusBarIcons = true) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -2829,7 +2829,7 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // ZERO-CROP FULL-BLEED LIBRARY SWEEPER MODAL
+    // zero-CROP full-BLEED LIBRARY SWEEPER MODAL
     if (showSweeperDialog) {
         val duplicateGroups = remember(cleanTracks) {
             cleanTracks.groupBy { "${it.title.trim().lowercase(Locale.US)}::${it.artist.trim().lowercase(Locale.US)}" }
@@ -2943,7 +2943,7 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // ZERO-CROP FULL-BLEED ADD TO PLAYLIST PICKER
+    // zero-CROP full-BLEED ADD TO PLAYLIST PICKER
     if (showBatchPlaylistPicker) {
         BounzeFullBleedDialog(onDismissRequest = { showBatchPlaylistPicker = false }, lightStatusBarIcons = true) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {
@@ -3019,7 +3019,7 @@ fun LibraryAndShelvesScreen(
         )
     }
 
-    // ZERO-CROP FULL-BLEED NEW PLAYLIST MIX MODAL
+    // zero-CROP full-BLEED NEW PLAYLIST MIX MODAL
     if (showCreatePlaylistDialog) {
         var newName by remember { mutableStateOf("") }
         var selectedIds by remember { mutableStateOf(selectedTrackIds) }
@@ -3095,7 +3095,7 @@ fun LibraryAndShelvesScreen(
         }
     }
 
-    // ZERO-CROP FULL-BLEED BATCH TAG FOLDER MODAL
+    // zero-CROP full-BLEED BATCH TAG FOLDER MODAL
     batchTagFolderTarget?.let { folder ->
         val moodOptions = listOf("Cozy", "Focus", "Dreamy", "Hype", "Midnight", "Retro", "Workout", "Chill")
         BounzeFullBleedDialog(onDismissRequest = { batchTagFolderTarget = null }, lightStatusBarIcons = true) {
@@ -3822,7 +3822,7 @@ private fun FastAlphabetScroller(
     var isDragging by remember { mutableStateOf(false) }
     var railHeightPx by remember { mutableIntStateOf(1) }
 
-    // Auto-dismiss magnifying bubble cleanly after tap so it never gets stuck on screen!
+    // Auto-dismiss magnifying bubble cleanly after tap so it never gets stuck on screen
     LaunchedEffect(activeLetter, isDragging) {
         if (activeLetter != null && !isDragging) {
             kotlinx.coroutines.delay(700L)
@@ -3959,7 +3959,7 @@ private fun FastAlphabetScroller(
                                     color = if (selected) Color(0xFF111111) else tokens.palette.ink
                                 )
                             } else {
-                                // Clean minimalist dot for empty letters so available letters pop crisply!
+                                // Clean minimalist dot for empty letters so available letters pop crisply
                                 Box(
                                     modifier = Modifier
                                         .size(2.5.dp)
@@ -4246,7 +4246,7 @@ private fun LazyListScope.RenderLazyShelfCabinet(
         }
     }
 
-    // 2. Empty shelf message OR Lazy row-by-row 3D Hardcover Bookshelf (ZERO Constraints overflow or OOM!)
+    // 2. Empty shelf message OR Lazy row-by-row 3D Hardcover Bookshelf (zero Constraints overflow or OOM!)
     if (bookRows.isEmpty()) {
         item(key = "${keyPrefix}_empty") {
             val tokens = LocalOrngTokens.current
@@ -4987,8 +4987,8 @@ private fun PastelBentoCard(
                         }
                     }
 
-                    // Crisp floating Neo-Brutal Play button bottom-right for Albums/Folders ONLY
-                    // (NEVER overlap Play buttons inside Artist portraits so artist faces stay 100% clean!)
+                    // Crisp floating Neo-Brutal Play button bottom-right for Albums/Folders only
+                    // (never overlap Play buttons inside Artist portraits so artist faces stay 100% clean!)
                     if (!isArtistMode) {
                         Box(
                             modifier = Modifier
@@ -5240,7 +5240,6 @@ internal fun TrackRowCard(
                         .height(2.4.dp)
                         .background(Color(0xFF111111))
                 )
-                val shareTrackWithLrc = LocalShareTrackWithLrc.current
                 val openBounzeDrop = LocalOpenBounzeDrop.current
                 Column(
                     modifier = Modifier
@@ -5250,23 +5249,13 @@ internal fun TrackRowCard(
                 ) {
                     buildList {
                         if (track.isLocalFile && openBounzeDrop != null) {
-                            add(Triple("BOUNZE! It (Instant Throw + Tags + LRC)", Icons.Rounded.Bolt, Color(0xFFCCFF00)) to {
+                            add(Triple("BOUNZE! It (Throw / Share + Tags & LRC)", Icons.Rounded.Bolt, Color(0xFFCCFF00)) to {
                                 menuOpen = false
                                 openBounzeDrop(track)
                             })
                         }
                         add(Triple("Play Next in Queue", Icons.Rounded.PlaylistAdd, Color(0xFFFFD84D)) to { menuOpen = false; onPlayNext() })
                         add(Triple("Add to End of Queue", Icons.Rounded.QueueMusic, Color(0xFF7CD4FF)) to { menuOpen = false; onAddToQueue() })
-                        if (track.isLocalFile && shareTrackWithLrc != null) {
-                            add(Triple("Quick Share Tagged Audio + .LRC", Icons.Rounded.Share, Color(0xFF8CFF9B)) to {
-                                menuOpen = false
-                                shareTrackWithLrc(track, false)
-                            })
-                            add(Triple("Share Portable .bounzepack", Icons.Rounded.Folder, Color(0xFFC7B8FF)) to {
-                                menuOpen = false
-                                shareTrackWithLrc(track, true)
-                            })
-                        }
                         add(
                             Triple(
                                 if (track.isFavorite) "Remove from Favorites" else "Add to Favorites",
@@ -5319,7 +5308,7 @@ internal fun TrackRowCard(
         }
     }
 
-    // ZERO-CROP FULL-BLEED DELETE TRACK MODAL
+    // zero-CROP full-BLEED DELETE TRACK MODAL
     if (confirmDelete) {
         BounzeFullBleedDialog(onDismissRequest = { confirmDelete = false }, lightStatusBarIcons = true) {
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {

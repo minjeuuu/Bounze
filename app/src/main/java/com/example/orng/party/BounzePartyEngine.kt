@@ -2,6 +2,9 @@ package com.example.orng.party
 
 import android.content.Context
 import android.net.Uri
+import android.net.nsd.NsdManager
+import android.net.nsd.NsdServiceInfo
+import android.net.wifi.WifiManager
 import com.example.orng.data.TrackEntity
 import com.example.orng.system.ImportedBounzePack
 import com.example.orng.system.LocalTrackLrcSharer
@@ -24,14 +27,19 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.InputStreamReader
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.InetAddress
+import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.ServerSocket
 import java.net.Socket
 import java.net.URL
 import java.util.Locale
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.CopyOnWriteArrayList
 import java.util.concurrent.atomic.AtomicReference
 import kotlin.math.abs
@@ -85,10 +93,20 @@ data class BounzePartyNowPlaying(
     val lrcOffsetMs: Long = 0L
 )
 
+data class BounzeDiscoveredParty(
+    val roomCode: String,
+    val hostName: String,
+    val hostMoodKey: String,
+    val trackTitle: String,
+    val endpoint: String,
+    val memberCount: Int = 1,
+    val lastSeenMs: Long = System.currentTimeMillis()
+)
+
 data class BounzePartyState(
     val role: BounzePartyRole = BounzePartyRole.IDLE,
     val roomCode: String = "",
-    val hostEndpoint: String = "", // e.g. 192.168.1.12:49182
+    val hostEndpoint: String = "",
     val inviteDeepLink: String = "",
     val myName: String = "Bounzer",
     val myMoodKey: String = "UPBEAT_PARTY_JUMP",
@@ -97,6 +115,7 @@ data class BounzePartyState(
     val members: List<BounzePartyMember> = emptyList(),
     val sharedQueue: List<BounzePartyQueueItem> = emptyList(),
     val reactions: List<BounzePartyReaction> = emptyList(),
+    val discoveredParties: List<BounzeDiscoveredParty> = emptyList(),
     val statusMessage: String = "",
     val isConnected: Boolean = false,
     val lastSyncDriftMs: Long = 0L
@@ -119,13 +138,13 @@ interface BounzePartyGuestCallbacks {
 /**
  * BOUNZE! PARTY — Real Live Collaborative Listening Jam Engine (like Spotify Jam, built for BOUNZE!).
  *
- * Works with ZERO accounts or subscriptions over local Wi-Fi / Hotspot via an embedded zero-dependency
+ * Works with zero accounts or subscriptions over local Wi-Fi / Hotspot via an embedded zero-dependency
  * HTTP/JSON + Local Audio Streamer ServerSocket:
- * - Host broadcasts live playback state, shared queue, Bounzy crew avatars, floating reaction stamps,
- *   AND streams local audio files + synced `.lrc` lyrics directly to friends' phones over `/stream` & `/lrc`!
- * - Guests join via Scannable QR Code, `bounze://party/...` Deep Link, or Host IP:Port code, stay
+ * Host broadcasts live playback state, shared queue, Bounzy crew avatars, floating reaction stamps,
+ * AND streams local audio files + synced `.lrc` lyrics directly to friends' phones over `/stream` & `/lrc`
+ * Guests join via Scannable QR Code, `bounze://party/...` Deep Link, or Host IP:Port code, stay
  *   drift-locked within ~180ms, add tracks to the live shared queue, react live, and can save the
- *   host's local track + synced LRC straight to their library in 1 tap!
+ * host's local track + synced LRC straight to their library in 1 tap
  */
 object BounzePartyEngine {
 
@@ -133,10 +152,21 @@ object BounzePartyEngine {
     private val _state = MutableStateFlow(BounzePartyState())
     val state: StateFlow<BounzePartyState> = _state.asStateFlow()
 
+    private const val PARTY_DISCOVERY_PORT = 49189
+    private const val PARTY_NSD_TYPE = "_bounzeparty._tcp."
+
     private val myId = UUID.randomUUID().toString().take(8)
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var guestPollJob: Job? = null
+    private var hostBeaconJob: Job? = null
+    private var discoveryJob: Job? = null
+    private var discoverySocket: DatagramSocket? = null
+    private var multicastLock: WifiManager.MulticastLock? = null
+    private var nsdManagerRef: NsdManager? = null
+    private var nsdRegListener: NsdManager.RegistrationListener? = null
+    private var nsdDiscListener: NsdManager.DiscoveryListener? = null
+    private val discoveredPartiesMap = ConcurrentHashMap<String, BounzeDiscoveredParty>()
 
     private val hostTrackRef = AtomicReference<TrackEntity?>(null)
     private val hostLrcRef = AtomicReference<String>("")
@@ -158,25 +188,206 @@ object BounzePartyEngine {
         guestCallbacks = cb
     }
 
+    private fun isPrivateRfc1918(ip: String): Boolean {
+        if (ip.startsWith("192.168.") || ip.startsWith("10.")) return true
+        if (ip.startsWith("172.")) {
+            val second = ip.split('.').getOrNull(1)?.toIntOrNull() ?: return false
+            return second in 16..31
+        }
+        return false
+    }
+
+    private fun interfacePriority(name: String): Int {
+        val low = name.lowercase(Locale.US)
+        return when {
+            low.startsWith("rmnet") || low.startsWith("ccmni") || low.startsWith("tun") ||
+                low.startsWith("ppp") || low.startsWith("dummy") || low == "lo" -> -1
+            low.startsWith("wlan") -> 100
+            low.startsWith("ap") || low.startsWith("swlan") || low.startsWith("softap") -> 95
+            low.startsWith("p2p") -> 80
+            low.startsWith("eth") -> 70
+            else -> 20
+        }
+    }
+
     fun getLocalWifiIp(): String {
+        var bestIp = "127.0.0.1"
+        var bestScore = -1
         runCatching {
             val ifaces = NetworkInterface.getNetworkInterfaces()
             while (ifaces != null && ifaces.hasMoreElements()) {
                 val ni = ifaces.nextElement()
                 if (!ni.isUp || ni.isLoopback) continue
+                val prio = interfacePriority(ni.name.orEmpty())
+                if (prio < 0) continue
                 val addrs = ni.inetAddresses
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress) {
                         val ip = addr.hostAddress.orEmpty()
-                        if (ip.startsWith("192.168.") || ip.startsWith("10.") || ip.startsWith("172.")) {
-                            return ip
+                        if (isPrivateRfc1918(ip)) {
+                            val bonus = if (ip.startsWith("192.168.")) 10 else 0
+                            val score = prio + bonus
+                            if (score > bestScore) {
+                                bestScore = score
+                                bestIp = ip
+                            }
                         }
                     }
                 }
             }
         }
-        return "127.0.0.1"
+        return bestIp
+    }
+
+    fun getActiveBroadcastAddresses(): List<InetAddress> {
+        val out = LinkedHashSet<InetAddress>()
+        runCatching {
+            val ifaces = NetworkInterface.getNetworkInterfaces()
+            while (ifaces != null && ifaces.hasMoreElements()) {
+                val ni = ifaces.nextElement()
+                if (!ni.isUp || ni.isLoopback) continue
+                if (interfacePriority(ni.name.orEmpty()) < 0) continue
+                for (ia in ni.interfaceAddresses) {
+                    val addr = ia.address
+                    val bcast = ia.broadcast
+                    if (addr is Inet4Address && bcast != null && isPrivateRfc1918(addr.hostAddress.orEmpty())) {
+                        out.add(bcast)
+                    }
+                }
+            }
+        }
+        runCatching { out.add(InetAddress.getByName("255.255.255.255")) }
+        return out.toList()
+    }
+
+    private fun acquireMulticast(context: Context) {
+        if (multicastLock?.isHeld == true) return
+        runCatching {
+            val wm = context.applicationContext.getSystemService(Context.WIFI_SERVICE) as? WifiManager
+            multicastLock = wm?.createMulticastLock("bounze_party_mcast")?.apply {
+                setReferenceCounted(false)
+                acquire()
+            }
+        }
+    }
+
+    private fun releaseMulticast() {
+        runCatching {
+            if (multicastLock?.isHeld == true) multicastLock?.release()
+        }
+        multicastLock = null
+    }
+
+    fun startNearbyPartyDiscovery(context: Context) {
+        if (discoveryJob?.isActive == true) return
+        acquireMulticast(context)
+        val appCtx = context.applicationContext
+        runCatching {
+            val nsd = appCtx.getSystemService(Context.NSD_SERVICE) as? NsdManager
+            nsdManagerRef = nsd
+            if (nsd != null && nsdDiscListener == null) {
+                val listener = object : NsdManager.DiscoveryListener {
+                    override fun onDiscoveryStarted(regType: String) {}
+                    override fun onServiceFound(service: NsdServiceInfo) {
+                        if (!service.serviceType.contains("bounzeparty")) return
+                        runCatching {
+                            nsd.resolveService(service, object : NsdManager.ResolveListener {
+                                override fun onResolveFailed(si: NsdServiceInfo, err: Int) {}
+                                override fun onServiceResolved(si: NsdServiceInfo) {
+                                    val hostIp = si.host?.hostAddress.orEmpty()
+                                    val port = si.port
+                                    if (hostIp.isBlank() || port <= 0) return
+                                    val attrs = si.attributes
+                                    val code = attrs["code"]?.toString(Charsets.UTF_8)
+                                        ?: si.serviceName.removePrefix("BOUNZE_").take(10)
+                                    val hostName = attrs["host"]?.toString(Charsets.UTF_8) ?: "Party Host"
+                                    val moodKey = attrs["mood"]?.toString(Charsets.UTF_8) ?: "UPBEAT_PARTY_JUMP"
+                                    val trackTitle = attrs["track"]?.toString(Charsets.UTF_8).orEmpty()
+                                    if (code == _state.value.roomCode && _state.value.role == BounzePartyRole.HOST) return
+                                    discoveredPartiesMap[code] = BounzeDiscoveredParty(
+                                        roomCode = code,
+                                        hostName = hostName,
+                                        hostMoodKey = moodKey,
+                                        trackTitle = trackTitle,
+                                        endpoint = "$hostIp:$port",
+                                        lastSeenMs = System.currentTimeMillis()
+                                    )
+                                    publishDiscoveredParties()
+                                }
+                            })
+                        }
+                    }
+                    override fun onServiceLost(service: NsdServiceInfo) {
+                        val code = service.serviceName.removePrefix("BOUNZE_")
+                        discoveredPartiesMap.remove(code)
+                        publishDiscoveredParties()
+                    }
+                    override fun onDiscoveryStopped(serviceType: String) {}
+                    override fun onStartDiscoveryFailed(serviceType: String, err: Int) {}
+                    override fun onStopDiscoveryFailed(serviceType: String, err: Int) {}
+                }
+                nsdDiscListener = listener
+                nsd.discoverServices(PARTY_NSD_TYPE, NsdManager.PROTOCOL_DNS_SD, listener)
+            }
+        }
+        discoveryJob = scope.launch {
+            runCatching {
+                val sock = DatagramSocket(null).apply {
+                    reuseAddress = true
+                    broadcast = true
+                    soTimeout = 1_100
+                    bind(InetSocketAddress(PARTY_DISCOVERY_PORT))
+                }
+                discoverySocket = sock
+                val buf = ByteArray(1024)
+                while (isActive) {
+                    val pkt = DatagramPacket(buf, buf.size)
+                    runCatching {
+                        sock.receive(pkt)
+                        val obj = JSONObject(String(pkt.data, 0, pkt.length, Charsets.UTF_8))
+                        if (obj.optString("type") == "BOUNZE_PARTY_BEACON") {
+                            val senderId = obj.optString("id")
+                            val code = obj.optString("code")
+                            val port = obj.optInt("port", 0)
+                            val ip = pkt.address?.hostAddress?.takeIf { it.isNotBlank() } ?: obj.optString("ip")
+                            if (senderId != myId && code.isNotBlank() && ip.isNotBlank() && port > 0) {
+                                discoveredPartiesMap[code] = BounzeDiscoveredParty(
+                                    roomCode = code,
+                                    hostName = obj.optString("host", "Party Host").take(20),
+                                    hostMoodKey = obj.optString("mood", "UPBEAT_PARTY_JUMP"),
+                                    trackTitle = obj.optString("track", ""),
+                                    endpoint = "$ip:$port",
+                                    memberCount = obj.optInt("members", 1).coerceAtLeast(1),
+                                    lastSeenMs = System.currentTimeMillis()
+                                )
+                            }
+                        }
+                    }
+                    val now = System.currentTimeMillis()
+                    discoveredPartiesMap.entries.removeIf { now - it.value.lastSeenMs > 6_000L }
+                    publishDiscoveredParties()
+                }
+            }
+        }
+    }
+
+    fun stopNearbyPartyDiscovery() {
+        discoveryJob?.cancel()
+        discoveryJob = null
+        runCatching { discoverySocket?.close() }
+        discoverySocket = null
+        nsdDiscListener?.let { l -> runCatching { nsdManagerRef?.stopServiceDiscovery(l) } }
+        nsdDiscListener = null
+        if (_state.value.role != BounzePartyRole.HOST) {
+            releaseMulticast()
+        }
+    }
+
+    private fun publishDiscoveredParties() {
+        _state.value = _state.value.copy(
+            discoveredParties = discoveredPartiesMap.values.sortedByDescending { it.lastSeenMs }
+        )
     }
 
     private fun generateRoomCode(): String {
@@ -233,10 +444,58 @@ object BounzePartyEngine {
             sharedQueue = queueList.toList(),
             reactions = emptyList(),
             isConnected = sock != null,
-            statusMessage = if (sock != null) "LIVE ON WI-FI · $endpoint" else "LOCAL PARTY READY"
+            statusMessage = if (sock != null) "LIVE PARTY READY · CODE $code" else "LOCAL PARTY READY"
         )
 
         if (sock != null) {
+            acquireMulticast(context)
+            runCatching {
+                val nsd = context.applicationContext.getSystemService(Context.NSD_SERVICE) as? NsdManager
+                nsdManagerRef = nsd
+                if (nsd != null) {
+                    val info = NsdServiceInfo().apply {
+                        serviceName = "BOUNZE_$code"
+                        serviceType = PARTY_NSD_TYPE
+                        setPort(port)
+                        setAttribute("code", code)
+                        setAttribute("host", cleanName)
+                        setAttribute("mood", moodKey)
+                        setAttribute("track", (initialTrack?.title ?: "").take(40))
+                    }
+                    val reg = object : NsdManager.RegistrationListener {
+                        override fun onServiceRegistered(si: NsdServiceInfo) {}
+                        override fun onRegistrationFailed(si: NsdServiceInfo, err: Int) {}
+                        override fun onServiceUnregistered(si: NsdServiceInfo) {}
+                        override fun onUnregistrationFailed(si: NsdServiceInfo, err: Int) {}
+                    }
+                    nsdRegListener = reg
+                    nsd.registerService(info, NsdManager.PROTOCOL_DNS_SD, reg)
+                }
+            }
+            hostBeaconJob = scope.launch {
+                val udp = runCatching { DatagramSocket().apply { broadcast = true } }.getOrNull() ?: return@launch
+                try {
+                    while (isActive && !sock.isClosed) {
+                        val payload = JSONObject().apply {
+                            put("type", "BOUNZE_PARTY_BEACON")
+                            put("id", myId)
+                            put("code", code)
+                            put("host", cleanName)
+                            put("mood", moodKey)
+                            put("track", hostTrackRef.get()?.title.orEmpty().take(48))
+                            put("members", membersList.size)
+                            put("ip", ip)
+                            put("port", port)
+                        }.toString().toByteArray(Charsets.UTF_8)
+                        for (addr in getActiveBroadcastAddresses()) {
+                            runCatching { udp.send(DatagramPacket(payload, payload.size, addr, PARTY_DISCOVERY_PORT)) }
+                        }
+                        delay(900L)
+                    }
+                } finally {
+                    runCatching { udp.close() }
+                }
+            }
             serverJob = scope.launch {
                 while (isActive && !sock.isClosed) {
                     val client = runCatching { sock.accept() }.getOrNull() ?: break
@@ -375,13 +634,30 @@ object BounzePartyEngine {
     fun parseHostEndpoint(rawInput: String): Pair<String, String>? {
         val trimmed = rawInput.trim()
         if (trimmed.isBlank()) return null
-        if (trimmed.startsWith("bounze://party", ignoreCase = true)) {
-            val uri = runCatching { Uri.parse(trimmed) }.getOrNull() ?: return null
-            val host = uri.getQueryParameter("host")?.trim().orEmpty()
-            val code = uri.lastPathSegment?.trim().orEmpty().ifBlank { "PARTY" }
-            if (host.contains(":")) return code to host
+
+        // 1. Extract bounze://party/... deep link from anywhere inside a pasted invite message
+        val linkMatch = Regex("""bounze://party/[^\s]+""", RegexOption.IGNORE_CASE).find(trimmed)
+        if (linkMatch != null) {
+            val uri = runCatching { Uri.parse(linkMatch.value) }.getOrNull()
+            if (uri != null) {
+                val host = uri.getQueryParameter("host")?.trim().orEmpty()
+                val code = uri.lastPathSegment?.trim().orEmpty().ifBlank { "PARTY" }
+                if (host.contains(":")) return code to host
+            }
         }
-        // Accept raw IP:PORT directly
+
+        // 2. Match 4-character Room Code (e.g. "BNZ-4821" or "4821") against auto-discovered nearby parties
+        val normCode = trimmed.uppercase(Locale.US).replace(" ", "")
+        val bareSuffix = normCode.removePrefix("BNZ-").removePrefix("BNZ")
+        val matched = discoveredPartiesMap.values.firstOrNull { p ->
+            p.roomCode.equals(normCode, ignoreCase = true) ||
+                p.roomCode.removePrefix("BNZ-").equals(bareSuffix, ignoreCase = true)
+        }
+        if (matched != null) {
+            return matched.roomCode to matched.endpoint
+        }
+
+        // 3. Fallback: direct host:port if pasted
         val cleaned = trimmed.removePrefix("http://").removePrefix("https://").substringBefore("/")
         if (cleaned.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$"""))) {
             return "LAN-PARTY" to cleaned
@@ -395,21 +671,21 @@ object BounzePartyEngine {
         moodKey: String
     ): Boolean {
         val parsed = parseHostEndpoint(rawInviteOrEndpoint) ?: run {
-            _state.value = _state.value.copy(statusMessage = "Enter host IP:PORT or scan/paste bounze://party invite link")
+            _state.value = _state.value.copy(statusMessage = "Tap a nearby party, scan a QR code, or enter a Party Code (BNZ-XXXX)")
             return false
         }
         leaveOrEndParty()
         val (roomHint, endpoint) = parsed
         val cleanName = guestName.trim().ifBlank { "Party Guest" }.take(20)
 
-        _state.value = BounzePartyState(
+        _state.value = _state.value.copy(
             role = BounzePartyRole.GUEST,
             roomCode = roomHint,
             hostEndpoint = endpoint,
             inviteDeepLink = "bounze://party/$roomHint?host=$endpoint",
             myName = cleanName,
             myMoodKey = moodKey,
-            statusMessage = "CONNECTING TO $endpoint...",
+            statusMessage = "JOINING PARTY $roomHint...",
             isConnected = false
         )
 
@@ -514,7 +790,7 @@ object BounzePartyEngine {
                         }
                     }
 
-                    // Fetch host's synced LRC automatically whenever track changes!
+                    // Fetch host's synced LRC automatically whenever track changes
                     if (np.trackId.isNotBlank() && np.trackId != lastLoadedTrackId) {
                         lastLoadedTrackId = np.trackId
                         cachedHostLrc = if (np.hasLrc) getText("http://$endpoint/lrc") else null
@@ -558,7 +834,7 @@ object BounzePartyEngine {
 
     /**
      * Guest 1-Tap Save: Downloads host's local audio file + synced `.lrc` directly over Wi-Fi
-     * straight into the guest's `Music/BOUNZE_Shared` library!
+     * straight into the guest's `Music/BOUNZE_Shared` library
      */
     suspend fun downloadHostTrackWithLrc(context: Context): Result<ImportedBounzePack> = withContext(Dispatchers.IO) {
         runCatching {
@@ -602,19 +878,26 @@ object BounzePartyEngine {
     }
 
     fun leaveOrEndParty() {
+        hostBeaconJob?.cancel()
+        hostBeaconJob = null
         serverJob?.cancel()
         serverJob = null
         guestPollJob?.cancel()
         guestPollJob = null
+        nsdRegListener?.let { l -> runCatching { nsdManagerRef?.unregisterService(l) } }
+        nsdRegListener = null
         runCatching { serverSocket?.close() }
         serverSocket = null
         membersList.clear()
         queueList.clear()
         reactionsList.clear()
-        _state.value = BounzePartyState()
+        if (discoveryJob?.isActive != true) {
+            releaseMulticast()
+        }
+        _state.value = BounzePartyState(discoveredParties = discoveredPartiesMap.values.sortedByDescending { it.lastSeenMs })
     }
 
-    // ==================== EMBEDDED ZERO-DEPENDENCY LAN HTTP SERVER ====================
+    // Embedded zero-dependency LAN HTTP server
     private fun handleClientSocket(socket: Socket) {
         socket.use { sock ->
             sock.soTimeout = 4000

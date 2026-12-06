@@ -25,12 +25,12 @@ data class DetectedLyricLanguage(
 
 /**
  * Universal Multilingual Lyrics Translation, Script Detection & Romanization Engine:
- * - Detects 20+ languages & scripts (Hangul, Kana/Kanji, CJK, Baybayin/Filipino, Georgian,
+ * Detects 20+ languages & scripts (Hangul, Kana/Kanji, CJK, Baybayin/Filipino, Georgian,
  *   Cyrillic, Greek, Thai, Arabic, Devanagari, Spanish, French, Portuguese, Italian, German,
  *   Indonesian/Malay, Vietnamese, Turkish, English).
- * - Full algorithmic Baybayin (zero skipped words), Hangul Revised Romanization, Japanese
+ * Full algorithmic Baybayin (zero skipped words), Hangul Revised Romanization, Japanese
  *   Hepburn Kana Romanization, Georgian, Cyrillic, and Greek phonetic romanization.
- * - Ultra-fast batched 3-tier translator (Google GTX -> Lingva -> MyMemory) with automatic
+ * batched 3-tier translator (Google GTX -> Lingva -> MyMemory) with automatic
  *   HTML entity decoding, sentence-case normalization, and lyric-fluent grammar repair.
  */
 object LyricsTranslatorProEngine {
@@ -164,9 +164,7 @@ object LyricsTranslatorProEngine {
         romanizationCache.clear()
     }
 
-    // =========================================================================
-    // 1. UNIVERSAL LANGUAGE & SCRIPT DETECTOR
-    // =========================================================================
+    // 1. universal language & script detector
 
     private val filipinoMarkers = setOf(
         "ikaw", "ako", "ang", "mga", "dahil", "ligaya", "liwanag", "mahal", "puso",
@@ -456,7 +454,7 @@ object LyricsTranslatorProEngine {
         if (latinArbiter == "en") {
             return DetectedLyricLanguage("en", "English", "Latin", false)
         }
-        // Handle Taglish / Spanglish / bilingual code-switched songs ONLY when non-English evidence is genuinely strong
+        // Handle Taglish / Spanglish / bilingual code-switched songs only when non-English evidence is genuinely strong
         if (bestNonEn != null && bestNonEn.second.second >= 6 && bestNonEn.second.second >= (enScore * 0.65f)) {
             return DetectedLyricLanguage(
                 isoCode = bestNonEn.first,
@@ -489,9 +487,7 @@ object LyricsTranslatorProEngine {
         return hits >= 2 || (tokens.size <= 3 && hits >= 1)
     }
 
-    // =========================================================================
-    // 2. COMPLETE ALGORITHMIC BAYBAYIN TRANSLITERATOR (ZERO SKIPPED WORDS)
-    // =========================================================================
+    // 2. complete algorithmic baybayin transliterator (zero skipped words)
 
     private val baybayinSpecialWords = mapOf(
         "ng" to "ᜈᜅ᜔", "nang" to "ᜈᜅ᜔", "mga" to "ᜋᜅ", "ang" to "ᜀᜅ᜔", "at" to "ᜀᜆ᜔", "ay" to "ᜀᜌ᜔",
@@ -538,7 +534,7 @@ object LyricsTranslatorProEngine {
     private const val VIRAMA = "᜔"
 
     fun toCompleteBaybayin(line: String): String {
-        // Normalize Unicode curly apostrophes & typographic dashes so contractions ("ako’y", "ngayon’t", "sa’yo") ALWAYS convert!
+        // Normalize Unicode curly apostrophes & typographic dashes so contractions ("ako’y", "ngayon’t", "sa’yo") always convert
         val trimmed = line.trim()
             .replace('\u2019', '\'')
             .replace('\u2018', '\'')
@@ -621,9 +617,7 @@ object LyricsTranslatorProEngine {
         return sb.toString().ifBlank { rawWord }
     }
 
-    // =========================================================================
-    // 3. UNIVERSAL ROMANIZATION (HANGUL, KANA, GEORGIAN, CYRILLIC, GREEK)
-    // =========================================================================
+    // 3. universal romanization (hangul, kana, georgian, cyrillic, greek)
 
     private val hangulInitials = arrayOf(
         "g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h"
@@ -806,9 +800,7 @@ object LyricsTranslatorProEngine {
         return sb.toString().replace(Regex("""\s{2,}"""), " ").trim()
     }
 
-    // =========================================================================
-    // 4. MULTILINGUAL GRAMMAR & LYRIC FLUENCY POST-PROCESSOR
-    // =========================================================================
+    // 4. multilingual grammar & lyric fluency post-processor
 
     private val exactFilipinoPhrases = mapOf(
         "dahil ikaw ang liwanag at ligaya" to "Because you are the light and joy",
@@ -1031,9 +1023,7 @@ object LyricsTranslatorProEngine {
         return translated.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.US) else it.toString() }
     }
 
-    // =========================================================================
-    // 5. ULTRA-FAST BATCHED 3-TIER MULTILINGUAL TRANSLATOR
-    // =========================================================================
+    // 5. batched 3-tier multilingual translator
 
     suspend fun translateLineFast(
         line: String,
@@ -1044,7 +1034,7 @@ object LyricsTranslatorProEngine {
         if (clean.isBlank() || clean == "♪" || clean == "♫") return@withContext clean
 
         val resolvedSource = if (sourceLang == "auto") detectLanguageAndScript(clean).isoCode else sourceLang
-        // Same-language & English-to-English guard: NEVER translate a line already in target language!
+        // Same-language & English-to-English guard: never translate a line already in target language
         if (resolvedSource.equals(targetLang, ignoreCase = true) ||
             (targetLang.startsWith("en", ignoreCase = true) && LyricsMultilingualBrain.isDefinitelyEnglishLine(clean))
         ) {
@@ -1093,7 +1083,7 @@ object LyricsTranslatorProEngine {
                 }
             }
         } else if (targetLang.startsWith("en", ignoreCase = true) && resolvedSource == "tl") {
-            // Never persist offline fallback into translationCache so it auto-upgrades once online!
+            // Never persist offline fallback into translationCache so it auto-upgrades once online
             postProcessTranslation(clean, fallbackSmartFilipinoTranslate(clean))
         } else {
             clean

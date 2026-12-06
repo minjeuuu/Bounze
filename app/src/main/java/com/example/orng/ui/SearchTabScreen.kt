@@ -184,10 +184,10 @@ private fun formatEtaLabel(etaSec: Int): String = when {
 
 /**
  * High-Precision Search Relevance & Noise Filter Engine:
- * - Filters out reaction videos, interviews, 1-hour loops, tutorials, shorts, and unofficial spam
+ * Filters out reaction videos, interviews, 1-hour loops, tutorials, shorts, and unofficial spam
  *   uploads from Online Tracks unless the user explicitly searched for them.
- * - Strictly separates official audio tracks from music videos and live/compilation uploads.
- * - Deduplicates & ranks Online Albums and Online Artists by exact/prefix/token match.
+ * Strictly separates official audio tracks from music videos and live/compilation uploads.
+ * Deduplicates & ranks Online Albums and Online Artists by exact/prefix/token match.
  */
 private object SearchRelevanceRanker {
 
@@ -261,7 +261,7 @@ private object SearchRelevanceRanker {
             val rawLower = "${upgradedItem.title} ${upgradedItem.artist} ${upgradedItem.album}".lowercase(Locale.US)
 
             // Gentle ranking preference for studio masters while KEEPING non-official covers, live stages, remixes,
-            // slowed/reverb, lyric videos & fan uploads 100% visible and playable!
+            // slowed/reverb, lyric videos & fan uploads 100% visible and playable
             var noisePenalty = 0
             for (term in nonSongNoiseTerms) {
                 if (rawLower.contains(term) && !queryLow.contains(term)) {
@@ -299,7 +299,7 @@ private object SearchRelevanceRanker {
             // Song-like duration sweet spot (1m 15s .. 7m 30s)
             if (dur in 75L..450L) score += 28
 
-            // Official studio master & verified accurate metadata priority!
+            // Official studio master & verified accurate metadata priority
             val hasCleanAlbum = upgradedItem.album.isNotBlank() &&
                 !upgradedItem.album.equals("YouTube Music", ignoreCase = true) &&
                 !upgradedItem.album.equals("Official Video", ignoreCase = true) &&
@@ -670,7 +670,7 @@ fun SearchTabScreen(
                     }
                 }
 
-                // Put official YouTube Music studio releases (clean Song Title + exact Artist Name + Album metadata) FIRST!
+                // Put official YouTube Music studio releases (clean Song Title + exact Artist Name + Album metadata) FIRST
                 val officialSongs = officialSongsDef.await().map { song ->
                     song.copy(
                         isVideo = false,
@@ -910,7 +910,7 @@ fun SearchTabScreen(
                 .widthIn(max = 1160.dp)
                 .fillMaxSize()
                 .brutalElasticOverscroll(),
-            // Generous bottom inset so Music Videos & bottom rows NEVER get covered by Now Playing bar
+            // Generous bottom inset so Music Videos & bottom rows never get covered by Now Playing bar
             contentPadding = PaddingValues(
                 start = horizPad,
                 end = horizPad,
@@ -919,7 +919,7 @@ fun SearchTabScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. REDESIGNED EDITORIAL NEO-BRUTAL SEARCH HERO HEADER WITH ANIMATED BOUNZY DETECTIVE!
+            // 1. redesigned editorial neo-brutal search hero header with animated bounzy detective
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
@@ -1006,7 +1006,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 1B. STATUS BANNER
+            // 1B. status banner
             if (statusBanner != null) {
                 item {
                     Box(
@@ -1031,7 +1031,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 1C. ACTIVE DOWNLOADS MONITOR STRIP
+            // 1C. active downloads monitor strip
             if (activeDownloads.isNotEmpty()) {
                 item {
                     Column(
@@ -1139,7 +1139,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 2. SEARCH BAR WITH VOICE SEARCH & CLIPBOARD PASTE
+            // 2. search bar with voice search & clipboard paste
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
@@ -1270,7 +1270,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 2A. LIVE AUTOCOMPLETE SUGGESTION CHIPS
+            // 2A. live autocomplete suggestion chips
             if (quickSuggestions.isNotEmpty()) {
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1290,7 +1290,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 2B. DIRECT LINK LAUNCHER BANNER
+            // 2B. direct link launcher banner
             if (detectedDirectVideoId != null || detectedPlaylistId != null) {
                 item {
                     val directItem = remember(detectedDirectVideoId) {
@@ -1429,7 +1429,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 3A. LIVE RESULT COUNT TELEMETRY TICKER + QUICK REFINERS WHEN SEARCHING
+            // 3A. live result count telemetry ticker + quick refiners when searching
             if (q.length >= 2 && !onlineLoading && hasAnyResults) {
                 item {
                     NeoBrutalTickerBar(
@@ -1539,7 +1539,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 4. DISCOVERY, TOP PLAYED LOCAL GEMS, OFFLINE VAULT & RECENT SEARCHES WHEN QUERY IS EMPTY
+            // 4. discovery, top played local gems, offline vault & recent searches when query is empty
             if (q.isEmpty()) {
                 item {
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -1971,7 +1971,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 5. ONLINE TRACKS (STRICTLY FIRST), ONLINE ALBUMS & ARTISTS, AND ONLINE VIDEOS (AFTER TRACKS)
+            // 5. online tracks (strictly first), online albums & artists, and online videos (after tracks)
             if (q.length >= 2 && showOnlineSection) {
                 item {
                     Row(
@@ -2056,7 +2056,7 @@ fun SearchTabScreen(
                         }
                     }
                 } else {
-                    // 5A. ONLINE AUDIO TRACKS (STRICTLY BEFORE VIDEOS)
+                    // 5A. online audio tracks (strictly before videos)
                     if (onlineTracks.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
                         val topHit = onlineTracks.first()
                         item(key = "top_yt_${topHit.videoId}") {
@@ -2100,7 +2100,7 @@ fun SearchTabScreen(
                         }
                     }
 
-                    // 5B. ONLINE ARTISTS CAROUSEL (CLEAN & RANKED)
+                    // 5B. online artists carousel (clean & ranked)
                     if (onlineArtists.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ARTISTS)) {
                         item {
                             Row(
@@ -2121,7 +2121,7 @@ fun SearchTabScreen(
                         }
                         item {
                             if (activeScope == SearchScope.ARTISTS) {
-                                // Responsive 2/3/4-column Artist Discovery Grid across phones, foldables & tablets!
+                                // Responsive 2/3/4-column Artist Discovery Grid across phones, foldables & tablets
                                 val searchScreenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
                                 val artistCols = when {
                                     searchScreenW >= 900 -> 4
@@ -2166,7 +2166,7 @@ fun SearchTabScreen(
                         }
                     }
 
-                    // 5C. ONLINE ALBUMS CAROUSEL (CLEAN & RANKED)
+                    // 5C. online albums carousel (clean & ranked)
                     if (onlineAlbums.isNotEmpty() && (activeScope == SearchScope.ALL || activeScope == SearchScope.ONLINE || activeScope == SearchScope.ALBUMS)) {
                         item {
                             Row(
@@ -2201,7 +2201,7 @@ fun SearchTabScreen(
                         }
                     }
 
-                    // 5D. MUSIC VIDEOS (STRICTLY AFTER TRACKS, FULL BOTTOM CLEARANCE)
+                    // 5D. music videos (strictly after tracks, full bottom clearance)
                     if (onlineVideos.isNotEmpty() && activeScope != SearchScope.ALBUMS && activeScope != SearchScope.ARTISTS) {
                         if (activeScope == SearchScope.VIDEOS) {
                             itemsIndexed(onlineVideos.take(16), key = { idx, item -> "yt_vid_row_${item.videoId}_$idx" }) { _, item ->
@@ -2262,7 +2262,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 6. LOCAL LIBRARY RESULTS
+            // 6. local library results
             if (q.isNotEmpty() && activeScope != SearchScope.ONLINE && activeScope != SearchScope.VIDEOS) {
                 if (matchingSongs.isNotEmpty() || hiResLocalOnly || syncedLyricsLocalOnly) {
                     item {
@@ -2499,7 +2499,7 @@ fun SearchTabScreen(
                 }
             }
 
-            // 7. NO-RESULTS RECOVERY CARD
+            // 7. no-results recovery card
             if (q.length >= 2 && !onlineLoading && !hasAnyResults) {
                 item {
                     OrngCard(containerColor = tokens.palette.surface) {
@@ -2562,7 +2562,7 @@ fun SearchTabScreen(
             item { Spacer(Modifier.height(28.dp)) }
         }
 
-        // FULL-BLEED ONLINE ALBUM DETAIL OVERLAY
+        // Full-bleed online album detail overlay
         activeOnlineAlbum?.let { album ->
             StreamAlbumDetailScreen(
                 album = album,
@@ -2590,7 +2590,7 @@ fun SearchTabScreen(
             )
         }
 
-        // FULL-BLEED ONLINE ARTIST DETAIL OVERLAY
+        // Full-bleed online artist detail overlay
         activeOnlineArtist?.let { artist ->
             StreamArtistDetailScreen(
                 artist = artist,
@@ -2614,7 +2614,7 @@ fun SearchTabScreen(
             )
         }
 
-        // LOADING OVERLAY WHILE RESOLVING ALBUM / ARTIST FROM LONG-PRESS
+        // Loading overlay while resolving album / artist from long-press
         AnimatedVisibility(
             visible = resolvingNavigationLabel != null,
             enter = fadeIn(),
@@ -2637,7 +2637,7 @@ fun SearchTabScreen(
         }
     }
 
-    // LONG-PRESS ACTION SHEET (AUDIO, VIDEO, ALBUM, ARTIST, SAVE OFFLINE, SIMILAR, COPY LINK)
+    // Long-press action sheet (audio, video, album, artist, save offline, similar, copy link)
     longPressedItem?.let { item ->
         val audioSaved = downloadedAudioIds.contains(item.videoId)
         val videoSaved = downloadedVideoIds.contains(item.videoId)

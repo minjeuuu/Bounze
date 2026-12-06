@@ -191,8 +191,8 @@ object TriLineLyricsResolver {
             val atomicL3 = if (rawAtomicL3 == LrcParser.KEEP_ENGLISH_SENTINEL) "" else rawAtomicL3
             val pronFromCache = resolveMatchingPronunciationLine(pronParsed, idx, line.timestampMs)
 
-            // PER-LINE EXACT 5-RULE ENGINE:
-            // 1. English-only line (when target is English) -> Pure English (NEVER translated, NEVER Baybayin, NEVER steals neighbor lines!)
+            // PER-LINE exact 5-RULE ENGINE:
+            // 1. English-only line (when target is English) -> Pure English (never translated, never Baybayin, never steals neighbor lines!)
             // 2. Non-Latin script line -> Original -> Romanized -> Translation
             // 3. Romanized Non-Latin line -> Romanized -> Original Script -> Translation
             // 4. Latin foreign line -> Original -> Translation
@@ -281,7 +281,7 @@ object TriLineLyricsResolver {
 
                 LyricDisplayRule.FILIPINO_BAYBAYIN_TRILINE -> {
                     val cachedBay = atomicL2.ifBlank { pronFromCache }
-                    // Guarantee ZERO unconverted Latin words (like "at", "dahil", etc.) ever slip through stale caches!
+                    // Guarantee zero unconverted Latin words (like "at", "dahil", etc.) ever slip through stale caches
                     val hasUnconvertedLatin = cachedBay.any { it in 'a'..'z' || it in 'A'..'Z' }
                     resolvedL2 = if (cachedBay.isBlank() || hasUnconvertedLatin) {
                         LyricsTranslator.toBaybayin(orig)
@@ -425,9 +425,7 @@ private fun TriLineModalTopBar(
     }
 }
 
-// =========================================================================
-// 1. VOICE-SYNCED 3-LINE KARAOKE LYRICS STAGE (NOW PLAYING / PLAYER TAB)
-// =========================================================================
+// 1. voice-synced 3-line karaoke lyrics stage (now playing / player tab)
 
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -535,19 +533,18 @@ fun TriLineKaraokeLyricsStage(
         isHealingMissing = false
     }
 
-    val autoAllowed = voiceSyncEnabled && offsetMs == 0L
-    val appliedAutoDrift = if (autoAllowed) autoDriftCarryMs else 0L
-    val effectivePosMs = (positionMs + latencyPreset.leadMs + bundle.parsed.embeddedOffsetMs + offsetMs + appliedAutoDrift).coerceAtLeast(0L)
-    val activeIdx = remember(bundle, positionMs, offsetMs, latencyPreset, appliedAutoDrift) {
+    val autoAllowed = false
+    val appliedAutoDrift = 0L
+    val effectivePosMs = (positionMs + latencyPreset.leadMs + bundle.parsed.embeddedOffsetMs + offsetMs).coerceAtLeast(0L)
+    val activeIdx = remember(bundle, positionMs, offsetMs, latencyPreset) {
         TriLineLyricsResolver.resolveActiveIndex(
             bundle = bundle,
             positionMs = positionMs,
-            offsetMs = offsetMs + appliedAutoDrift,
+            offsetMs = offsetMs,
             latencyLeadMs = latencyPreset.leadMs
         )
     }
 
-    // Live Voice-Synced Syllable & Word Tracker (full-range acoustic alignment + center-vocal tracking)
     val activeLineEntity = bundle.parsed.lines.getOrNull(activeIdx)
     val activeNextStartMs = bundle.items.getOrNull(activeIdx)?.endTimestampMs ?: (effectivePosMs + 4_000L)
     val baseTrackPosMs = (positionMs + latencyPreset.leadMs + offsetMs + bundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
@@ -557,16 +554,13 @@ fun TriLineKaraokeLyricsStage(
         nextLineStartMs = activeNextStartMs,
         positionMs = baseTrackPosMs,
         isPlaying = isPlaying,
-        voiceSyncEnabled = autoAllowed,
-        parsedLyrics = bundle.parsed
+        voiceSyncEnabled = voiceSyncEnabled,
+        parsedLyrics = bundle.parsed,
+        allowAutoGlobalOffset = false
     )
 
     LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, autoAllowed) {
-        if (autoAllowed) {
-            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-30_000L, 45_000L)
-        } else {
-            autoDriftCarryMs = 0L
-        }
+        autoDriftCarryMs = 0L
     }
 
     LaunchedEffect(activeIdx, isPlaying, autoScrollLocked) {
@@ -713,7 +707,7 @@ fun TriLineKaraokeLyricsStage(
                 }
             }
 
-            // Collapsible Zero-Delay Timing & Audio Latency Calibration Drawer
+            // Collapsible low-latency Timing & Audio Latency Calibration Drawer
             AnimatedVisibility(
                 visible = showSyncDrawer,
                 enter = expandVertically() + fadeIn(),
@@ -1278,9 +1272,7 @@ private fun RadioAutoPositionStrip(
     }
 }
 
-// =========================================================================
-// 2. COMPLETE EVERY-LINE 3-LINE RADIO LYRICS READER + REAL-TIME MID-SONG DETECTOR
-// =========================================================================
+// 2. complete every-line 3-line radio lyrics reader + real-time mid-song detector
 
 @Composable
 fun RadioTriLineLyricsCard(
@@ -1399,7 +1391,7 @@ fun RadioTriLineLyricsCard(
                     val currentProjected = if (hasAutoLockedRadio) {
                         (radioSyncAnchorSongMs + (nowWall - radioSyncAnchorWallMs)).coerceAtLeast(0L)
                     } else -1L
-                    // Continuously apply verified lock updates & smooth drift refinements instead of freezing!
+                    // Continuously apply verified lock updates & smooth drift refinements instead of freezing
                     if (!hasAutoLockedRadio || kotlin.math.abs(lock.estimatedSongMs - currentProjected) >= 180L) {
                         hasAutoLockedRadio = true
                         radioSyncAnchorSongMs = lock.estimatedSongMs

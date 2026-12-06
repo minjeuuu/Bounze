@@ -92,7 +92,7 @@ data class CastStagePayload(
 /**
  * Native Android TV Cast / Chromecast / Wireless Display Manager + Secondary-Display Stage Presentation.
  * Projects the user's chosen BOUNZE! Stage Style (Spinning Vinyl, Cassette, CD Jewel, Bauhaus, etc.),
- * album artwork, and live synced lyrics directly onto connected Cast/Miracast/HDMI TV screens!
+ * album artwork, and live synced lyrics directly onto connected Cast/Miracast/HDMI TV screens
  */
 object BounzeCastManager {
     private val _devices = MutableStateFlow<List<CastDeviceItem>>(emptyList())

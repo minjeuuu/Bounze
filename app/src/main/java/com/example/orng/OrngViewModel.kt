@@ -194,6 +194,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     private var icyPollJob: Job? = null
     private var streamPrefetchJob: Job? = null
     private var ytPlayJob: Job? = null
+    private var lastWidgetLrcCacheKey: String = ""
+    private var lastWidgetParsedLrc: com.example.orng.lyrics.ParsedLyrics? = null
     private val playbackRequestToken = AtomicLong(0L)
     private val streamErrorRetryIds = ConcurrentHashMap<String, Int>()
     private val silentTrackRecoveryIds = ConcurrentHashMap<String, Int>()
@@ -500,7 +502,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
         }
 
-        // Ultra-responsive 45 ms (~22 Hz) playback clock for zero-delay synced lyrics & waveform tracking
+        // 45 ms (~22 Hz) playback clock for low-latency synced lyrics & waveform tracking
         viewModelScope.launch {
             while (true) {
                 delay(45L)
@@ -533,12 +535,25 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         }
                     }
 
-                    val now = System.currentTimeMillis()
-                    if (playing && now - lastWidgetPushMs > 3000L) {
-                        lastWidgetPushMs = now
-                        // Non-blocking background push — NEVER stall the 45ms playback & vocal sync clock!
-                        viewModelScope.launch(Dispatchers.IO) {
-                            runCatching { pushWidgets() }
+                    val curTrack = cur.currentTrack
+                    if (playing && curTrack != null) {
+                        val lyr = allLyrics.value.firstOrNull { it.trackId == curTrack.id }
+                        if (lyr != null && lyr.lrcText.isNotBlank()) {
+                            val cacheKey = "${curTrack.id}|${lyr.lrcText.hashCode()}|${lyr.translationText.hashCode()}"
+                            val parsed = if (cacheKey == lastWidgetLrcCacheKey && lastWidgetParsedLrc != null) {
+                                lastWidgetParsedLrc!!
+                            } else {
+                                LrcParser.parse(lyr.lrcText, lyr.translationText).also {
+                                    lastWidgetLrcCacheKey = cacheKey
+                                    lastWidgetParsedLrc = it
+                                }
+                            }
+                            val idx = LrcParser.activeLineIndex(parsed, pos, lyr.offsetMs)
+                            val l1 = parsed.lines.getOrNull(idx)?.text.orEmpty()
+                            val l2 = parsed.lines.getOrNull(idx + 1)?.text.orEmpty()
+                            if (l1 != WidgetSyncManager.liveLyricCurrent || l2 != WidgetSyncManager.liveLyricNext) {
+                                WidgetSyncManager.updateLiveLyricsBuffer(l1, l2)
+                            }
                         }
                     }
                 }
@@ -640,10 +655,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Opens Native Video Theater cleanly from Audio mode:
-     * - Captures the current playback position so the video resumes right where audio left off.
-     * - Routes to the Official Music Video / Official Performance Video via `YouTubeStreamVersionRouter`.
-     * - Immediately resolves and populates `resolvedStreams` into `_nativeStreamSession` so the
-     *   video theater NEVER displays a blank black screen.
+     * Captures the current playback position so the video resumes right where audio left off.
+     * Routes to the Official Music Video / Official Performance Video via `YouTubeStreamVersionRouter`.
+     * Immediately resolves and populates `resolvedStreams` into `_nativeStreamSession` so the
+     * video theater never displays a blank black screen.
      */
     fun openNativeStreamTheater(videoMode: Boolean = true) {
         if (videoMode) {
@@ -693,7 +708,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         return@launch
                     }
                     // Switching from Official Audio -> Official Music Video: force isVideo=false seed so
-                    // router EXCLUDES the static Topic audio videoId and switches to the real Official MV!
+                    // router EXCLUDES the static Topic audio videoId and switches to the real Official MV
                     val audioSeed = currentItem.copy(isVideo = false)
                     val officialMeta = withTimeoutOrNull(2500L) {
                         YouTubeOfficialMetadataResolver.resolve(
@@ -723,11 +738,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Smart Video -> Audio switch:
-     * - If the user was watching an explicitly chosen UNOFFICIAL YouTube upload (cover, fancam, remix, etc.),
+     * If the user was watching an explicitly chosen UNOFFICIAL YouTube upload (cover, fancam, remix, etc.),
      *   keeps that exact upload's audio playing smoothly.
-     * - If the user was watching an OFFICIAL Music Video, switches cleanly to the OFFICIAL AUDIO / Topic
+     * If the user was watching an OFFICIAL Music Video, switches cleanly to the OFFICIAL AUDIO / Topic
      *   track (different videoId — no MV intro skits or crowd SFX!).
-     * - If the current track is already official audio or local audio, simply resumes audio playback.
+     * If the current track is already official audio or local audio, simply resumes audio playback.
      */
     fun switchCurrentTrackToOfficialAudio(resumePositionMs: Long = -1L) {
         ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
@@ -755,7 +770,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             curSession.activeItem?.isVideo == true
 
         if (!wasPlayingVideoTrack) {
-            // Current track is ALREADY the Official Audio track — just resume it!
+            // Current track is ALREADY the Official Audio track — just resume it
             if (resumePositionMs > 0L && curTrack.durationMs > 0L && resumePositionMs < curTrack.durationMs - 1500L) {
                 seekTo(resumePositionMs)
             }
@@ -773,7 +788,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             isVideo = true
         )
 
-        // If unofficial upload, keep exact videoId in audio mode; if Official MV, switch to Official Audio!
+        // If unofficial upload, keep exact videoId in audio mode; if Official MV, switch to Official Audio
         playYouTubeMusicItem(
             item = baseItem.copy(isVideo = !isUnofficialLocked),
             openVideo = false
@@ -838,7 +853,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             }
                         }
                     }
-                    // Never wipe existing radio lyrics on a transient station jingle or empty ICY frame!
+                    // Never wipe existing radio lyrics on a transient station jingle or empty ICY frame
                 }
                 delay(12_000L)
             }
@@ -867,7 +882,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Discovers nonstop similar tracks for a streamed song using YouTube Music's real Radio Mix (`RDAMVM<vid>`)
-     * + official YouTube Music catalog songs fallback so playback NEVER stops after 1 track!
+     * + official YouTube Music catalog songs fallback so playback never stops after 1 track
      */
     private suspend fun discoverNonstopSimilarStreamTracks(
         seedVideoId: String,
@@ -883,7 +898,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             .trim()
         val rawCandidates = mutableListOf<YtMusicItem>()
 
-        // 1. Primary: Official YouTube Music Radio Mix (`RDAMVM<videoId>`) — true similar-track autoplay queue!
+        // 1. Primary: Official YouTube Music Radio Mix (`RDAMVM<videoId>`) — true similar-track autoplay queue
         if (seedVideoId.length == 11) {
             val (_, mixItems) = runCatching {
                 withTimeoutOrNull(5500L) {
@@ -903,7 +918,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             rawCandidates.addAll(artistOfficial)
         }
 
-        // 3. Tertiary: Broad similar song & genre search so autoplay NEVER runs dry!
+        // 3. Tertiary: Broad similar song & genre search so autoplay never runs dry
         if (rawCandidates.size < 6) {
             val query = when {
                 cleanArtist.isNotBlank() && !cleanArtist.equals("YouTube Music", ignoreCase = true) -> "$cleanArtist official audio"
@@ -933,7 +948,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     /**
      * Background Nonstop Radio Queue Pre-Seeder:
      * Whenever a streamed track starts outside an album (or fewer than 3 tracks remain ahead),
-     * silently queues similar tracks AND prefetches the very next stream URL for instant gapless autoplay!
+     * silently queues similar tracks AND prefetches the very next stream URL for instant gapless autoplay
      */
     private fun ensureNonstopStreamQueueInBackground(
         seedVideoId: String,
@@ -966,7 +981,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 streamQueue = merged,
                 streamQueueIndex = updatedIdx
             )
-            // Prefetch the very next track so autoplay transition is instant!
+            // Prefetch the very next track so autoplay transition is instant
             merged.getOrNull(updatedIdx + 1)?.let { nextUp ->
                 prefetchStreamForVideoId(nextUp.videoId)
             }
@@ -977,7 +992,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
      * Endless Smart Stream Autoplay:
      * When a YouTube Music / online stream track finishes (or user taps Next) and Repeat One is NOT enabled,
      * immediately plays the next track in the stream queue OR discovers & queues similar Official Audio tracks
-     * via YouTube Music Radio Mix (`RDAMVM`) so streaming NEVER stops dead!
+     * via YouTube Music Radio Mix (`RDAMVM`) so streaming never stops dead
      */
     private fun triggerStreamAutoplayNext(finishedTrack: TrackEntity, openVideo: Boolean = false) {
         val now = System.currentTimeMillis()
@@ -988,7 +1003,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val curVid = finishedTrack.id.removePrefix("yt_")
         if (curVid.isNotBlank()) streamAutoplayPlayedIds.add(curVid)
 
-        // 1. Play immediately from pre-populated streamQueue if a next track is ready!
+        // 1. Play immediately from pre-populated streamQueue if a next track is ready
         val session = _nativeStreamSession.value
         val curSessionIdx = session.streamQueue.indexOfFirst { it.videoId == curVid }
         val nextQueued = if (curSessionIdx in 0 until session.streamQueue.lastIndex) {
@@ -1003,7 +1018,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
 
-        // 2. Otherwise discover fresh similar radio tracks right away!
+        // 2. Otherwise discover fresh similar radio tracks right away
         viewModelScope.launch(safeCoroutineHandler) {
             val discovered = discoverNonstopSimilarStreamTracks(
                 seedVideoId = curVid,
@@ -1482,7 +1497,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             prefs.update {
                 it.copy(
                     karaokeStrength = clamped,
-                    lyricsStyleMode = mode?.id?.uppercase(Locale.US) ?: it.lyricsStyleMode
+                    karaokeMode = mode?.name ?: it.karaokeMode
                 )
             }
         }
@@ -1495,7 +1510,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             prefs.update {
                 it.copy(
                     karaokeStrength = cfg.strength,
-                    lyricsStyleMode = preset.mode.id.uppercase(Locale.US)
+                    karaokeMode = preset.mode.name,
+                    karaokePresetId = preset.id
                 )
             }
         }
@@ -1619,8 +1635,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         val rep = runCatching { RepeatModeState.valueOf(settings.value.repeatMode) }.getOrDefault(RepeatModeState.ALL)
         val cur = _playback.value.currentTrack
         val isSingleOnlineStream = cur != null && (cur.id.startsWith("yt_") || cur.id.startsWith("audius_")) && !cur.isLocalFile
-        // CRITICAL: For single streamed tracks, NEVER set REPEAT_MODE_ALL on a 1-item ExoPlayer queue!
-        // Keep REPEAT_MODE_OFF (unless user chose REPEAT ONE) so ExoPlayer fires STATE_ENDED -> nonstop similar-track autoplay!
+        // For single streamed tracks, never set REPEAT_MODE_ALL on a 1-item ExoPlayer queue
+        // Keep REPEAT_MODE_OFF (unless user chose REPEAT ONE) so ExoPlayer fires STATE_ENDED -> nonstop similar-track autoplay
         mc.repeatMode = when {
             rep == RepeatModeState.ONE -> Player.REPEAT_MODE_ONE
             isSingleOnlineStream -> Player.REPEAT_MODE_OFF
@@ -1643,7 +1659,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun setPitchShiftSemitones(semitones: Float) {
-        val st = semitones.coerceIn(-6f, 6f)
+        val st = semitones.coerceIn(-12f, 12f)
         viewModelScope.launch {
             prefs.update { it.copy(pitchShiftSemitones = st) }
             mediaController?.let { applySpeedAndPitch(it, settings.value.playbackSpeed, settings.value.pitchPreserve, st) }
@@ -1727,6 +1743,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             prefs.update {
                 it.copy(
                     playbackSpeed = preset.speed,
+                    pitchShiftSemitones = 0f,
                     pitchPreserve = preset.pitchPreserve,
                     reverbPreset = preset.reverbPreset,
                     reverbWet = preset.reverbWet,
@@ -1735,7 +1752,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     eqBandsJson = encodeFloatList(eq.bandsDb)
                 )
             }
-            mediaController?.let { applySpeedAndPitch(it, preset.speed, preset.pitchPreserve) }
+            mediaController?.let { applySpeedAndPitch(it, preset.speed, preset.pitchPreserve, 0f) }
         }
         showToast("Applied vibe: $name")
     }
@@ -1940,7 +1957,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         onReadyOpenPlayer: (videoMode: Boolean) -> Unit = {}
     ) {
         if (items.isEmpty()) return
-        // Preserve explicit video-origin locks for every video item entering the queue!
+        // Preserve explicit video-origin locks for every video item entering the queue
         items.forEach { qItem ->
             if (qItem.isVideo && qItem.videoId.length == 11) {
                 com.example.orng.online.ExactVideoSelectionLock.lock(
@@ -2023,7 +2040,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         ytPlayJob = viewModelScope.launch(safeCoroutineHandler) {
             val initialVideoId = item.videoId.takeIf { it.isNotBlank() && !it.startsWith("search_") }
             // Instant Offline-First Playback: if this track/video is already saved in the Offline Vault,
-            // play the verified local file & offline synced lyrics immediately without touching the network!
+            // play the verified local file & offline synced lyrics immediately without touching the network
             if (!initialVideoId.isNullOrBlank()) {
                 val localFile = if (openVideo) {
                     OfflineMediaDownloader.getLocalVideoFile(context, initialVideoId)
@@ -2122,8 +2139,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 !item.album.equals("Music Video", ignoreCase = true) &&
                 !item.album.equals("Single", ignoreCase = true)
 
-            // Kick off direct stream resolution IMMEDIATELY in parallel when we already have a valid 11-char videoId!
-            // This eliminates the 3.5s metadata + 5s router sequential waterfall and drops stream start to < 1s!
+            // Kick off direct stream resolution IMMEDIATELY in parallel when we already have a valid 11-char videoId
+            // This eliminates the 3.5s metadata + 5s router sequential waterfall and drops stream start to < 1s
             val eagerStreamDeferred = if (initialVideoId != null) {
                 async(Dispatchers.IO) {
                     getCachedResolvedStreams(initialVideoId)
@@ -2134,7 +2151,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 }
             } else null
 
-            // Resolve Official Studio Metadata with tight 1.3s cap so playback NEVER stalls on MusicBrainz
+            // Resolve Official Studio Metadata with tight 1.3s cap so playback never stalls on MusicBrainz
             val officialMeta = if (isSpecificAlbumTrack) {
                 null
             } else {
@@ -2154,7 +2171,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             val baseItem = if (initialVideoId == null) {
                 // Album / Deezer track without a YouTube ID yet: search YouTube Music SONGS catalog first
-                // with exact artist + title + album + version compatibility (NEVER a random artist or MV!)
+                // with exact artist + title + album + version compatibility (never a random artist or MV!)
                 val targetTitle = item.title.ifBlank { cleanTitle }
                 val targetArtist = cleanArtist.ifBlank { item.artist }
                 val targetAlbum = item.album.takeIf { isSpecificAlbumTrack }.orEmpty()
@@ -2198,22 +2215,19 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 } ?: cleanedItem
             } else {
-                // Keep exact raw title & album for Album View tracks so (Live)/(Acoustic)/(Remastered) aren't stripped!
+                // Keep exact raw title & album for Album View tracks so (Live)/(Acoustic)/(Remastered) aren't stripped
                 if (isSpecificAlbumTrack) item.copy(artist = cleanArtist.ifBlank { item.artist }, isVideo = false)
                 else cleanedItem
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // Smart Audio vs Official MV Routing & Unofficial Upload Lock:
-            // 1. ONLY explicitly chosen UNOFFICIAL YouTube uploads (covers, fancams, lyric videos, fan remixes, etc.)
-            //    are locked across BOTH Audio & Video modes so users can listen & watch them freely.
-            // 2. Official Music Videos stay Official MVs in Video mode, and AUTOMATICALLY switch to Official Audio
-            //    (Topic / Album track) when openVideo == false!
-            // 3. Official Audio / Album tracks stay pure Audio in Audio mode (never MVs, never wrong album/artist/version!),
-            //    and AUTOMATICALLY switch to Official Music Video when openVideo == true!
+            // Detect covers, remixes, live/acoustic/slowed/unofficial videos REGARDLESS of item.isVideo so they are never overwritten
             val isUnofficialUserUpload = initialVideoId != null && (
                 com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(initialVideoId) ||
-                    (item.isVideo && com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(item))
+                    com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(item) ||
+                    com.example.orng.online.TrackVersionGuard.extractVariants(item.title).any {
+                        it in setOf("cover", "remix", "slowed", "sped_up", "acoustic", "live", "instrumental")
+                    }
                 )
             if (isUnofficialUserUpload && initialVideoId != null) {
                 com.example.orng.online.ExactVideoSelectionLock.lock(
@@ -2284,6 +2298,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 it.isNotBlank() &&
                     !isUnofficialUserUpload &&
                     !isSpecificAlbumTrack &&
+                    officialMeta.isOfficialMatch &&
                     com.example.orng.online.TrackVersionGuard.isVersionCompatible(item.title, it)
             }
             val finalTitle = when {
@@ -2295,26 +2310,30 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             val finalArtist = when {
                 isUnofficialUserUpload -> item.artist.ifBlank { cleanArtist.ifBlank { resolved?.artist.orEmpty() } }
                 isSpecificAlbumTrack -> cleanArtist.ifBlank { item.artist }
-                else -> officialMeta?.artist?.takeIf { it.isNotBlank() }
+                metaTitleCompatible != null -> officialMeta?.artist?.takeIf { it.isNotBlank() }
                     ?: cleanArtist.ifBlank { resolved?.artist.orEmpty() }
+                else -> cleanArtist.ifBlank { item.artist.ifBlank { resolved?.artist.orEmpty() } }
             }
             val finalAlbum = when {
                 isUnofficialUserUpload -> item.album.ifBlank { "YouTube Video" }
                 isSpecificAlbumTrack -> item.album
-                else -> officialMeta?.album?.takeIf { it.isNotBlank() }
+                metaTitleCompatible != null -> officialMeta?.album?.takeIf { it.isNotBlank() }
                     ?: item.album.ifBlank { "YouTube Music" }
+                else -> item.album.ifBlank { "YouTube Music" }
             }
-            val finalGenre = if (openVideo) {
-                "Music Video"
-            } else {
-                officialMeta?.genre?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+            val finalGenre = when {
+                isUnofficialUserUpload -> if (openVideo) "YouTube Video" else "YouTube Audio"
+                openVideo -> "Music Video"
+                metaTitleCompatible != null -> officialMeta?.genre?.takeIf { it.isNotBlank() } ?: "YouTube Music"
+                else -> "YouTube Music"
             }
             val finalArtUrl = when {
                 isUnofficialUserUpload -> item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
                 isSpecificAlbumTrack && item.thumbnailUrl.isNotBlank() -> item.thumbnailUrl
-                else -> officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
+                metaTitleCompatible != null -> officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
                     ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }
                     ?: routedItem.thumbnailUrl
+                else -> item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
             }
 
             val effectiveVideoId = resolved?.videoId?.takeIf { it.isNotBlank() } ?: routedItem.videoId
@@ -2411,7 +2430,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Paste a valid YouTube or YouTube Music link")
             return
         }
-        // Lock onto the exact pasted videoId & resolve its real title/artist first so version routing never replaces it!
+        // Lock onto the exact pasted videoId & resolve its real title/artist first so version routing never replaces it
         viewModelScope.launch {
             val preResolved = withTimeoutOrNull(6_000L) {
                 YouTubeMusicService.resolveStreams(vid, requireVideo = openVideo)
@@ -2456,7 +2475,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun toggleQuickDarkMode() {
         val currentlyDark = activePalette.value.isDark
-        // Toggle ONLY the dark/light polarity override so the user's current theme accent & font pairing NEVER jump unexpectedly!
+        // Toggle only the dark/light polarity override so the user's current theme accent & font pairing never jump unexpectedly
         _forceDarkOverride.value = !currentlyDark
         showToast(if (currentlyDark) "Switched to Light Mode" else "Switched to Dark Mode")
     }
@@ -2591,7 +2610,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             artUri = dl.coverLocalPath?.takeIf { it.isNotBlank() },
             folderLabel = "Offline Downloads"
         )
-        // Hydrate saved offline .lrc & translation sidecars immediately so synced lyrics work 100% offline!
+        // Hydrate saved offline .lrc & translation sidecars immediately so synced lyrics work 100% offline
         viewModelScope.launch(Dispatchers.IO) {
             val (offlineLrc, offlineTr) = OfflineMediaDownloader.readOfflineLyrics(context, dl.videoId)
             if (offlineLrc.isNotBlank()) {
@@ -2708,8 +2727,13 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         existingOffsetMs: Long,
         initialTranslation: String = "",
         forceReTranslate: Boolean = false,
-        targetLangOverride: String? = null
+        targetLangOverride: String? = null,
+        sourceOverride: String? = null,
+        trustExactOverride: Boolean? = null
     ) {
+        val prevLyrics = db.lyricsDao().getLyricsForTrack(trackId)
+        val resolvedSource = sourceOverride ?: prevLyrics?.source ?: "ONLINE"
+        val resolvedTrustExact = trustExactOverride ?: prevLyrics?.trustExactTiming ?: false
         val targetLang = (targetLangOverride?.takeIf { it.isNotBlank() }
             ?: settings.value.lyricsTranslationTargetLang).ifBlank { "en" }
         val trackMeta = tracks.value.firstOrNull { it.id == trackId }
@@ -2730,7 +2754,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     lrcText = lrcText,
                     isEnhanced = isWordSynced,
                     offsetMs = existingOffsetMs,
-                    translationText = ""
+                    translationText = "",
+                    source = resolvedSource,
+                    trustExactTiming = resolvedTrustExact
                 )
             )
             return
@@ -2776,7 +2802,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 lrcText = lrcText,
                 isEnhanced = isWordSynced,
                 offsetMs = existingOffsetMs,
-                translationText = finalTranslation
+                translationText = finalTranslation,
+                source = resolvedSource,
+                trustExactTiming = resolvedTrustExact
             )
         )
     }
@@ -3104,41 +3132,64 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     /**
      * Automatically fills rich Credits & Metadata (Composer, Producer, Label/Distributor, ISRC,
-     * Album Artist, Copyright, Release Album & Genre) in the background for BOTH Local AND Stream tracks!
+     * Album Artist, Copyright, Release Album & Genre) in the background for BOTH Local AND Stream tracks
      */
     private fun autoEnrichTrackCreditsSilently(track: TrackEntity) {
         if (track.title.isBlank() || track.artist.isBlank() || track.isDemo) return
         if (track.id.startsWith("stream_radio_") && track.artist.equals("Live Radio", ignoreCase = true)) return
+        val ytVid = track.id.removePrefix("yt_").takeIf { it.length == 11 }.orEmpty()
+        // Never overwrite unofficial/cover YouTube uploads with studio metadata
+        if (ytVid.length == 11 && com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(ytVid)) return
         val needsCredits = track.composer.isBlank() || track.producer.isBlank() ||
+            track.lyricist.isBlank() || track.engineer.isBlank() ||
             track.distributor.isBlank() || track.isrc.isBlank() || track.copyright.isBlank()
         if (!needsCredits) return
         if (!autoEnrichedCreditTrackIds.add(track.id)) return
 
         viewModelScope.launch(Dispatchers.IO) {
             runCatching {
-                val credits = BounzeOnlineService.fetchExtendedTrackCredits(track.title, track.artist)
-                val official = if (!track.isLocalFile && (track.album.isBlank() || track.album.contains("YouTube", ignoreCase = true) || track.genre.isBlank())) {
+                val cachedDesc = if (ytVid.length == 11) getCachedResolvedStreams(ytVid)?.description.orEmpty() else ""
+                val credits = BounzeOnlineService.fetchExtendedTrackCredits(
+                    title = track.title,
+                    artist = track.artist,
+                    knownVideoId = ytVid,
+                    knownDescription = cachedDesc,
+                    knownIsrc = track.isrc
+                )
+                val official = if (!track.isLocalFile &&
+                    !track.album.equals("YouTube Video", ignoreCase = true) &&
+                    (track.album.isBlank() || track.album.equals("YouTube Music", ignoreCase = true) || track.genre.isBlank())
+                ) {
                     com.example.orng.online.YouTubeOfficialMetadataResolver.resolve(
-                        videoId = track.id.removePrefix("yt_"),
+                        videoId = ytVid,
                         rawTitle = track.title,
                         rawChannel = track.artist,
                         fallbackThumbnailUrl = track.artUri.orEmpty()
-                    )
+                    ).takeIf { it.isOfficialMatch }
                 } else null
 
                 val latestCurrent = _playback.value.currentTrack
                 val base = if (latestCurrent?.id == track.id) latestCurrent else track
+                val parsedRelYear = credits.releaseDate.take(4).toIntOrNull()
+                    ?: official?.releaseYear?.take(4)?.toIntOrNull()
                 val merged = base.copy(
                     album = official?.album?.takeIf { it.isNotBlank() }?.takeIf {
                         base.album.isBlank() || base.album.equals("YouTube Music", true) || base.album.equals("Single", true)
                     } ?: base.album,
-                    genre = official?.genre?.takeIf { it.isNotBlank() }?.takeIf {
-                        base.genre.isBlank() || base.genre.equals("Online Stream", true) || base.genre.equals("YouTube Music", true)
+                    genre = credits.genre.ifBlank { official?.genre.orEmpty() }.takeIf { it.isNotBlank() }?.takeIf {
+                        base.genre.isBlank() || base.genre.equals("Online Stream", true) || base.genre.equals("YouTube Music", true) || base.genre.equals("Lo-Fi Pastel", true)
                     } ?: base.genre,
-                    year = official?.releaseYear?.take(4)?.toIntOrNull()?.takeIf { it in 1900..2030 && base.year <= 1900 } ?: base.year,
+                    year = parsedRelYear?.takeIf { it in 1900..2030 && (base.year <= 1900 || base.year >= 2026) } ?: base.year,
+                    bpm = if (credits.bpm in 45..220 && (base.bpm == 92 || base.bpm <= 0)) credits.bpm else base.bpm,
+                    moodTags = credits.mood.takeIf { it.isNotBlank() && base.moodTags == "Cozy,Focus" } ?: base.moodTags,
                     albumArtist = credits.albumArtist.ifBlank { base.albumArtist.ifBlank { base.artist } },
                     composer = credits.composer.ifBlank { base.composer },
                     producer = credits.producer.ifBlank { base.producer },
+                    lyricist = credits.lyricist.ifBlank { base.lyricist },
+                    arranger = credits.arranger.ifBlank { base.arranger },
+                    engineer = credits.mixer.ifBlank { base.engineer },
+                    releaseDate = credits.releaseDate.ifBlank { base.releaseDate },
+                    musicalKey = credits.musicalKey.ifBlank { base.musicalKey },
                     distributor = credits.distributor.ifBlank { base.distributor },
                     isrc = credits.isrc.ifBlank { base.isrc },
                     discNumber = credits.discNumber.ifBlank { base.discNumber },
@@ -3164,11 +3215,28 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun enrichTrackCreditsOnline(track: TrackEntity) {
         viewModelScope.launch {
             showToast("Looking up full credits for ${track.title}...")
-            val credits = BounzeOnlineService.fetchExtendedTrackCredits(track.title, track.artist)
+            val ytVid = track.id.removePrefix("yt_").takeIf { it.length == 11 }.orEmpty()
+            val cachedDesc = if (ytVid.length == 11) getCachedResolvedStreams(ytVid)?.description.orEmpty() else ""
+            val credits = BounzeOnlineService.fetchExtendedTrackCredits(
+                title = track.title,
+                artist = track.artist,
+                knownVideoId = ytVid,
+                knownDescription = cachedDesc,
+                knownIsrc = track.isrc
+            )
+            val parsedRelYear = credits.releaseDate.take(4).toIntOrNull()
             val merged = track.copy(
                 albumArtist = credits.albumArtist.ifBlank { track.albumArtist.ifBlank { track.artist } },
                 composer = credits.composer.ifBlank { track.composer },
                 producer = credits.producer.ifBlank { track.producer },
+                lyricist = credits.lyricist.ifBlank { track.lyricist },
+                arranger = credits.arranger.ifBlank { track.arranger },
+                engineer = credits.mixer.ifBlank { track.engineer },
+                releaseDate = credits.releaseDate.ifBlank { track.releaseDate },
+                musicalKey = credits.musicalKey.ifBlank { track.musicalKey },
+                bpm = if (credits.bpm in 45..220) credits.bpm else track.bpm,
+                genre = credits.genre.ifBlank { track.genre },
+                year = parsedRelYear?.takeIf { it in 1900..2030 } ?: track.year,
                 distributor = credits.distributor.ifBlank { track.distributor },
                 isrc = credits.isrc.ifBlank { track.isrc },
                 discNumber = credits.discNumber.ifBlank { track.discNumber },
@@ -3180,8 +3248,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             if (_playback.value.currentTrack?.id == merged.id) {
                 _playback.value = _playback.value.copy(currentTrack = merged)
             }
-            val foundAny = listOf(credits.composer, credits.producer, credits.distributor, credits.isrc).any { it.isNotBlank() }
-            showToast(if (foundAny) "Loaded track credits & ISRC!" else "Updated available credits for ${track.title}")
+            val foundAny = listOf(credits.composer, credits.producer, credits.lyricist, credits.arranger, credits.mixer, credits.distributor, credits.isrc).any { it.isNotBlank() }
+            showToast(if (foundAny) "Loaded full track credits & metadata!" else "Updated available credits for ${track.title}")
         }
     }
 
@@ -3309,7 +3377,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     lrcText = lrcText,
                     isEnhanced = isEnhanced,
                     offsetMs = offsetMs,
-                    translationText = existing?.translationText ?: ""
+                    translationText = existing?.translationText ?: "",
+                    source = "USER_EDITED",
+                    trustExactTiming = true
                 )
             )
             showToast("Lyrics saved")
@@ -3405,7 +3475,9 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         lrcText = pack.lrcText,
                         isEnhanced = pack.lrcText.contains("<"),
                         offsetMs = pack.offsetMs,
-                        translationText = pack.translationText
+                        translationText = pack.translationText,
+                        source = "BOUNZE_PACK",
+                        trustExactTiming = true
                     )
                 )
             }
@@ -3483,7 +3555,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     }
                 }
             } else {
-                // Keep playback state and position tight with the host!
+                // Keep playback state and position tight with the host
                 val curPlaying = _playback.value.isPlaying
                 if (nowPlaying.isPlaying != curPlaying) {
                     togglePlayPause()

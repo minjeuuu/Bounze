@@ -266,7 +266,7 @@ fun AuthSignInDialog(
                         verticalArrangement = Arrangement.spacedBy(14.dp)
                     ) {
                         if (account.isSignedIn) {
-                            // SIGNED-IN ACCOUNT PROFILE CARD
+                            // Signed-in account profile card
                             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -590,7 +590,7 @@ fun AuthSignInDialog(
                                 }
                             }
 
-                            // 1. GOOGLE SIGN-IN BUTTON
+                            // 1. google sign-in button
                             BrutalMechanicalButton(
                                 onClick = {
                                     if (isBusy) return@BrutalMechanicalButton
@@ -1074,7 +1074,7 @@ private data class EmailAuthOutcome(
  * 1. When BOUNZE! Cloud is configured: uses standard Auth REST endpoints with `bounze://auth/callback`
  *    deep-link redirect (completely invisible to end users).
  * 2. When offline / local mode: uses a salted SHA-256 Local Vault account store so Email Sign-Up,
- *    Sign-In, and Profile Editing ALWAYS succeed without dead-end errors.
+ * Sign-In, and Profile Editing always succeed without dead-end errors.
  */
 private object BounzeEmailAuthEngine {
     private const val LOCAL_ACCOUNTS_PREFS = "bounze_local_email_accounts_v1"

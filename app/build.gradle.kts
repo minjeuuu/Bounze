@@ -21,8 +21,8 @@ android {
         applicationId = "com.anmnso.bounze"
         minSdk = 24
         targetSdk = 35
-        versionCode = 2
-        versionName = "2.6.0"
+        versionCode = 370
+        versionName = "3.7.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

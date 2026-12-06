@@ -125,7 +125,7 @@ object AppIconSyncBridge {
     }
 
     /**
-     * Loads the EXACT manifest icon attached to [aliasClassName] via PackageManager and renders
+     * Loads the exact manifest icon attached to [aliasClassName] via PackageManager and renders
      * it using Android's real 108dp -> 72dp adaptive launcher viewport.
      */
     fun loadRealAliasIconBitmap(

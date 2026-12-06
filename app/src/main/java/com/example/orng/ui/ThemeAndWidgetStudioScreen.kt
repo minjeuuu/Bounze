@@ -1361,7 +1361,7 @@ private fun WidgetStudioSection(
 }
 
 /**
- * 1:1 Pixel-Exact Live Home-Screen Widget Preview for ALL 36 BOUNZE Glance Widgets.
+ * 1:1 accurate Live Home-Screen Widget Preview for ALL 36 BOUNZE Glance Widgets.
  * Renders directly through [BounzeWidgetArtRenderer.renderPickerPreview] using the active track,
  * album cover art, live synced lyric line, theme palette, opacity, corner radius, and Hi-Res badge
  * so every single widget preview matches what appears on the Android home screen (zero generic fallbacks).

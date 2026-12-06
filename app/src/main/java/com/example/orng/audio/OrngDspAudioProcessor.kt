@@ -31,6 +31,9 @@ data class DspConfig(
     val karaokeStrength: Float = 0f,
     val reverbPreset: String = "NONE",
     val reverbWet: Float = 0f,
+    val echoWet: Float = 0f,
+    val echoDelayMs: Int = 240,
+    val echoFeedback: Float = 0.34f,
     val loudnessGainDb: Float = 0f,
     val limiterEnabled: Boolean = true,
     val eqSmoothRamp: Boolean = true,
@@ -770,6 +773,16 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         vocMidSqAcc = 0.0; vocSideSqAcc = 0.0; vocSampleAcc = 0
     }
 
+    @Volatile
+    var publishTelemetryEnabled: Boolean = true
+
+    private var echoBufL = FloatArray(48_000)
+    private var echoBufR = FloatArray(48_000)
+    private var echoIdx = 0
+    private var echoLpL = 0f
+    private var echoLpR = 0f
+    private var smoothedEchoWet = 0f
+
     fun updateConfig(config: DspConfig) {
         configRef.set(config)
     }
@@ -803,6 +816,16 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         reverbFdn.configure(sampleRate)
         limiter.configure(sampleRate)
+        val echoCap = (sampleRate * 1.1f).toInt().coerceIn(8_000, 96_000)
+        if (echoBufL.size != echoCap) {
+            echoBufL = FloatArray(echoCap)
+            echoBufR = FloatArray(echoCap)
+        }
+        echoBufL.fill(0f)
+        echoBufR.fill(0f)
+        echoIdx = 0
+        echoLpL = 0f
+        echoLpR = 0f
         configureCenterVocalFilter(srD)
         recomputeFilters(configRef.get(), force = true)
         resetDspState()
@@ -869,7 +892,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             val rawR = if (chCount == 2) inputBuffer.short / 32768.0 else rawL
 
             // Tap PRE-DSP raw audio for Vocal Sync & Song Detector so EQ, Bass Boost, 8D Auto-Pan,
-            // Reverb, or Mono Downmix NEVER corrupt center-vocal formant isolation!
+            // Reverb, or Mono Downmix never corrupt center-vocal formant isolation
             val preMono = ((rawL + rawR) * 0.5).toFloat()
             val preSide = if (chCount == 2) ((rawL - rawR) * 0.5).toFloat() else 0f
             val ym = vocB0 * preMono + vocB2 * vocMidX2 - vocA1 * vocMidY1 - vocA2 * vocMidY2
@@ -961,7 +984,32 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 r = panShadowR.process(itdDelayR.readInterpolated(delayR).toDouble())
             }
 
-            // 5. 4×4 Hadamard FDN Stereo Reverb + Early Reflections
+            // 4b. Stereo Echo / Slapback Delay (damped ping-pong tail for karaoke & vocal ambience)
+            smoothedEchoWet += (cfg.echoWet.coerceIn(0f, 0.75f) - smoothedEchoWet) * 0.002f
+            if (smoothedEchoWet > 0.003f) {
+                val eLen = echoBufL.size
+                val delaySamplesL = ((cfg.echoDelayMs.coerceIn(80, 650) / 1000f) * sampleRate).toInt().coerceIn(64, eLen - 4)
+                val delaySamplesR = ((delaySamplesL * 1.08f).toInt()).coerceIn(64, eLen - 4)
+                val readL = (echoIdx - delaySamplesL + eLen) % eLen
+                val readR = (echoIdx - delaySamplesR + eLen) % eLen
+                val tapL = echoBufL[readL]
+                val tapR = echoBufR[readR]
+                echoLpL += (tapL - echoLpL) * 0.32f
+                echoLpR += (tapR - echoLpR) * 0.32f
+                val fb = cfg.echoFeedback.coerceIn(0.05f, 0.68f)
+                echoBufL[echoIdx] = (l.toFloat() + echoLpR * fb).coerceIn(-1.5f, 1.5f)
+                echoBufR[echoIdx] = (r.toFloat() + echoLpL * fb).coerceIn(-1.5f, 1.5f)
+                echoIdx = (echoIdx + 1) % eLen
+                val ew = smoothedEchoWet.toDouble()
+                l += echoLpL.toDouble() * ew
+                r += echoLpR.toDouble() * ew
+            } else if (echoIdx != 0) {
+                echoBufL[echoIdx] = 0f
+                echoBufR[echoIdx] = 0f
+                echoIdx = (echoIdx + 1) % echoBufL.size
+            }
+
+            // 5. 4x4 Hadamard FDN Stereo Reverb + Early Reflections
             if (smoothedReverbWet > 0.003f) {
                 reverbFdn.processStereo(l.toFloat(), r.toFloat(), roomProfile, reverbPair)
                 val dry = (1f - smoothedReverbWet * 0.40f).toDouble()
@@ -1007,7 +1055,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
             // Publish ~60 FPS telemetry inside sample loop so large ExoPlayer buffers never skip vocal onsets
             samplesSinceTelemetry++
-            if (samplesSinceTelemetry >= telemetryThreshold) {
+            if (publishTelemetryEnabled && samplesSinceTelemetry >= telemetryThreshold) {
                 samplesSinceTelemetry = 0
                 vuEnvL = if (peakL > vuEnvL) vuEnvL * 0.35f + peakL * 0.65f else vuEnvL * 0.72f + peakL * 0.28f
                 vuEnvR = if (peakR > vuEnvR) vuEnvR * 0.35f + peakR * 0.65f else vuEnvR * 0.72f + peakR * 0.28f
@@ -1056,8 +1104,8 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         val bands = FloatArray(16)
         val half = FFT_SIZE / 2
-        // CRITICAL: Normalize 1024-pt Hann FFT magnitude by 1/(N/4) so bins span [0..1] cleanly
-        // instead of saturating to 1.0f and collapsing vocal tonality & onset flux!
+        // Normalize 1024-pt Hann FFT magnitude by 1/(N/4) so bins span [0..1] cleanly
+        // instead of saturating to 1.0f and collapsing vocal tonality & onset flux
         val normScale = 1f / (FFT_SIZE * 0.25f)
         for (b in 0 until 16) {
             val startBin = (1 + (b * b * half) / 256).coerceIn(1, (half - 2).coerceAtLeast(1))
@@ -1245,7 +1293,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     }
 
     private fun resolveRoomProfile(presetName: String): ReverbRoomProfile =
-        when (presetName.trim().uppercase(Locale.US)) {
+        when (presetName.trim().uppercase(Locale.US).replace(' ', '_').replace('-', '_')) {
             "SMALL_ROOM", "ROOM" -> ReverbRoomProfile(
                 feedback = 0.68f,
                 damp = 0.42f,
@@ -1291,7 +1339,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 modRateHz = 0.45,
                 modDepthSamples = 5.5f
             )
-            "LARGE_HALL", "HALL" -> ReverbRoomProfile(
+            "LARGE_HALL", "HALL", "CONCERT_HALL" -> ReverbRoomProfile(
                 feedback = 0.86f,
                 damp = 0.24f,
                 preDelayMs = 25f,
@@ -1299,6 +1347,15 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 tailGain = 0.84f,
                 modRateHz = 0.40,
                 modDepthSamples = 6.5f
+            )
+            "DREAMY_CLOUD", "DREAMY", "CLOUD" -> ReverbRoomProfile(
+                feedback = 0.90f,
+                damp = 0.34f,
+                preDelayMs = 32f,
+                earlyGain = 0.20f,
+                tailGain = 0.92f,
+                modRateHz = 0.72,
+                modDepthSamples = 9.5f
             )
             "CATHEDRAL", "ARENA" -> ReverbRoomProfile(
                 feedback = 0.91f,

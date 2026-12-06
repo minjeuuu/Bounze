@@ -6,6 +6,7 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
     <uses-permission android:name="android.permission.ACCESS_WIFI_STATE" />
+    <uses-permission android:name="android.permission.CHANGE_WIFI_MULTICAST_STATE" />
 
     <!-- Local Audio, Artwork & Export Storage -->
     <uses-permission android:name="android.permission.READ_MEDIA_AUDIO" />
@@ -468,9 +469,7 @@
                 android:resource="@xml/file_paths" />
         </provider>
 
-        <!-- =============================================================== -->
-        <!-- 19 HOME SCREEN GLANCE WIDGET PROVIDERS                          -->
-        <!-- =============================================================== -->
+        <!-- Home screen Glance widget providers (36 total) -->
 
         <receiver
             android:name="com.example.orng.widgets.NowPlayingWidgetReceiver"

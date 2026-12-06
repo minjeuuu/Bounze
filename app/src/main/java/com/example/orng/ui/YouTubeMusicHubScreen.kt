@@ -563,7 +563,7 @@ fun YouTubeMusicHubScreen(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 1. STREAM STUDIO CONSOLE HEADER
+        // 1. stream studio console header
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -791,7 +791,7 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // 2. SECTION SELECTOR / REAL YOUTUBE MUSIC LIBRARY / ALGORITHM / SEARCH / VAULT CONTROLS
+        // 2. section selector / real youtube music library / algorithm / search / vault controls
         item {
             AnimatedContent(
                 targetState = section,
@@ -1430,7 +1430,7 @@ fun YouTubeMusicHubScreen(
             }
         }
 
-        // 3. REAL YOUTUBE MUSIC LIBRARY CONTENT (`MY_YT`) OR NEW HOME / ALBUMS / ARTISTS / PLAYLISTS SHELVES
+        // 3. real youtube music library content (`my_yt`) or new home / albums / artists / playlists shelves
         if (section == "ALBUMS") {
             if (isLoading && catalogAlbums.isEmpty()) {
                 item {
@@ -2974,7 +2974,7 @@ fun YouTubeMusicTrackCard(
                 }
             }
 
-            // Compact-screen second row so titles get 100% breathing room & buttons stay easy to tap!
+            // Compact-screen second row so titles get 100% breathing room & buttons stay easy to tap
             if (useTwoTierCompact) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

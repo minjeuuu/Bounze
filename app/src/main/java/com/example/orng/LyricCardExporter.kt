@@ -247,7 +247,7 @@ internal object LyricCardExporter {
         })
         cursorY += 42f
 
-        // 8. Lyrics Body — Supports 1-Line, 2-Line, AND Atomic ` ||| ` 3-Line Stanzas!
+        // 8. Lyrics Body — Supports 1-Line, 2-Line, AND Atomic ` ||| ` 3-Line Stanzas
         val footerTop = cardRect.bottom - 148f
         val cleanLines = lines.map { it.trim() }.filter { it.isNotBlank() }.ifEmpty {
             listOf("“Music sounds louder in Neo-Brutalist ink.”")

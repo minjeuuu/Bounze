@@ -697,7 +697,7 @@ private fun RetroMuseRootApp(
     var autoPopupReplay by remember { mutableStateOf<com.example.orng.ui.BounzeReplayAutoPopupScheduler.ReadyReplayTrigger?>(null) }
     var lastBackPressMs by remember { mutableLongStateOf(0L) }
 
-    // Automatically pop up Weekly / Monthly / Quarterly / Yearly (December) Replay when ready!
+    // Automatically pop up Weekly / Monthly / Quarterly / Yearly (December) Replay when ready
     LaunchedEffect(showSplash, settings.walkthroughCompleted, listeningEvents.size, isInPipMode) {
         if (!showSplash && settings.walkthroughCompleted && !isInPipMode && autoPopupReplay == null && listeningEvents.size >= 3) {
             kotlinx.coroutines.delay(900L)
@@ -1206,9 +1206,6 @@ private fun RetroMuseRootApp(
 
     CompositionLocalProvider(
         LocalOrngVisualizerBackdropState provides visualizerBackdropState,
-        com.example.orng.ui.LocalShareTrackWithLrc provides { trk, asPack ->
-            vm.shareLocalTrackWithLrc(trk, asBounzePack = asPack)
-        },
         com.example.orng.ui.LocalOpenBounzeDrop provides { trk ->
             bounzeDropTrack = trk ?: playback.currentTrack
             showBounzeDropModal = true
@@ -1230,8 +1227,8 @@ private fun RetroMuseRootApp(
         val tokens = LocalOrngTokens.current
         val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val isCompact = widthSizeClass == WindowWidthSizeClass.Compact
-        // Never crowd tablets (including 1280dp Redmi Pad Pro) with a narrow right sidebar;
-        // always use full-width editorial content + sleek 3-zone Spotify/Apple-Music bottom player bar!
+        // Never crowd tablets (including wide landscape tablets) with a narrow right sidebar;
+        // always use full-width editorial content + sleek 3-zone Spotify/Apple-Music bottom player bar
         val showRightStudioDeck = false
         val sidebarTotalWidthDp = when {
             isCompact || isInPipMode -> 0.dp
@@ -1254,7 +1251,7 @@ private fun RetroMuseRootApp(
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (!isCompact && !isInPipMode) {
-                            // SLEEK ICON-ONLY NEO-BRUTALIST TABLET LEFT DOCK RAIL (Matches phone capsule dock cleanly, zero text clutter!)
+                            // SLEEK ICON-only NEO-BRUTALIST TABLET LEFT DOCK RAIL (Matches phone capsule dock cleanly, zero text clutter!)
                             val railColors = listOf(
                                 Color(0xFFCCFF00),
                                 Color(0xFF7CD4FF),
@@ -1314,15 +1311,26 @@ private fun RetroMuseRootApp(
                                             horizontalAlignment = Alignment.CenterHorizontally,
                                             verticalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
-                                            BounzeMascotCanvas(
-                                                mood = com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
+                                            val railMood = remember(playback.currentTrack?.id, playback.isPlaying, activeLyricLine, settings.karaokeStrength) {
+                                                com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
                                                     track = playback.currentTrack,
                                                     isPlaying = playback.isPlaying,
-                                                    telemetry = telemetry
-                                                ),
+                                                    telemetry = telemetry,
+                                                    activeLyricLine = activeLyricLine,
+                                                    karaokeStrength = settings.karaokeStrength,
+                                                    reverbWet = settings.reverbWet,
+                                                    playbackSpeed = settings.playbackSpeed
+                                                )
+                                            }
+                                            BounzeMascotCanvas(
+                                                mood = railMood,
                                                 accentColor = Color(0xFFFFD84D),
                                                 secondaryColor = Color(0xFFFF4D9E),
                                                 stableBodyColor = true,
+                                                beatPulse = if (playback.isPlaying) telemetry.beatPulse else 0f,
+                                                vocalLevel = if (playback.isPlaying) telemetry.centerVocalEnergy.coerceAtLeast(telemetry.midEnergy * 0.6f) else 0f,
+                                                energy = if (playback.isPlaying) telemetry.overallEnergy else 0.25f,
+                                                choreoSeed = com.example.orng.ui.BounzyMusicReactor.trackChoreoSeed(playback.currentTrack),
                                                 modifier = Modifier.size(40.dp)
                                             )
                                             Row(
@@ -1895,8 +1903,8 @@ private fun RetroMuseRootApp(
                             }
                         }
 
-                        // Dedicated Floating Neo-Brutal Hardware Studio Deck Pane ONLY on ultra-wide desktop monitors (>= 1280dp)
-                        // so normal & large tablets (600..1279dp) get Spotify/Apple-Music full-width content + sleek bottom player bar!
+                        // Dedicated Floating Neo-Brutal Hardware Studio Deck Pane only on ultra-wide desktop monitors (>= 1280dp)
+                        // so normal & large tablets (600..1279dp) get Spotify/Apple-Music full-width content + sleek bottom player bar
                         if (showRightStudioDeck && !isInPipMode) {
                             TabletDockedStudioDeckPane(
                                 track = playback.currentTrack,
@@ -2051,7 +2059,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // NOW PLAYING FULL SCREEN
+                // Now playing full screen
                 AnimatedVisibility(
                     visible = isNowPlayingOpen && !isVideoTheaterVisible,
                     enter = slideInVertically(
@@ -2278,7 +2286,7 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // VIDEO THEATER FULLSCREEN OVERLAY
+                // Video theater fullscreen overlay
                 AnimatedVisibility(
                     visible = isVideoTheaterVisible,
                     enter = slideInVertically(
@@ -2471,7 +2479,7 @@ private fun RetroMuseRootApp(
                     )
                 }
 
-                // Cute Neo-Brutal Bounzy Mascot peek badge when navigating between sections!
+                // Cute Neo-Brutal Bounzy Mascot peek badge when navigating between sections
                 BounzeMascotNavPeek(
                     destinationLabel = mascotNavLabel,
                     triggerNonce = mascotNavNonce.toLong(),
@@ -2481,8 +2489,8 @@ private fun RetroMuseRootApp(
                         .padding(top = 12.dp)
                 )
 
-                // Poweramp-style first-time hand-drawn arrow coach marks per screen!
-                // Smart guards: NEVER show Now Playing guide when no track is loaded; point directly to Scan when library is empty!
+                // Poweramp-style first-time hand-drawn arrow coach marks per screen
+                // Smart guards: never show Now Playing guide when no track is loaded; point directly to Scan when library is empty
                 val coachScreenId = when {
                     isNowPlayingOpen && !isVideoTheaterVisible && playback.currentTrack != null -> "player"
                     isNowPlayingOpen && !isVideoTheaterVisible -> "none"
@@ -2642,7 +2650,7 @@ private fun RetroMuseRootApp(
                 )
             }
 
-            // BOUNZE! IT — Ultra-Fast Swipe-Up Audio + Complete Tags + Art + Synced LRC Thrower & Catcher!
+            // BOUNZE! IT — Swipe-Up Audio + Complete Tags + Art + Synced LRC Thrower & Catcher
             if (showBounzeDropModal) {
                 val targetDropTrack = bounzeDropTrack ?: playback.currentTrack
                 val dropLyrics = remember(targetDropTrack?.id, allLyrics) {
@@ -2708,7 +2716,7 @@ private fun RetroMuseRootApp(
 
 /**
  * Dedicated Neo-Brutalist Right-Hand Studio Deck & Live Queue Split Pane for Tablets / Expanded Screens.
- * Gives large displays a genuine dual-pane workstation layout rather than a stretched phone UI!
+ * Gives large displays a genuine dual-pane workstation layout rather than a stretched phone UI
  */
 @Composable
 private fun TabletDockedStudioDeckPane(

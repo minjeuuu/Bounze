@@ -592,7 +592,7 @@ object YouTubeCatalogService {
                     val body = postWebRemix("browse", JSONObject().put("browseId", album.browseId))
                     if (body != null) parseRemixAlbumPage(body, album) else null
                 } else if (album.browseId.startsWith("dz_alb_")) {
-                    // STRICT artist + album matching so a Deezer album NEVER resolves to a namesake album by another artist!
+                    // strict artist + album matching so a Deezer album never resolves to a namesake album by another artist
                     val matched = searchAlbums("${album.artist} ${album.title}", maxItems = 10)
                         .firstOrNull { cand ->
                             cand.browseId.startsWith("MPREb_") &&
@@ -680,11 +680,11 @@ object YouTubeCatalogService {
 
     /**
      * Loads the COMPLETE YouTube Music Artist Page (`UC...` browseId):
-     * - Ultra-HD Artist Portrait & Banner (face-centered `-p-l95-rj` + Deezer `picture_xl` upgrade)
-     * - Short Artist Info / Bio (YouTube Music description + Wikipedia summary fallback)
-     * - ALL Official Songs (follows `allSongsEndpoint` + continuation tokens up to 150 songs)
-     * - WHOLE Discography: ALL Albums + ALL Singles & EPs (follows `moreContentButton` `MPAD...` endpoints)
-     * - ALL Official Music Videos + Related Artists
+     * Ultra-HD Artist Portrait & Banner (face-centered `-p-l95-rj` + Deezer `picture_xl` upgrade)
+     * Short Artist Info / Bio (YouTube Music description + Wikipedia summary fallback)
+     * ALL Official Songs (follows `allSongsEndpoint` + continuation tokens up to 150 songs)
+     * WHOLE Discography: ALL Albums + ALL Singles & EPs (follows `moreContentButton` `MPAD...` endpoints)
+     * ALL Official Music Videos + Related Artists
      */
     suspend fun fetchArtistDetails(artist: YtArtistItem): YtArtistDetails = withContext(Dispatchers.IO) {
         val cacheKey = "${artist.browseId}|${artist.name.lowercase(Locale.US)}"
@@ -751,7 +751,7 @@ object YouTubeCatalogService {
                 }
             }
 
-            // 2. Fetch Entity-Locked Deezer + iTunes complete artist discography (ZERO namesake wrong-artist mixing!)
+            // 2. Fetch Entity-Locked Deezer + iTunes complete artist discography (zero namesake wrong-artist mixing!)
             val seedReleaseTitles = buildSet {
                 baseDetails?.albums.orEmpty().forEach { add(normalizeText(it.title)) }
                 baseDetails?.singles.orEmpty().forEach { add(normalizeText(it.title)) }
@@ -832,8 +832,8 @@ object YouTubeCatalogService {
                     .replace(Regex("""\s*-\s*(Single|EP)$""", RegexOption.IGNORE_CASE), "")
             )
 
-            // Harvest album tracklists FIRST so we know the REAL exact track count of every release
-            // before deciding Album (7+ tracks) vs EP (4-6 tracks) vs Single (1-3 tracks)!
+            // Harvest album tracklists FIRST so we know the real exact track count of every release
+            // before deciding Album (7+ tracks) vs EP (4-6 tracks) vs Single (1-3 tracks)
             val harvestedByBrowseId = mutableMapOf<String, List<YtMusicItem>>()
             if (ytAlbums.isNotEmpty() || ytSingles.isNotEmpty()) {
                 val harvestReleases = (ytAlbums.filter { it.browseId.startsWith("MPREb_") }.take(40) +
@@ -852,8 +852,8 @@ object YouTubeCatalogService {
             }
             val albumHarvestedSongs = harvestedByBrowseId.values.flatten()
 
-            // Build exact full-date (YYYY-MM-DD) & trackCount lookup from Deezer/iTunes ONLY to enrich
-            // metadata of releases ALREADY confirmed on this artist's verified YouTube channel!
+            // Build exact full-date (YYYY-MM-DD) & trackCount lookup from Deezer/iTunes only to enrich
+            // metadata of releases ALREADY confirmed on this artist's verified YouTube channel
             val dateAndCountMeta = (dzAlbums + dzSingles)
                 .associateBy { baseReleaseKey(it.title) }
 
@@ -867,9 +867,9 @@ object YouTubeCatalogService {
                 return item.copy(year = yr, trackCountHint = tc, releaseDateIso = iso)
             }
 
-            // ENTITY-LOCKED DISCOGRAPHY:
-            // Strictly trust ONLY the artist's verified YouTube Music UC channel discography (`ytAlbums` + `ytSingles`)
-            // so namesake artists with identical names NEVER contaminate this artist's catalog!
+            // Entity-locked discography:
+            // Strictly trust only the artist's verified YouTube Music UC channel discography (`ytAlbums` + `ytSingles`)
+            // so namesake artists with identical names never contaminate this artist's catalog
             // Only fall back to Deezer releases if YT returned zero releases AND Deezer overlapped with a known seed track.
             val ytHasVerifiedDiscog = ytAlbums.isNotEmpty() || ytSingles.isNotEmpty()
             val ytKeys = (ytAlbums + ytSingles).mapTo(mutableSetOf()) { baseReleaseKey(it.title) }
@@ -888,10 +888,10 @@ object YouTubeCatalogService {
                     if (key.isBlank()) return
                     if (!seenKeys.add(key)) return
 
-                    // Strict music-industry Album vs EP vs Single classification by REAL track count:
-                    // - Single: 1–3 tracks (or explicit Single with ≤3 tracks)
-                    // - EP: 4–6 tracks (or explicit EP / Mini-Album with ≤6 tracks)
-                    // - Album: 7+ tracks (or from YT Albums shelf when track count unavailable and not labeled EP/Single)
+                    // Strict music-industry Album vs EP vs Single classification by real track count:
+                    // Single: 1–3 tracks (or explicit Single with ≤3 tracks)
+                    // EP: 4–6 tracks (or explicit EP / Mini-Album with ≤6 tracks)
+                    // Album: 7+ tracks (or from YT Albums shelf when track count unavailable and not labeled EP/Single)
                     val tLow = item.title.lowercase(Locale.US)
                     val rtLow = item.releaseType.lowercase(Locale.US)
                     val explicitEp = rtLow == "ep" ||
@@ -995,7 +995,7 @@ object YouTubeCatalogService {
 
     /**
      * Fetches a concise artist bio (if YouTube Music didn't provide one) from Wikipedia REST API
-     * and an ultra-crisp 1000x1000 artist portrait (`picture_xl`) from Deezer in parallel.
+     * and an 1000x1000 artist portrait (`picture_xl`) from Deezer in parallel.
      */
     private suspend fun fetchArtistBioAndHdPortrait(
         artistName: String,
@@ -1085,8 +1085,8 @@ object YouTubeCatalogService {
             val normExpected = normalizeText(artistName)
 
             // 1. Entity-Locked Deezer Artist Disambiguation:
-            // Picks the EXACT artist entity (e.g. K-pop CRAVITY, NEVER a random namesake!) by verifying
-            // exact name match + fan popularity + release-title overlap against YouTube Music seeds!
+            // Picks the exact artist entity (e.g. K-pop CRAVITY, never a random namesake!) by verifying
+            // exact name match + fan popularity + release-title overlap against YouTube Music seeds
             val searchReq = Request.Builder()
                 .url("https://api.deezer.com/search/artist?q=$encoded&limit=10")
                 .header("User-Agent", WEB_REMIX_UA)
@@ -1178,9 +1178,9 @@ object YouTubeCatalogService {
                 if (isEpOrSingle) singles.add(item) else albums.add(item)
             }
 
-            // 2. Entity-Locked iTunes Artist ID Discography Lookup (ZERO wrong-artist namesake mixing!):
+            // 2. Entity-Locked iTunes Artist ID Discography Lookup (zero wrong-artist namesake mixing!):
             // Groups candidate results strictly by numeric `artistId`, verifies overlap with our verified artist's
-            // seed titles (so CRAVITY K-pop NEVER pulls in another artist named Cravity!), then fetches that exact `artistId`'s catalog!
+            // seed titles (so CRAVITY K-pop never pulls in another artist named Cravity!), then fetches that exact `artistId`'s catalog
             runCatching {
                 val itunesSearchReq = Request.Builder()
                     .url("https://itunes.apple.com/search?term=$encoded&entity=album&limit=200")
@@ -1196,12 +1196,12 @@ object YouTubeCatalogService {
                     .filter { it.length >= 2 }
                     .toSet()
 
-                // Strictly keep ONLY albums whose artistName is an EXACT match to `normExpected`, grouped by numeric `artistId`
+                // Strictly keep only albums whose artistName is an exact match to `normExpected`, grouped by numeric `artistId`
                 val byArtistId = rawResults
                     .filter { normalizeText(it.optString("artistName")) == normExpected && it.optLong("artistId", 0L) > 0L }
                     .groupBy { it.optLong("artistId", 0L) }
 
-                // Pick ONLY the single winning `artistId` with highest seed overlap (never merge two different artists with the same name!)
+                // Pick only the single winning `artistId` with highest seed overlap (never merge two different artists with the same name!)
                 val winningEntry = byArtistId.entries
                     .map { (aid, list) ->
                         val overlap = list.count { o ->
@@ -1219,7 +1219,7 @@ object YouTubeCatalogService {
 
                 if (winningEntry != null) {
                     val winningArtistId = winningEntry.first
-                    // Fetch complete catalog strictly for that ONE verified iTunes artistId!
+                    // Fetch complete catalog strictly for that ONE verified iTunes artistId
                     val lookupReq = Request.Builder()
                         .url("https://itunes.apple.com/lookup?id=$winningArtistId&entity=album&limit=200")
                         .header("User-Agent", WEB_REMIX_UA)
@@ -1270,8 +1270,8 @@ object YouTubeCatalogService {
     }
 
     /**
-     * Ultra-fast single-POST album tracklist fetcher used during artist catalog expansion.
-     * Never triggers video searches or noisy keyword fallbacks!
+     * single-POST album tracklist fetcher used during artist catalog expansion.
+     * Never triggers video searches or noisy keyword fallbacks
      */
     private fun fetchAlbumTracksOnly(album: YtAlbumItem): List<YtMusicItem> {
         if (!album.browseId.startsWith("MPREb_")) return emptyList()
@@ -1453,9 +1453,7 @@ object YouTubeCatalogService {
         return null
     }
 
-    // =========================================================================
-    // WEB_REMIX PARSERS (SONGS, FULL DISCOGRAPHY, ARTIST PAGE, ALBUM PAGE)
-    // =========================================================================
+    // Web_remix parsers (songs, full discography, artist page, album page)
 
     private fun parseRemixSongs(
         body: String,
@@ -2039,7 +2037,7 @@ object YouTubeCatalogService {
         if (out.size >= 14 || node == null) return
         when (node) {
             is JSONObject -> {
-                // Capture YouTube Music #1 Top Result Artist Card (`musicCardShelfRenderer`)!
+                // Capture YouTube Music #1 Top Result Artist Card (`musicCardShelfRenderer`)
                 val cardShelf = node.optJSONObject("musicCardShelfRenderer")
                 if (cardShelf != null) {
                     val titleObj = cardShelf.optJSONObject("title")
@@ -2541,9 +2539,9 @@ fun StreamAlbumDetailScreen(
         val albumIsTablet = albumScreenWidthDp >= 720
 
         if (albumIsTablet) {
-            // APPLE MUSIC / SPOTIFY 2-PANE SPLIT ALBUM VIEW FOR TABLETS!
+            // Apple music / spotify 2-pane split album view for tablets
             // Left sticky hero pane (38%) = Giant square album art + title + high-contrast artist pill + Play/Shuffle
-            // Right scrollable pane (62%) = Crisp Tracklist + Official Music Videos!
+            // Right scrollable pane (62%) = Crisp Tracklist + Official Music Videos
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Row(
                     modifier = Modifier
@@ -2552,7 +2550,7 @@ fun StreamAlbumDetailScreen(
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // LEFT STICKY ALBUM HERO PANE (scrollable + 300dp cover cap so Play/Shuffle NEVER clip on 1280x800!)
+                    // LEFT STICKY ALBUM HERO PANE (scrollable + 300dp cover cap so Play/Shuffle never clip on 1280x800!)
                     Column(
                         modifier = Modifier
                             .weight(0.38f)
@@ -2735,7 +2733,7 @@ fun StreamAlbumDetailScreen(
                         }
                     }
 
-                    // RIGHT SCROLLABLE TRACKLIST & OFFICIAL VIDEOS PANE
+                    // Right scrollable tracklist & official videos pane
                     LazyColumn(
                         modifier = Modifier
                             .weight(0.62f)
@@ -3114,10 +3112,10 @@ fun StreamAlbumDetailScreen(
 
 /**
  * Full-bleed Neo-Brutalist Artist Detail Screen:
- * - Ultra-HD portrait avatar + 1600px full-bleed hero backdrop with clean scrim.
- * - Expandable Short Artist Info / Bio card (YouTube Music + Wikipedia fallback).
- * - Full-discography tabs: OVERVIEW | ALL SONGS | ALBUMS & SINGLES | VIDEOS.
- * - Inline search filter for large catalogs so every song & album is immediately reachable.
+ * Ultra-HD portrait avatar + 1600px full-bleed hero backdrop with clean scrim.
+ * Expandable Short Artist Info / Bio card (YouTube Music + Wikipedia fallback).
+ * Full-discography tabs: OVERVIEW | ALL SONGS | ALBUMS & SINGLES | VIDEOS.
+ * Inline search filter for large catalogs so every song & album is immediately reachable.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
@@ -3252,7 +3250,7 @@ fun StreamArtistDetailScreen(
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // 1. ULTRA-HD NEO-BRUTALIST ARTIST HERO CARD
+            // 1. ultra-hd neo-brutalist artist hero card
             item {
                 Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
@@ -3403,7 +3401,7 @@ fun StreamArtistDetailScreen(
                 }
             }
 
-            // 2. SHORT ARTIST INFO / BIO CARD (EXPANDABLE)
+            // 2. short artist info / bio card (expandable)
             if (bioText.isNotBlank()) {
                 item {
                     Column(
@@ -3483,7 +3481,7 @@ fun StreamArtistDetailScreen(
                 }
             }
 
-            // 3. PLAY ALL / SHUFFLE ACTION ROW
+            // 3. play all / shuffle action row
             if (allSongs.isNotEmpty()) {
                 item {
                     Row(
@@ -3542,7 +3540,7 @@ fun StreamArtistDetailScreen(
                 }
             }
 
-            // 4. PROFILE SECTION TABS (OVERVIEW | SONGS | ALBUMS | VIDEOS)
+            // 4. profile section tabs (overview | songs | albums | videos)
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),

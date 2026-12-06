@@ -710,6 +710,32 @@ fun DspAndToolsScreen(
                                             onValueChange = { sp -> onSpeedChange(sp, settings.pitchPreserve) },
                                             valueRange = 0.25f..2.5f
                                         )
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
+                                            Text("Karaoke Key / Pitch", style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold), color = tokens.palette.ink)
+                                            OrngPillBadge(
+                                                text = if (abs(settings.pitchShiftSemitones) < 0.05f) "ORIG KEY"
+                                                else String.format(Locale.US, "%+.0f ST", settings.pitchShiftSemitones),
+                                                useMono = true,
+                                                bgColor = Color(0xFFFFD84D),
+                                                contentColor = Color(0xFF111111)
+                                            )
+                                        }
+                                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                            listOf("-2" to -2f, "-1" to -1f, "ORIG" to 0f, "+1" to 1f, "+2" to 2f).forEach { (lbl, step) ->
+                                                val isZero = step == 0f
+                                                val isActive = if (isZero) abs(settings.pitchShiftSemitones) < 0.05f else false
+                                                NeoBrutalOptionPill(
+                                                    label = lbl,
+                                                    selected = isActive,
+                                                    selectedColor = Color(0xFFCCFF00),
+                                                    onClick = {
+                                                        val nextSt = if (isZero) 0f else (settings.pitchShiftSemitones + step).coerceIn(-12f, 12f)
+                                                        onUpdateSettings { it.copy(pitchShiftSemitones = nextSt) }
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
                                         DspToggleRow("Preserve Pitch", settings.pitchPreserve) { pp -> onSpeedChange(settings.playbackSpeed, pp) }
                                         DspToggleRow("Skip Silence", settings.skipSilence) { ss -> onUpdateSettings { it.copy(skipSilence = ss) } }
                                         DspToggleRow("Loudness Normalization", settings.loudnessNormalize) { ln -> onUpdateSettings { it.copy(loudnessNormalize = ln) } }
@@ -748,19 +774,34 @@ fun DspAndToolsScreen(
                                         }
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp)
                                         ) {
-                                            listOf("Full", "Guide", "Acapella").forEach { km ->
+                                            listOf(
+                                                "FULL" to "INSTRUMENTAL",
+                                                "GUIDE" to "GUIDE_VOCAL",
+                                                "DUET" to "DUET_BALANCE",
+                                                "VOCAL" to "VOCAL_ISOLATE"
+                                            ).forEach { (lbl, modeId) ->
                                                 NeoBrutalOptionPill(
-                                                    label = km.uppercase(Locale.US),
-                                                    selected = settings.lyricsStyleMode.equals(km, ignoreCase = true),
+                                                    label = lbl,
+                                                    selected = settings.karaokeMode.equals(modeId, ignoreCase = true),
                                                     selectedColor = Color(0xFFCCFF00),
-                                                    onClick = { onUpdateSettings { it.copy(lyricsStyleMode = km) } },
+                                                    onClick = {
+                                                        onUpdateSettings {
+                                                            it.copy(
+                                                                karaokeMode = modeId,
+                                                                karaokeStrength = if (it.karaokeStrength < 0.1f) 0.90f else it.karaokeStrength
+                                                            )
+                                                        }
+                                                    },
                                                     modifier = Modifier.weight(1f)
                                                 )
                                             }
                                         }
-                                        DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.4f) { v ->
+                                        DspSliderRow("Stereo Echo / Delay", "${(settings.echoWet * 100).toInt()}%", settings.echoWet, 0f..0.75f) { v ->
+                                            onUpdateSettings { it.copy(echoWet = v) }
+                                        }
+                                        DspSliderRow("Stereo Widener", "${(settings.stereoWidth * 100).toInt()}%", settings.stereoWidth, 0f..1.6f) { v ->
                                             onUpdateSettings { it.copy(stereoWidth = v) }
                                         }
                                         DspSliderRow("8D Auto-Panner", String.format(Locale.US, "%.1f Hz", settings.autoPan8dSpeed), settings.autoPan8dSpeed, 0f..2.5f) { v ->
@@ -1268,7 +1309,7 @@ private fun DspPrecisionToneKnob(
     val view = LocalView.current
     val clamped = value.coerceIn(0f, 1f)
     var isSpinning by remember { mutableStateOf(false) }
-    // Instant 120Hz local optimistic drag value (ZERO DataStore latency or snap-back stutter!)
+    // Instant 120Hz local optimistic drag value (zero DataStore latency or snap-back stutter!)
     var localValue by remember { mutableFloatStateOf(clamped) }
     LaunchedEffect(clamped, isSpinning) {
         if (!isSpinning) localValue = clamped
@@ -1342,9 +1383,9 @@ private fun DspPrecisionToneKnob(
                                 val dist = hypot(rx.toDouble(), ry.toDouble()).toFloat()
 
                                 // Pro-DAW singularity-free rotary + vertical gesture:
-                                // - Up/Down drag ALWAYS increases/decreases intuitively
-                                // - Tangential circular spin on the outer ring smoothly rotates clockwise/CCW
-                                //   with ZERO atan2 ±180° discontinuity and ZERO center singularity jumps!
+                                // Up/Down drag always increases/decreases intuitively
+                                // Tangential circular spin on the outer ring smoothly rotates clockwise/CCW
+                                // with zero atan2 ±180° discontinuity and zero center singularity jumps
                                 val deltaFraction = if (dist > outerMinR && abs(dx) > abs(dy) * 0.85f) {
                                     // Tangential projection (clockwise = positive): cross(r, d) / dist
                                     val tangential = (rx * dy - ry * dx) / dist

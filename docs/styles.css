@@ -1,9 +1,4 @@
-/* ==========================================================================
-   BOUNZE! STUDIO-GRADE NEO-BRUTALIST SHOWCASE STYLESHEET
-   - Warm archival grid paper + high-contrast obsidian hardware decks
-   - Photorealistic Samsung Galaxy S24 FE & Redmi Pad Pro 12.1" CNC metal frames
-   - Bespoke stage & 36 live widget visuals + responsive mobile/tablet/desktop polish
-   ========================================================================== */
+/* BOUNZE! Showcase Stylesheet */
 
 :root {
   --bg: #F6F1E6;
@@ -63,7 +58,7 @@ code {
 .ic { width: 17px; height: 17px; flex-shrink: 0; }
 .muted { color: var(--ink-muted); }
 
-/* ==================== MARQUEE RIBBON ==================== */
+/* Marquee ribbon */
 .tape-bar {
   background: var(--ink);
   color: var(--lime);
@@ -104,7 +99,7 @@ code {
   to { transform: translateX(-50%); }
 }
 
-/* ==================== STICKY TOPBAR ==================== */
+/* Sticky topbar */
 .topbar {
   position: sticky;
   top: 0;
@@ -147,7 +142,7 @@ code {
   transform: translateY(-1px);
 }
 
-/* ==================== PRIMITIVES: CHIPS & BUTTONS ==================== */
+/* Chips and buttons */
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
 .chip {
   display: inline-flex;
@@ -191,7 +186,7 @@ code {
 .btn-cream { background: var(--surface); color: var(--ink); }
 .btn-dark { background: var(--ink); color: var(--lime); }
 
-/* ==================== HERO ==================== */
+/* Hero section */
 .hero-section { padding: 36px 0 28px; }
 .hero-layout {
   display: grid;
@@ -350,7 +345,7 @@ code {
 .jam-card strong { display: block; font-family: var(--font-display); font-size: 0.84rem; line-height: 1.1; }
 .jam-card small { display: block; font-family: var(--font-mono); font-size: 0.6rem; font-weight: 800; margin-top: 2px; }
 
-/* ==================== PHOTOREALISTIC HARDWARE CHASSIS ==================== */
+/* Hardware device frames */
 
 /* SAMSUNG GALAXY S24 FE - Realistic Graphite/Mint Flat Aluminum Unibody */
 .device-s24fe {
@@ -520,7 +515,7 @@ code {
 .device-caption-tag.cyan { background: var(--cyan); }
 .device-caption-tag.pink { background: var(--soft-pink); }
 
-/* ==================== HARDWARE LAB SECTION ==================== */
+/* Hardware lab section */
 .section { padding: 48px 0; }
 .sec-head {
   display: flex;
@@ -631,7 +626,7 @@ code {
 .hw-arena.dual #unitPhone .device-s24fe { width: 286px; height: 584px; border-radius: 38px; }
 .hw-arena.dual #unitPhone .s24-bezel { border-radius: 34px; }
 
-/* ==================== IN-APP SIMULATED UI PRIMITIVES ==================== */
+/* In-app simulated UI */
 .inapp {
   min-height: 100%;
   padding: 12px;
@@ -796,7 +791,7 @@ code {
 }
 .bounce-launcher.launched { transform: translateY(-34px) scale(0.95); }
 
-/* ==================== 16 ICONS / 30 STAGES / 36 WIDGETS GRIDS ==================== */
+/* Icons, stages, and widgets grids */
 .icons-grid {
   display: grid;
   grid-template-columns: repeat(8, 1fr);
@@ -883,7 +878,7 @@ code {
   position: relative;
 }
 
-/* ==================== REPLAY BOOSTER PACK ==================== */
+/* Replay booster pack */
 .replay-layout {
   display: grid;
   grid-template-columns: 0.92fr 1.08fr;
@@ -1000,7 +995,7 @@ code {
 }
 .mini-vinyl-clean span { width: 15px; height: 15px; border-radius: 50%; background: var(--pink); border: 1.5px solid #fff; }
 
-/* ==================== BENTO / CREATOR / FOOTER ==================== */
+/* Feature bento, creator, and footer */
 .feat-bento {
   display: grid;
   grid-template-columns: repeat(3, 1fr);
@@ -1078,7 +1073,7 @@ code {
   100% { transform: translate(var(--tx), var(--ty)) rotate(var(--rot)) scale(0.4); opacity: 0; }
 }
 
-/* ==================== RESPONSIVE POLISH ==================== */
+/* Responsive breakpoints */
 @media (max-width: 1080px) {
   .hero-layout { grid-template-columns: 1fr; }
   .icons-grid { grid-template-columns: repeat(4, 1fr); }

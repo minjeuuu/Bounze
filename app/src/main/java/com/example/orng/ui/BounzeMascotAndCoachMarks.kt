@@ -162,7 +162,7 @@ enum class BounzyMood(val label: String) {
  * Real-Time Multi-Modal Music & Lyric Emotion Awareness Engine:
  * Reads live audio telemetry (bass drops, beat pulses, RMS energy), active synced lyrics emotion
  * (multilingual sad/cry/love/party/chill cues), DSP state (Karaoke, Slowed+Reverb, Sped-Up),
- * and track metadata (BPM, genre, favorite) so Bounzy reacts instantaneously to every song moment!
+ * and track metadata (BPM, genre, favorite) so Bounzy reacts instantaneously to every song moment
  */
 object BounzyMusicReactor {
     private val sadKeywords = Regex(
@@ -174,7 +174,7 @@ object BounzyMusicReactor {
         RegexOption.IGNORE_CASE
     )
     private val rockKeywords = Regex("\\b(rock|metal|punk|grunge|hardcore|heavy|phonk|dubstep|drum ?& ?bass|dnb|rage|thrash|emo|screamo|guitar solo|rebel|riot)\\b", RegexOption.IGNORE_CASE)
-    // Strictly genuine dance/club/party signals — NEVER match generic "pop", "k-pop", "j-pop", "latin", or "vibe"!
+    // Strictly genuine dance/club/party signals — never match generic "pop", "k-pop", "j-pop", "latin", or "vibe"
     private val danceKeywords = Regex(
         "(\\b(dance|dancing|dancefloor|disco|funk|house|edm|club|party|rave|electro|boogie|twerk|hands up|turn up|jump around|everybody jump|move your body|on the floor|shake it|get down)\\b|춤춰|파티|신나게|踊ろ|sayaw|baila|bailar|bailando|danser|tanzen|պար)",
         RegexOption.IGNORE_CASE
@@ -195,7 +195,25 @@ object BounzyMusicReactor {
     private val skateKeywords = Regex("\\b(skate|skater|pop ?punk|indie ?rock|garage|street|cruisin|cruising)\\b", RegexOption.IGNORE_CASE)
     private val metalKeywords = Regex("\\b(metal|heavy ?metal|deathcore|metalcore|thrash|headbang|nu-?metal|hard ?rock)\\b", RegexOption.IGNORE_CASE)
     private val breakdanceKeywords = Regex("\\b(breakbeat|breakdance|b-?boy|boom ?bap|old ?school|freestyle|cypher|turntablism)\\b", RegexOption.IGNORE_CASE)
+    private val hiphopKeywords = Regex("\\b(hip[\\s-]?hop|rap|trap|drill|phonk|grime|gangsta|bars|mixtape|banger|hype)\\b", RegexOption.IGNORE_CASE)
+    private val sleepFocusKeywords = Regex("\\b(sleep|lullaby|meditation|ambient|focus|study|white ?noise|brown ?noise|asmr|relax|calm|deep ?sleep)\\b", RegexOption.IGNORE_CASE)
     private val finaleKeywords = Regex("\\b(firework|fireworks|anthem|finale|victory|champion|glory|celebration|eurovision|festival)\\b", RegexOption.IGNORE_CASE)
+
+    private val hypeDancePool = listOf(
+        BounzyMood.DANCING_GROOVE,
+        BounzyMood.UPBEAT_PARTY_JUMP,
+        BounzyMood.MOONWALK_SLIDE,
+        BounzyMood.BREAKDANCE_SPIN,
+        BounzyMood.DISCO_FEVER,
+        BounzyMood.RAVE_BASS_DROP,
+        BounzyMood.DJ_SCRATCH,
+        BounzyMood.SKATEBOARD_CRUISE
+    )
+
+    fun trackChoreoSeed(track: com.example.orng.data.TrackEntity?): Int {
+        if (track == null) return 0
+        return kotlin.math.abs("${track.id}|${track.title}|${track.artist}".hashCode())
+    }
 
     private val fireRageLyricKeywords = Regex(
         "(\\b(fire|burn|burning|flame|flames|wild|crazy|scream|fight|angry|mad|rage|hate|explode|boom|thunder|lightning|rebel|monster)\\b|불|미쳐|화나|炎|燃|galit|apoy|fuego|rabia)",
@@ -281,7 +299,7 @@ object BounzyMusicReactor {
             narrative.primary == SongNarrativeTheme.CHILL_COZY ||
             (narrative.primary == SongNarrativeTheme.NEUTRAL && acousticFeelsEmotional)
 
-        // 3. Real-time active lyric meaning & emotional cue awareness (message ALWAYS beats tempo!)
+        // 3. Real-time active lyric meaning & emotional cue awareness (message always beats tempo!)
         if (lyric.length >= 2) {
             when {
                 heartbreakKeywords.containsMatchIn(lyric) ||
@@ -373,7 +391,7 @@ object BounzyMusicReactor {
             }
         }
 
-        // 4. Whole-song message & emotional DNA (stays deeply faithful across verses & choruses — NEVER dances on ballads!)
+        // 4. Whole-song message & emotional DNA (stays deeply faithful across verses & choruses — never dances on ballads!)
         if (narrative.confidence >= 2) {
             when (narrative.primary) {
                 SongNarrativeTheme.HEARTBREAK -> return when {
@@ -421,28 +439,45 @@ object BounzyMusicReactor {
             }
         }
 
-        // 5. Instrumentation, acoustic character & sustained musical energy (ZERO false dancing on emotional/neutral songs!)
+        val seed = trackChoreoSeed(track)
+        val rockstarPick = when (seed % 4) {
+            0 -> BounzyMood.HEADBANG_METAL
+            1 -> BounzyMood.AIR_GUITAR_SOLO
+            2 -> BounzyMood.ROCK_HYPE
+            else -> BounzyMood.GUITAR_SHRED
+        }
+        val uniqueDancePick = hypeDancePool[seed % hypeDancePool.size]
+
+        // 5. Track genre, narrative, and live audio character -> bespoke persona choreography
         return when {
             heartbreakKeywords.containsMatchIn(meta) ->
                 if (energy < 0.48f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.EMOTIONAL_TEARS
             sadKeywords.containsMatchIn(meta) || (bpm in 45..80 && energy < 0.42f) ->
                 if (energy < 0.28f) BounzyMood.HEARTBROKEN_RAIN else BounzyMood.SAD_CRYING
             songIsEmotional -> when {
-                energy < 0.32f -> BounzyMood.PIANO_VIRTUOSO
+                energy < 0.30f -> BounzyMood.EMOTIONAL_TEARS
                 vocalToBassRatio >= 1.45f -> BounzyMood.VIOLIN_EMOTE
                 else -> BounzyMood.ROMANTIC_SWAY
             }
+            sleepFocusKeywords.containsMatchIn(meta) ->
+                if (energy < 0.32f) BounzyMood.SLEEPY_CLOUD_DRIFT else BounzyMood.FLOATING_ZEN
             finaleKeywords.containsMatchIn(combined) ->
-                if (energy >= 0.58f) BounzyMood.FIREWORKS_FINALE else BounzyMood.CROWN_CHAMPION
+                if (energy >= 0.56f) BounzyMood.FIREWORKS_FINALE else BounzyMood.CROWN_CHAMPION
             metalKeywords.containsMatchIn(meta) ->
-                if (energy >= 0.58f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
+                if (energy >= 0.52f) BounzyMood.HEADBANG_METAL else BounzyMood.AIR_GUITAR_SOLO
+            rockKeywords.containsMatchIn(meta) -> when {
+                energy >= 0.66f -> BounzyMood.HEADBANG_METAL
+                energy >= 0.48f -> rockstarPick
+                else -> BounzyMood.GUITAR_SHRED
+            }
             breakdanceKeywords.containsMatchIn(meta) -> BounzyMood.BREAKDANCE_SPIN
+            hiphopKeywords.containsMatchIn(meta) -> when (seed % 3) {
+                0 -> BounzyMood.DJ_SCRATCH
+                1 -> BounzyMood.BREAKDANCE_SPIN
+                else -> BounzyMood.SHADES_COOL
+            }
             cyberKeywords.containsMatchIn(meta) ->
-                if (treble >= 0.58f && energy >= 0.56f) {
-                    BounzyMood.CYBER_GLITCH_PULSE
-                } else {
-                    BounzyMood.GAMER_COMBO
-                }
+                if (treble >= 0.54f && energy >= 0.52f) BounzyMood.CYBER_GLITCH_PULSE else BounzyMood.GAMER_COMBO
             spaceKeywords.containsMatchIn(combined) -> BounzyMood.STAR_GAZER
             jazzKeywords.containsMatchIn(meta) -> BounzyMood.SAX_JAZZ_GROOVE
             violinKeywords.containsMatchIn(meta) -> BounzyMood.VIOLIN_EMOTE
@@ -451,28 +486,19 @@ object BounzyMusicReactor {
             skateKeywords.containsMatchIn(meta) -> BounzyMood.SKATEBOARD_CRUISE
             loveKeywords.containsMatchIn(meta) ->
                 if (energy < 0.52f) BounzyMood.ROMANTIC_SWAY else BounzyMood.HEART_EYES_LOVE
-            rockKeywords.containsMatchIn(meta) -> when {
-                energy >= 0.70f -> BounzyMood.FIRE_FLAME_HYPE
-                energy >= 0.54f -> BounzyMood.AIR_GUITAR_SOLO
-                else -> BounzyMood.GUITAR_SHRED
-            }
             discoKeywords.containsMatchIn(meta) ->
-                if (energy >= 0.58f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
+                if (energy >= 0.56f) BounzyMood.SYNTH_KEYTAR else BounzyMood.DISCO_FEVER
             rainLofiKeywords.containsMatchIn(meta) -> BounzyMood.CHILL_LOFI_SIP
-            chillKeywords.containsMatchIn(meta) -> BounzyMood.LISTENING_VIBE
-            // ONLY dance when unmistakable club/dance genre OR heavy pumping bass beat (low vocal-to-bass ratio!)
+            chillKeywords.containsMatchIn(meta) -> BounzyMood.BUBBLE_CHILL
             danceKeywords.containsMatchIn(meta) -> when {
-                bass >= 0.70f && energy >= 0.70f -> BounzyMood.RAVE_BASS_DROP
-                energy >= 0.64f -> BounzyMood.UPBEAT_PARTY_JUMP
-                else -> BounzyMood.DANCING_GROOVE
+                bass >= 0.66f && energy >= 0.66f -> if (seed % 2 == 0) BounzyMood.RAVE_BASS_DROP else BounzyMood.UPBEAT_PARTY_JUMP
+                else -> uniqueDancePick
             }
-            bass >= 0.68f && energy >= 0.68f && vocalToBassRatio < 1.05f && bpm >= 118 ->
-                BounzyMood.RAVE_BASS_DROP
-            bass >= 0.56f && energy >= 0.62f && vocalToBassRatio < 1.0f && bpm in 114..140 ->
-                BounzyMood.DANCING_GROOVE
+            (bass >= 0.56f && energy >= 0.58f && vocalToBassRatio < 1.15f) || (telemetry.beatPulse >= 0.55f && energy >= 0.55f) ->
+                uniqueDancePick
             isRadioStream -> BounzyMood.RADIO_TUNER
-            energy < 0.30f -> BounzyMood.PIANO_VIRTUOSO
-            mid >= 0.46f && vocalToBassRatio >= 1.25f -> BounzyMood.SINGING_KARAOKE
+            energy < 0.28f -> BounzyMood.CHILL_LOFI_SIP
+            mid >= 0.44f && vocalToBassRatio >= 1.20f -> BounzyMood.SINGING_KARAOKE
             else -> BounzyMood.LISTENING_VIBE
         }
     }
@@ -697,10 +723,8 @@ object BounzyMusicReactor {
 }
 
 /**
- * Hand-crafted Expressive Neo-Brutal Cartoon Mascot ("BOUNZY") with 12 full cartoon animations:
- * Running legs + speed lines, Listening head-bop + music notes, Angry stomp + steam clouds,
- * Sleepy Zzz bubbles, Dancing arms, DJ scratching vinyl, Cool shades, Excited star-eyes, etc.!
- * Pure bold ink outlines & clean print-zine geometry — ZERO generic AI mush!
+ * Expressive Neo-Brutal cartoon mascot ("BOUNZY") with real-time audio-reactive choreography,
+ * beat squash-and-stretch, per-track dance routines, rockstar headbanging, and crying animations.
  */
 @Composable
 fun BounzeMascotCanvas(
@@ -709,6 +733,10 @@ fun BounzeMascotCanvas(
     secondaryColor: Color = Color(0xFFFF9DE2),
     forceLightRim: Boolean = false,
     stableBodyColor: Boolean = false,
+    beatPulse: Float = 0f,
+    vocalLevel: Float = 0f,
+    energy: Float = 0.5f,
+    choreoSeed: Int = 0,
     modifier: Modifier = Modifier.size(72.dp)
 ) {
     val inf = rememberInfiniteTransition(label = "bounzy_anim")
@@ -718,16 +746,21 @@ fun BounzeMascotCanvas(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
-                    BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> 320
+                    BounzyMood.HEADBANG_METAL -> 260
+                    BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> 310
                     BounzyMood.ANGRY_STOMP -> 320
                     BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE, BounzyMood.DRUMMER_BEAT, BounzyMood.RAVE_BASS_DROP -> 300
-                    BounzyMood.EXCITED_JUMP, BounzyMood.SYNTH_KEYTAR, BounzyMood.UPBEAT_PARTY_JUMP -> 460
-                    BounzyMood.DANCING_GROOVE, BounzyMood.MOONWALK_SLIDE, BounzyMood.CASSETTE_BOOGIE -> 580
+                    BounzyMood.AIR_GUITAR_SOLO, BounzyMood.GUITAR_SHRED -> 340
+                    BounzyMood.BREAKDANCE_SPIN -> 420
+                    BounzyMood.EXCITED_JUMP, BounzyMood.SYNTH_KEYTAR, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.FIREWORKS_FINALE -> 440
+                    BounzyMood.DISCO_FEVER, BounzyMood.DJ_SCRATCH, BounzyMood.SINGING_KARAOKE, BounzyMood.KARAOKE_STAR -> 500
+                    BounzyMood.DANCING_GROOVE, BounzyMood.MOONWALK_SLIDE, BounzyMood.CASSETTE_BOOGIE, BounzyMood.SKATEBOARD_CRUISE -> 540
                     BounzyMood.LOADING_SPIN, BounzyMood.RADIO_TUNER, BounzyMood.CAST_BEAM -> 720
-                    BounzyMood.CELEBRATE -> 560
-                    BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN, BounzyMood.STAR_GAZER -> 1850
-                    BounzyMood.SLEEPY_ZZZ, BounzyMood.BUBBLE_CHILL, BounzyMood.SLOWED_REVERB_FLOAT, BounzyMood.ROMANTIC_SWAY, BounzyMood.CHILL_LOFI_SIP -> 2100
-                    else -> 1040
+                    BounzyMood.CELEBRATE -> 540
+                    BounzyMood.SAX_JAZZ_GROOVE, BounzyMood.PIANO_VIRTUOSO, BounzyMood.VIOLIN_EMOTE -> 860
+                    BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN, BounzyMood.STAR_GAZER -> 1750
+                    BounzyMood.SLEEPY_ZZZ, BounzyMood.SLEEPY_CLOUD_DRIFT, BounzyMood.BUBBLE_CHILL, BounzyMood.SLOWED_REVERB_FLOAT, BounzyMood.ROMANTIC_SWAY, BounzyMood.CHILL_LOFI_SIP -> 2050
+                    else -> 980
                 },
                 easing = LinearEasing
             )
@@ -758,7 +791,7 @@ fun BounzeMascotCanvas(
         val h = size.height
         val unit = minOf(w, h)
         val ink = Color(0xFF111111)
-        // High-contrast die-cut sticker outline in Dark Mode so Bounzy's body, arms, legs & headphones NEVER disappear!
+        // High-contrast die-cut sticker outline in Dark Mode so Bounzy's body, arms, legs & headphones never disappear
         val limbStrokeColor = if (isDarkMode) Color(0xFFF8FAFC) else ink
         val strokeW = (unit * 0.046f).coerceIn(1.8.dp.toPx(), 4.2.dp.toPx())
 
@@ -782,7 +815,13 @@ fun BounzeMascotCanvas(
             BounzyMood.LISTENING_VIBE -> unit * 0.075f
             else -> unit * 0.065f
         }
-        val lift = -abs(rawWave) * bounceAmp
+        val liveBeatKick = beatPulse.coerceIn(0f, 1f)
+        val liveVocal = vocalLevel.coerceIn(0f, 1f)
+        val liveEnergy = energy.coerceIn(0f, 1f)
+        val danceRoutine = kotlin.math.abs(choreoSeed) % 5
+        val isSadPersona = mood == BounzyMood.SAD_CRYING || mood == BounzyMood.EMOTIONAL_TEARS || mood == BounzyMood.HEARTBROKEN_RAIN
+        val beatPunch = if (isSadPersona || mood == BounzyMood.SLEEPY_ZZZ || mood == BounzyMood.SLEEPY_CLOUD_DRIFT) 0f else liveBeatKick * unit * 0.045f
+        val lift = -abs(rawWave) * bounceAmp - beatPunch
         val shakeX = when (mood) {
             BounzyMood.ANGRY_STOMP -> rawWave * unit * 0.045f
             BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE, BounzyMood.RAVE_BASS_DROP, BounzyMood.SPEED_DEMON_HYPER,
@@ -829,7 +868,7 @@ fun BounzeMascotCanvas(
         val cx = w * 0.5f + shakeX
         val cy = h * 0.54f + lift
 
-        // Speed lines behind Bounzy when RUNNING!
+        // Speed lines behind Bounzy when RUNNING
         if (mood == BounzyMood.RUNNING) {
             for (k in 0..2) {
                 val ly = cy - unit * 0.16f + k * unit * 0.15f
@@ -853,30 +892,34 @@ fun BounzeMascotCanvas(
             size = Size(unit * 0.56f * shadowScale, unit * 0.09f)
         )
 
-        // Articulated Cartoon Legs: calm & grounded on emotional/romantic/chill songs; dynamic ONLY on real dance/run/stomp!
+        // Articulated Cartoon Legs: calm & grounded on emotional/romantic/chill songs; dynamic only on real dance/run/stomp
         val legYTop = cy + unit * 0.20f
         val legYBot = (h * 0.86f).coerceAtLeast(legYTop + unit * 0.10f)
         val leftLegSwing = when (mood) {
             BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> rawWave * unit * 0.16f
-            BounzyMood.DANCING_GROOVE, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.MOONWALK_SLIDE -> rawCos * unit * 0.085f
+            BounzyMood.HEADBANG_METAL, BounzyMood.ROCK_HYPE, BounzyMood.RAVE_BASS_DROP, BounzyMood.BREAKDANCE_SPIN -> rawWave * unit * 0.11f
+            BounzyMood.DANCING_GROOVE, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.MOONWALK_SLIDE, BounzyMood.DISCO_FEVER, BounzyMood.FIREWORKS_FINALE ->
+                (if (danceRoutine % 2 == 0) rawCos else rawWave) * unit * 0.095f
             BounzyMood.ANGRY_STOMP -> if (rawWave > 0f) -unit * 0.08f else 0f
             BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN,
             BounzyMood.ROMANTIC_SWAY, BounzyMood.HEART_EYES_LOVE, BounzyMood.STAR_GAZER,
             BounzyMood.SLEEPY_ZZZ, BounzyMood.SLEEPY_CLOUD_DRIFT, BounzyMood.SLOWED_REVERB_FLOAT,
             BounzyMood.CHILL_LOFI_SIP, BounzyMood.RAINY_LOFI, BounzyMood.PIANO_VIRTUOSO,
             BounzyMood.VIOLIN_EMOTE, BounzyMood.LISTENING_VIBE -> 0f
-            else -> rawWave * unit * 0.025f
+            else -> rawWave * unit * 0.03f
         }
         val rightLegSwing = when (mood) {
             BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> -rawWave * unit * 0.16f
-            BounzyMood.DANCING_GROOVE, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.MOONWALK_SLIDE -> -rawCos * unit * 0.085f
+            BounzyMood.HEADBANG_METAL, BounzyMood.ROCK_HYPE, BounzyMood.RAVE_BASS_DROP, BounzyMood.BREAKDANCE_SPIN -> -rawWave * unit * 0.11f
+            BounzyMood.DANCING_GROOVE, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.MOONWALK_SLIDE, BounzyMood.DISCO_FEVER, BounzyMood.FIREWORKS_FINALE ->
+                -(if (danceRoutine % 2 == 0) rawCos else rawWave) * unit * 0.095f
             BounzyMood.ANGRY_STOMP -> if (rawWave <= 0f) -unit * 0.08f else 0f
             BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN,
             BounzyMood.ROMANTIC_SWAY, BounzyMood.HEART_EYES_LOVE, BounzyMood.STAR_GAZER,
             BounzyMood.SLEEPY_ZZZ, BounzyMood.SLEEPY_CLOUD_DRIFT, BounzyMood.SLOWED_REVERB_FLOAT,
             BounzyMood.CHILL_LOFI_SIP, BounzyMood.RAINY_LOFI, BounzyMood.PIANO_VIRTUOSO,
             BounzyMood.VIOLIN_EMOTE, BounzyMood.LISTENING_VIBE -> 0f
-            else -> -rawWave * unit * 0.025f
+            else -> -rawWave * unit * 0.03f
         }
         val leftFootY = if (mood == BounzyMood.RUNNING) legYBot - abs(rawCos) * unit * 0.08f else legYBot + leftLegSwing * 0.3f
         val rightFootY = if (mood == BounzyMood.RUNNING) legYBot - abs(rawWave) * unit * 0.08f else legYBot + rightLegSwing * 0.3f
@@ -921,7 +964,7 @@ fun BounzeMascotCanvas(
                 else -> accentColor
             }
         }
-        // Never allow a dark/black accentColor to vanish Bounzy's body in dark mode!
+        // Never allow a dark/black accentColor to vanish Bounzy's body in dark mode
         val effectiveBodyColor = if (isDarkMode && (rawBodyColor.red * 0.299f + rawBodyColor.green * 0.587f + rawBodyColor.blue * 0.114f) < 0.35f) {
             Color(0xFFCCFF00)
         } else {
@@ -940,17 +983,62 @@ fun BounzeMascotCanvas(
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.13f, armY + rawWave * unit * 0.12f))
                     drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.13f, armY - rawWave * unit * 0.12f))
                 }
-                BounzyMood.DANCING_GROOVE, BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP, BounzyMood.ROCK_HYPE,
-                BounzyMood.FIRE_FLAME_HYPE, BounzyMood.DRUMMER_BEAT, BounzyMood.MOONWALK_SLIDE -> {
-                    val leftUp = -unit * 0.16f + rawWave * unit * 0.09f
-                    val rightUp = -unit * 0.16f - rawWave * unit * 0.09f
-                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.15f, armY + leftUp))
-                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.15f, armY + rightUp))
+                BounzyMood.HEADBANG_METAL, BounzyMood.ROCK_HYPE, BounzyMood.FIRE_FLAME_HYPE -> {
+                    val rockPump = -unit * 0.21f + rawWave * unit * 0.11f - liveBeatKick * unit * 0.06f
+                    val rockAlt = -unit * 0.19f - rawWave * unit * 0.11f - liveBeatKick * unit * 0.06f
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.16f, armY + rockPump), 1.18f)
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.16f, armY + rockAlt), 1.18f)
+                }
+                BounzyMood.AIR_GUITAR_SOLO, BounzyMood.GUITAR_SHRED -> {
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.19f, armY - unit * 0.08f + rawCos * unit * 0.05f), 1.12f)
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW * 0.72f, armY + unit * 0.08f + rawWave * unit * 0.09f), 1.12f)
+                }
+                BounzyMood.DJ_SCRATCH -> {
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.09f, armY - unit * 0.14f), 1.10f)
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.14f + rawWave * unit * 0.06f, armY + unit * 0.08f), 1.10f)
+                }
+                BounzyMood.DANCING_GROOVE, BounzyMood.CELEBRATE, BounzyMood.EXCITED_JUMP, BounzyMood.DRUMMER_BEAT,
+                BounzyMood.MOONWALK_SLIDE, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.RAVE_BASS_DROP,
+                BounzyMood.DISCO_FEVER, BounzyMood.BREAKDANCE_SPIN, BounzyMood.FIREWORKS_FINALE, BounzyMood.SPEED_DEMON_HYPER -> {
+                    when (danceRoutine) {
+                        0 -> {
+                            val leftY = -unit * 0.21f + rawWave * unit * 0.12f
+                            val rightY = unit * 0.06f - rawWave * unit * 0.12f
+                            drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.16f, armY + leftY))
+                            drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.15f, armY + rightY))
+                        }
+                        1 -> {
+                            val pump = -unit * 0.18f - abs(rawWave) * unit * 0.09f - liveBeatKick * unit * 0.05f
+                            drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.14f, armY + pump), 1.12f)
+                            drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.14f, armY + pump), 1.12f)
+                        }
+                        2 -> {
+                            val leftY = -unit * 0.08f + rawWave * unit * 0.14f
+                            val rightY = -unit * 0.08f + rawCos * unit * 0.14f
+                            drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.17f, armY + leftY))
+                            drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.17f, armY + rightY))
+                        }
+                        3 -> {
+                            val spread = unit * (0.14f + abs(rawCos) * 0.06f)
+                            drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - spread, armY - unit * 0.11f + rawCos * unit * 0.08f))
+                            drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + spread, armY - unit * 0.11f - rawCos * unit * 0.08f))
+                        }
+                        else -> {
+                            val leftUp = -unit * 0.16f + rawWave * unit * 0.09f
+                            val rightUp = -unit * 0.16f - rawWave * unit * 0.09f
+                            drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.15f, armY + leftUp))
+                            drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.15f, armY + rightUp))
+                        }
+                    }
                 }
                 BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN -> {
-                    // Tender drooped emotional arms (gentle comforting self-hold, zero party waving!)
-                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.06f, armY + unit * 0.13f))
-                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.06f, armY + unit * 0.13f))
+                    val sobJitter = rawWave * unit * 0.018f
+                    drawCartoonArm(Offset(bodyLeft, armY + sobJitter), Offset(bodyLeft - unit * 0.05f, armY + unit * 0.14f))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY - sobJitter), Offset(bodyLeft + bodyW + unit * 0.05f, armY + unit * 0.14f))
+                }
+                BounzyMood.PIANO_VIRTUOSO, BounzyMood.SAX_JAZZ_GROOVE, BounzyMood.SYNTH_KEYTAR -> {
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.11f, armY + unit * 0.07f + rawWave * unit * 0.05f))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.11f, armY + unit * 0.07f - rawWave * unit * 0.05f))
                 }
                 BounzyMood.ROMANTIC_SWAY, BounzyMood.HEART_EYES_LOVE, BounzyMood.STAR_GAZER, BounzyMood.VIOLIN_EMOTE -> {
                     // Soft dreamy sway arms matching the gentle melody
@@ -963,15 +1051,15 @@ fun BounzeMascotCanvas(
                     drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY + unit * 0.08f), 1.15f)
                 }
                 BounzyMood.WAVE_GREETING -> {
-                    // Enthusiastic high wave with right hand + hip pose on left!
+                    // Enthusiastic high wave with right hand + hip pose on left
                     val waveY = -unit * 0.22f + rawWave * unit * 0.07f
                     drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.09f, armY + unit * 0.07f))
                     drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.16f, armY + waveY), 1.15f)
                 }
-                BounzyMood.SINGING_KARAOKE -> {
-                    // Holding retro mic near mouth + other arm raised!
-                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.14f, armY - unit * 0.12f + rawWave * unit * 0.06f))
-                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY - unit * 0.04f))
+                BounzyMood.SINGING_KARAOKE, BounzyMood.KARAOKE_STAR -> {
+                    val beltRaise = -unit * (0.11f + liveVocal * 0.10f) + rawWave * unit * 0.05f
+                    drawCartoonArm(Offset(bodyLeft, armY), Offset(bodyLeft - unit * 0.14f, armY + beltRaise))
+                    drawCartoonArm(Offset(bodyLeft + bodyW, armY), Offset(bodyLeft + bodyW + unit * 0.12f, armY - unit * 0.05f))
                 }
                 BounzyMood.FLOATING_ZEN -> {
                     // Peaceful floating meditation pose
@@ -1020,7 +1108,11 @@ fun BounzeMascotCanvas(
             val cupW = unit * 0.11f
             val cupH = unit * 0.21f
             val cupY = cy - cupH * 0.52f
-            val cupPulse = if (mood == BounzyMood.LISTENING_VIBE || mood == BounzyMood.DJ_SCRATCH || mood == BounzyMood.ROCK_HYPE) abs(rawWave) * unit * 0.025f else 0f
+            val cupPulse = if (mood == BounzyMood.LISTENING_VIBE || mood == BounzyMood.DJ_SCRATCH || mood == BounzyMood.ROCK_HYPE || mood == BounzyMood.HEADBANG_METAL || mood == BounzyMood.RAVE_BASS_DROP) {
+                (abs(rawWave) * 0.024f + liveBeatKick * 0.032f) * unit
+            } else {
+                liveBeatKick * 0.022f * unit
+            }
             listOf(bodyLeft - cupW * 0.65f - cupPulse, bodyLeft + bodyW - cupW * 0.35f + cupPulse).forEach { cupX ->
                 drawRoundRect(
                     color = secondaryColor,
@@ -1074,7 +1166,7 @@ fun BounzeMascotCanvas(
                 style = Stroke(width = strokeW)
             )
 
-            // Expressive Cartoon Face per Mood!
+            // Expressive Cartoon Face per Mood
             val eyeY = cy - bodyH * 0.07f
             val eyeSep = bodyW * 0.21f
             val eyeR = unit * 0.052f
@@ -1082,7 +1174,7 @@ fun BounzeMascotCanvas(
 
             when (mood) {
                 BounzyMood.SHADES_COOL, BounzyMood.DJ_SCRATCH -> {
-                    // Chunky Neo-Brutal Rectangular Sunglasses + White Diagonal Glint!
+                    // Chunky Neo-Brutal Rectangular Sunglasses + White Diagonal Glint
                     val lensW = bodyW * 0.33f
                     val lensH = bodyH * 0.24f
                     val lLeft = cx - eyeSep - lensW * 0.5f
@@ -1094,7 +1186,8 @@ fun BounzeMascotCanvas(
                     drawLine(Color.White, Offset(lLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(lLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
                     drawLine(Color.White, Offset(rLeft + lensW * 0.22f, lTop + lensH * 0.72f), Offset(rLeft + lensW * 0.58f, lTop + lensH * 0.22f), strokeW * 0.55f, StrokeCap.Round)
                 }
-                BounzyMood.SLEEPY_ZZZ, BounzyMood.FLOATING_ZEN, BounzyMood.SLOWED_REVERB_FLOAT -> {
+                BounzyMood.SLEEPY_ZZZ, BounzyMood.SLEEPY_CLOUD_DRIFT, BounzyMood.FLOATING_ZEN,
+                BounzyMood.SLOWED_REVERB_FLOAT, BounzyMood.CHILL_LOFI_SIP, BounzyMood.RAINY_LOFI -> {
                     // Relaxed closed curved eyelids
                     listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                         val p = Path().apply {
@@ -1105,7 +1198,7 @@ fun BounzeMascotCanvas(
                     }
                 }
                 BounzyMood.ROMANTIC_SWAY, BounzyMood.HEART_EYES_LOVE -> {
-                    // Blushing cartoon pink heart-shaped eyes!
+                    // Blushing cartoon pink heart-shaped eyes
                     listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                         drawCircle(Color(0xFFFF2E7E), radius = eyeR * 0.62f, center = Offset(ex - eyeR * 0.42f, eyeY - eyeR * 0.18f))
                         drawCircle(Color(0xFFFF2E7E), radius = eyeR * 0.62f, center = Offset(ex + eyeR * 0.42f, eyeY - eyeR * 0.18f))
@@ -1119,7 +1212,7 @@ fun BounzeMascotCanvas(
                     }
                 }
                 BounzyMood.ANGRY_STOMP -> {
-                    // Intense glaring eyes + slanted V-shaped angry eyebrows!
+                    // Intense glaring eyes + slanted V-shaped angry eyebrows
                     listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                         drawCircle(color = ink, radius = eyeR * 0.92f, center = Offset(ex, eyeY + unit * 0.015f))
                         drawCircle(color = Color.White, radius = eyeR * 0.28f, center = Offset(ex, eyeY))
@@ -1128,13 +1221,13 @@ fun BounzeMascotCanvas(
                     drawLine(ink, Offset(cx + eyeSep + eyeR * 1.1f, eyeY - eyeR * 1.25f), Offset(cx + eyeSep - eyeR * 0.95f, eyeY - eyeR * 0.45f), strokeW * 0.95f, StrokeCap.Round)
                 }
                 BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN -> {
-                    // Teary glassy puppy eyes + sad upturned brows + animated glistening falling cartoon tear streams!
+                    // Teary glassy puppy eyes + sad upturned brows + animated glistening falling cartoon tear streams
                     listOf(cx - eyeSep, cx + eyeSep).forEachIndexed { idx, ex ->
                         drawCircle(color = ink, radius = eyeR * 0.98f, center = Offset(ex, eyeY))
                         drawCircle(color = Color.White, radius = eyeR * 0.44f, center = Offset(ex - eyeR * 0.2f, eyeY - eyeR * 0.25f))
                         drawCircle(color = Color(0xFFE0F7FF), radius = eyeR * 0.24f, center = Offset(ex + eyeR * 0.25f, eyeY + eyeR * 0.25f))
                         if (mood == BounzyMood.EMOTIONAL_TEARS || mood == BounzyMood.HEARTBROKEN_RAIN) {
-                            // Twin animated waterfall tear streams!
+                            // Twin animated waterfall tear streams
                             drawLine(Color(0xFF38BDF8), Offset(ex, eyeY + eyeR * 0.9f), Offset(ex, eyeY + bodyH * 0.36f), strokeW * 0.72f, StrokeCap.Round)
                         }
                         val tearDropPhase = ((bouncePhase / (2f * PI.toFloat())) + idx * 0.45f) % 1f
@@ -1148,8 +1241,10 @@ fun BounzeMascotCanvas(
                     drawLine(ink, Offset(cx - eyeSep - eyeR, eyeY - eyeR * 0.75f), Offset(cx - eyeSep + eyeR * 0.85f, eyeY - eyeR * 1.3f), strokeW * 0.8f, StrokeCap.Round)
                     drawLine(ink, Offset(cx + eyeSep + eyeR, eyeY - eyeR * 0.75f), Offset(cx + eyeSep - eyeR * 0.85f, eyeY - eyeR * 1.3f), strokeW * 0.8f, StrokeCap.Round)
                 }
-                BounzyMood.EXCITED_JUMP, BounzyMood.ROCK_HYPE, BounzyMood.RAVE_BASS_DROP, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.SPEED_DEMON_HYPER -> {
-                    // Star-shaped sparkling hype eyes!
+                BounzyMood.EXCITED_JUMP, BounzyMood.ROCK_HYPE, BounzyMood.HEADBANG_METAL,
+                BounzyMood.AIR_GUITAR_SOLO, BounzyMood.GUITAR_SHRED, BounzyMood.FIRE_FLAME_HYPE,
+                BounzyMood.RAVE_BASS_DROP, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.SPEED_DEMON_HYPER,
+                BounzyMood.DISCO_FEVER, BounzyMood.BREAKDANCE_SPIN, BounzyMood.FIREWORKS_FINALE -> {
                     listOf(cx - eyeSep, cx + eyeSep).forEach { ex ->
                         drawLine(ink, Offset(ex - eyeR * 1.15f, eyeY), Offset(ex + eyeR * 1.15f, eyeY), strokeW * 0.88f, StrokeCap.Round)
                         drawLine(ink, Offset(ex, eyeY - eyeR * 1.15f), Offset(ex, eyeY + eyeR * 1.15f), strokeW * 0.88f, StrokeCap.Round)
@@ -1184,19 +1279,32 @@ fun BounzeMascotCanvas(
             val mouthY = cy + bodyH * 0.14f
             when (mood) {
                 BounzyMood.ANGRY_STOMP, BounzyMood.SAD_CRYING, BounzyMood.EMOTIONAL_TEARS, BounzyMood.HEARTBROKEN_RAIN -> {
-                    // Expressive frown / quivering sad mouth
+                    val quiver = if (isSadPersona) rawWave * unit * 0.012f else 0f
                     val scowl = Path().apply {
-                        moveTo(cx - unit * 0.085f, mouthY + unit * 0.04f)
-                        quadraticTo(cx, mouthY - unit * 0.055f, cx + unit * 0.085f, mouthY + unit * 0.04f)
+                        moveTo(cx - unit * 0.088f, mouthY + unit * 0.042f + quiver)
+                        quadraticTo(cx, mouthY - unit * 0.058f - quiver, cx + unit * 0.088f, mouthY + unit * 0.042f + quiver)
                     }
                     drawPath(scowl, color = ink, style = Stroke(width = strokeW * 0.95f, cap = StrokeCap.Round))
                 }
-                BounzyMood.SLEEPY_ZZZ, BounzyMood.SLOWED_REVERB_FLOAT -> {
+                BounzyMood.SINGING_KARAOKE, BounzyMood.KARAOKE_STAR -> {
+                    val singRadius = unit * (0.036f + (abs(rawWave) * 0.016f) + liveVocal * 0.034f).coerceIn(0.030f, 0.078f)
+                    drawCircle(color = ink, radius = singRadius, center = Offset(cx, mouthY))
+                    drawCircle(color = secondaryColor, radius = singRadius * 0.52f, center = Offset(cx, mouthY + singRadius * 0.25f))
+                }
+                BounzyMood.HEADBANG_METAL, BounzyMood.ROCK_HYPE, BounzyMood.AIR_GUITAR_SOLO, BounzyMood.GUITAR_SHRED, BounzyMood.FIRE_FLAME_HYPE -> {
+                    val rockR = unit * (0.056f + liveBeatKick * 0.018f)
+                    drawOval(color = ink, topLeft = Offset(cx - rockR * 1.15f, mouthY - rockR * 0.72f), size = Size(rockR * 2.3f, rockR * 1.55f))
+                    drawOval(color = Color(0xFFFF4D6D), topLeft = Offset(cx - rockR * 0.65f, mouthY + rockR * 0.05f), size = Size(rockR * 1.3f, rockR * 0.68f))
+                }
+                BounzyMood.SLEEPY_ZZZ, BounzyMood.SLEEPY_CLOUD_DRIFT, BounzyMood.SLOWED_REVERB_FLOAT -> {
                     drawCircle(color = ink, radius = unit * 0.032f, center = Offset(cx, mouthY + unit * 0.01f))
                 }
-                BounzyMood.LOADING_SPIN, BounzyMood.LISTENING_VIBE, BounzyMood.EXCITED_JUMP, BounzyMood.RAVE_BASS_DROP, BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.SPEED_DEMON_HYPER -> {
-                    drawCircle(color = ink, radius = unit * 0.054f, center = Offset(cx, mouthY))
-                    drawCircle(color = secondaryColor, radius = unit * 0.028f, center = Offset(cx, mouthY + unit * 0.016f))
+                BounzyMood.LOADING_SPIN, BounzyMood.LISTENING_VIBE, BounzyMood.EXCITED_JUMP, BounzyMood.RAVE_BASS_DROP,
+                BounzyMood.UPBEAT_PARTY_JUMP, BounzyMood.SPEED_DEMON_HYPER, BounzyMood.BREAKDANCE_SPIN,
+                BounzyMood.DISCO_FEVER, BounzyMood.FIREWORKS_FINALE -> {
+                    val hypeR = unit * (0.052f + liveBeatKick * 0.014f + liveEnergy * 0.008f)
+                    drawCircle(color = ink, radius = hypeR, center = Offset(cx, mouthY))
+                    drawCircle(color = secondaryColor, radius = hypeR * 0.52f, center = Offset(cx, mouthY + hypeR * 0.30f))
                 }
                 BounzyMood.SHADES_COOL -> {
                     // Confident asymmetrical smirk
@@ -1219,7 +1327,7 @@ fun BounzeMascotCanvas(
         // Mood-specific Floating Cartoon Props (Steam puffs, Music notes, Zzzs, Spinning Vinyl!)
         when (mood) {
             BounzyMood.ANGRY_STOMP -> {
-                // Angry cartoon steam clouds puffing out both sides!
+                // Angry cartoon steam clouds puffing out both sides
                 val puffOffset = abs(rawWave) * unit * 0.08f
                 drawCircle(Color.White, radius = unit * 0.06f, center = Offset(cx - unit * 0.38f - puffOffset, cy - unit * 0.26f - puffOffset))
                 drawCircle(ink, radius = unit * 0.06f, center = Offset(cx - unit * 0.38f - puffOffset, cy - unit * 0.26f - puffOffset), style = Stroke(strokeW * 0.55f))
@@ -1253,7 +1361,7 @@ fun BounzeMascotCanvas(
                 drawCircle(color = ink, radius = unit * 0.02f, center = Offset(noteX, noteY))
             }
             BounzyMood.SINGING_KARAOKE -> {
-                // Retro Studio Microphone + floating glowing music sparkles!
+                // Retro Studio Microphone + floating glowing music sparkles
                 val micX = cx + unit * 0.36f
                 val micY = cy - unit * 0.02f + rawWave * unit * 0.03f
                 drawLine(if (isDarkMode) limbStrokeColor else ink, Offset(micX, micY + unit * 0.04f), Offset(micX - unit * 0.06f, micY + unit * 0.16f), strokeW * 0.85f, StrokeCap.Round)
@@ -1263,7 +1371,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFCCFF00), radius = unit * 0.04f, center = Offset(cx - unit * 0.34f, sparkY))
             }
             BounzyMood.READING_BOOK -> {
-                // Open Hardcover Book held right in front of Bounzy!
+                // Open Hardcover Book held right in front of Bounzy
                 val bkW = unit * 0.34f
                 val bkH = unit * 0.18f
                 val bkLeft = cx - bkW * 0.5f
@@ -1273,7 +1381,7 @@ fun BounzeMascotCanvas(
                 drawLine(ink, Offset(cx, bkTop), Offset(cx, bkTop + bkH), strokeW * 0.65f)
             }
             BounzyMood.SEARCH_DETECTIVE -> {
-                // Sweeping Magnifying Glass!
+                // Sweeping Magnifying Glass
                 val gx = cx + unit * 0.34f + rawCos * unit * 0.06f
                 val gy = cy - unit * 0.04f + rawWave * unit * 0.05f
                 drawLine(if (isDarkMode) limbStrokeColor else ink, Offset(gx + unit * 0.06f, gy + unit * 0.06f), Offset(gx + unit * 0.15f, gy + unit * 0.16f), strokeW * 0.9f, StrokeCap.Round)
@@ -1281,12 +1389,12 @@ fun BounzeMascotCanvas(
                 drawCircle(if (isDarkMode) limbStrokeColor else ink, radius = unit * 0.09f, center = Offset(gx, gy), style = Stroke(strokeW * 0.75f))
             }
             BounzyMood.FLOATING_ZEN -> {
-                // Levitating Zen Halo Ripples!
+                // Levitating Zen Halo Ripples
                 val rWave = unit * (0.38f + abs(rawWave) * 0.08f)
                 drawCircle(Color(0xFFCCFF00).copy(alpha = 0.55f), radius = rWave, center = Offset(cx, cy), style = Stroke(strokeW * 0.55f))
             }
             BounzyMood.PAINTING_STUDIO -> {
-                // Artist Paintbrush + neon color paint dots!
+                // Artist Paintbrush + neon color paint dots
                 val px = cx + unit * 0.36f
                 val py = cy - unit * 0.06f + rawWave * unit * 0.07f
                 drawLine(Color(0xFFFFD84D), Offset(px - unit * 0.08f, py + unit * 0.12f), Offset(px + unit * 0.06f, py - unit * 0.08f), strokeW * 0.85f, StrokeCap.Round)
@@ -1294,7 +1402,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFF7CD4FF), radius = unit * 0.032f, center = Offset(cx - unit * 0.36f, cy - unit * 0.22f))
             }
             BounzyMood.WAVE_GREETING -> {
-                // Joyful sparkling burst by waving hand!
+                // Joyful sparkling burst by waving hand
                 val sx = cx + unit * 0.40f
                 val sy = cy - unit * 0.22f + rawWave * unit * 0.05f
                 val sr = unit * 0.065f
@@ -1302,7 +1410,7 @@ fun BounzeMascotCanvas(
                 drawLine(Color(0xFFFFD84D), Offset(sx, sy - sr), Offset(sx, sy + sr), strokeW * 0.7f, StrokeCap.Round)
             }
             BounzyMood.GUITAR_SHRED -> {
-                // Electric lightning bolts + rock energy!
+                // Electric lightning bolts + rock energy
                 val gx = cx - unit * 0.36f
                 val gy = cy - unit * 0.24f + rawWave * unit * 0.05f
                 drawLine(Color(0xFFFFD84D), Offset(gx, gy - unit * 0.08f), Offset(gx - unit * 0.05f, gy), strokeW * 0.75f, StrokeCap.Round)
@@ -1310,21 +1418,21 @@ fun BounzeMascotCanvas(
                 drawLine(Color(0xFFFFD84D), Offset(gx + unit * 0.05f, gy + unit * 0.02f), Offset(gx, gy + unit * 0.10f), strokeW * 0.75f, StrokeCap.Round)
             }
             BounzyMood.HEART_EYES_LOVE -> {
-                // Floating pink cartoon hearts!
+                // Floating pink cartoon hearts
                 val hx = cx + unit * 0.35f
                 val hy = cy - unit * 0.28f - abs(rawWave) * unit * 0.09f
                 drawCircle(Color(0xFFFF4D9E), radius = unit * 0.048f, center = Offset(hx - unit * 0.028f, hy))
                 drawCircle(Color(0xFFFF4D9E), radius = unit * 0.048f, center = Offset(hx + unit * 0.028f, hy))
             }
             BounzyMood.DISCO_FEVER -> {
-                // Spinning mini disco ball overhead!
+                // Spinning mini disco ball overhead
                 val dy = cy - unit * 0.42f
                 drawCircle(Color(0xFFE2E8F0), radius = unit * 0.075f, center = Offset(cx, dy))
                 drawCircle(ink, radius = unit * 0.075f, center = Offset(cx, dy), style = Stroke(strokeW * 0.5f))
                 drawCircle(Color(0xFFCCFF00), radius = unit * 0.022f, center = Offset(cx + rawCos * unit * 0.03f, dy))
             }
             BounzyMood.CROWN_CHAMPION -> {
-                // Golden Neo-Brutal Champion Crown!
+                // Golden Neo-Brutal Champion Crown
                 val crownY = bodyTop - unit * 0.16f
                 val crownPath = Path().apply {
                     moveTo(cx - unit * 0.16f, crownY + unit * 0.10f)
@@ -1340,7 +1448,7 @@ fun BounzeMascotCanvas(
                 drawPath(crownPath, ink, style = Stroke(strokeW * 0.65f, join = StrokeJoin.Round))
             }
             BounzyMood.RAINY_LOFI -> {
-                // Gentle falling pastel rain streaks!
+                // Gentle falling pastel rain streaks
                 for (r in 0..2) {
                     val rx = cx - unit * 0.34f + r * unit * 0.34f
                     val ry = cy - unit * 0.36f + ((bouncePhase / (2f * PI.toFloat()) + r * 0.33f) % 1f) * unit * 0.24f
@@ -1354,7 +1462,7 @@ fun BounzeMascotCanvas(
                 drawCircle(ink, radius = unit * 0.048f, center = Offset(starX, starY), style = Stroke(strokeW * 0.5f))
             }
             BounzyMood.SYNTH_KEYTAR -> {
-                // Diagonal neon synth keytar across Bounzy's torso with piano keys!
+                // Diagonal neon synth keytar across Bounzy's torso with piano keys
                 val kx = cx - unit * 0.24f
                 val ky = cy + unit * 0.12f
                 drawRoundRect(Color(0xFFFF4D9E), Offset(kx, ky), Size(unit * 0.48f, unit * 0.13f), CornerRadius(4f, 4f))
@@ -1366,7 +1474,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.CASSETTE_BOOGIE -> {
-                // Mini bouncing retro cassette tape floating next to Bounzy!
+                // Mini bouncing retro cassette tape floating next to Bounzy
                 val tx = cx + unit * 0.28f
                 val ty = cy - unit * 0.24f + rawWave * unit * 0.04f
                 drawRoundRect(Color(0xFFCCFF00), Offset(tx, ty), Size(unit * 0.20f, unit * 0.13f), CornerRadius(4f, 4f))
@@ -1375,7 +1483,7 @@ fun BounzeMascotCanvas(
                 drawCircle(ink, unit * 0.025f, Offset(tx + unit * 0.14f, ty + unit * 0.065f))
             }
             BounzyMood.MOONWALK_SLIDE -> {
-                // Sparkling moonwalk slide stars at feet!
+                // Sparkling moonwalk slide stars at feet
                 for (s in 0..2) {
                     val sx = cx - unit * 0.26f + s * unit * 0.12f - rawCos * unit * 0.05f
                     val sy = h * 0.84f - (s % 2) * unit * 0.04f
@@ -1384,7 +1492,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.DRUMMER_BEAT -> {
-                // Twin bouncing drumsticks with comic snare sparks!
+                // Twin bouncing drumsticks with comic snare sparks
                 val stickL = Offset(cx - unit * 0.36f, cy - unit * 0.16f + rawWave * unit * 0.09f)
                 val stickR = Offset(cx + unit * 0.36f, cy - unit * 0.16f - rawWave * unit * 0.09f)
                 drawLine(Color(0xFFFFD84D), Offset(cx - unit * 0.20f, cy + unit * 0.04f), stickL, strokeW * 0.72f, StrokeCap.Round)
@@ -1393,7 +1501,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFF4D9E), unit * 0.04f, stickR)
             }
             BounzyMood.RADIO_TUNER -> {
-                // Pulsing FM broadcast arcs above headphones!
+                // Pulsing FM broadcast arcs above headphones
                 for (arcIdx in 1..2) {
                     val r = unit * (0.20f + arcIdx * 0.10f + abs(rawWave) * 0.04f)
                     drawArc(
@@ -1408,7 +1516,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.STAR_GAZER -> {
-                // Orbiting golden dreamy stars overhead!
+                // Orbiting golden dreamy stars overhead
                 for (i in 0..2) {
                     val ang = (spinDeg * PI.toFloat() / 180f) + i * 2.09f
                     val sx = cx + cos(ang) * unit * 0.36f
@@ -1418,7 +1526,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.FIRE_FLAME_HYPE -> {
-                // Blazing cartoon hype sparks shooting upward!
+                // Blazing cartoon hype sparks shooting upward
                 for (f in 0..2) {
                     val fx = cx - unit * 0.26f + f * unit * 0.26f
                     val fy = bodyTop - unit * 0.10f - abs(sin(bouncePhase + f)) * unit * 0.12f
@@ -1427,7 +1535,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.BUBBLE_CHILL -> {
-                // Rising cartoon iridescent soap bubbles!
+                // Rising cartoon iridescent soap bubbles
                 for (b in 0..2) {
                     val bx = cx + (b - 1) * unit * 0.24f + sin(bouncePhase + b) * unit * 0.04f
                     val by = cy - unit * 0.22f - ((bouncePhase / (2f * PI.toFloat()) + b * 0.33f) % 1f) * unit * 0.24f
@@ -1438,7 +1546,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.CAST_BEAM -> {
-                // Wireless TV cast signal rings radiating to top-right!
+                // Wireless TV cast signal rings radiating to top-right
                 val ox = cx + unit * 0.24f
                 val oy = bodyTop - unit * 0.04f
                 for (k in 1..3) {
@@ -1455,7 +1563,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.VINYL_CRATE -> {
-                // Mini crate of colorful vinyl sleeves held below!
+                // Mini crate of colorful vinyl sleeves held below
                 val cw = unit * 0.36f
                 val ch = unit * 0.16f
                 drawRoundRect(Color(0xFFFF9DE2), Offset(cx - cw * 0.42f, cy + unit * 0.09f), Size(cw * 0.84f, ch * 0.7f), CornerRadius(3f, 3f))
@@ -1463,7 +1571,7 @@ fun BounzeMascotCanvas(
                 drawRoundRect(ink, Offset(cx - cw * 0.5f, cy + unit * 0.14f), Size(cw, ch), CornerRadius(4f, 4f), style = Stroke(strokeW * 0.65f))
             }
             BounzyMood.HEARTBROKEN_RAIN -> {
-                // Personal comic raincloud floating right above Bounzy with animated falling rain streaks!
+                // Personal comic raincloud floating right above Bounzy with animated falling rain streaks
                 val clY = bodyTop - unit * 0.14f
                 drawCircle(Color(0xFF94A3B8), unit * 0.085f, Offset(cx - unit * 0.09f, clY))
                 drawCircle(Color(0xFF94A3B8), unit * 0.10f, Offset(cx, clY - unit * 0.03f))
@@ -1475,25 +1583,25 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.EMOTIONAL_TEARS -> {
-                // Floating blue sad teardrops & gentle sighs on both sides!
+                // Floating blue sad teardrops & gentle sighs on both sides
                 val p = abs(rawWave) * unit * 0.08f
                 drawCircle(Color(0xFF38BDF8), unit * 0.042f, Offset(cx - unit * 0.36f, cy - unit * 0.18f + p))
                 drawCircle(Color(0xFF7CD4FF), unit * 0.036f, Offset(cx + unit * 0.36f, cy - unit * 0.22f + p))
             }
             BounzyMood.RAVE_BASS_DROP -> {
-                // Pulsing Acid-Lime & Hot-Pink bass shockwaves blasting out from Bounzy!
+                // Pulsing Acid-Lime & Hot-Pink bass shockwaves blasting out from Bounzy
                 val r1 = unit * (0.36f + abs(rawWave) * 0.10f)
                 val r2 = unit * (0.44f + abs(rawCos) * 0.08f)
                 drawCircle(Color(0xFFCCFF00), r1, Offset(cx, cy), style = Stroke(strokeW * 0.72f))
                 drawCircle(Color(0xFFFF4D9E), r2, Offset(cx, cy), style = Stroke(strokeW * 0.58f))
             }
             BounzyMood.SLOWED_REVERB_FLOAT -> {
-                // Dreamy levitating violet & cyan halo rings!
+                // Dreamy levitating violet & cyan halo rings
                 drawCircle(Color(0xFFC7B8FF).copy(alpha = 0.75f), unit * (0.39f + abs(rawWave) * 0.06f), Offset(cx, cy), style = Stroke(strokeW * 0.6f))
                 drawCircle(Color(0xFF7CD4FF).copy(alpha = 0.65f), unit * (0.45f + abs(rawCos) * 0.05f), Offset(cx, cy), style = Stroke(strokeW * 0.45f))
             }
             BounzyMood.ROMANTIC_SWAY -> {
-                // Rising twin floating pink hearts!
+                // Rising twin floating pink hearts
                 for (hIdx in 0..1) {
                     val hx = cx + (if (hIdx == 0) -unit * 0.34f else unit * 0.34f)
                     val hy = cy - unit * 0.24f - ((bouncePhase / (2f * PI.toFloat()) + hIdx * 0.5f) % 1f) * unit * 0.16f
@@ -1502,7 +1610,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.CHILL_LOFI_SIP -> {
-                // Cozy steaming coffee mug held on the right!
+                // Cozy steaming coffee mug held on the right
                 val mx = cx + unit * 0.28f
                 val my = cy + unit * 0.06f
                 drawRoundRect(Color(0xFFFFFBF0), Offset(mx, my), Size(unit * 0.15f, unit * 0.14f), CornerRadius(3f, 3f))
@@ -1511,7 +1619,7 @@ fun BounzeMascotCanvas(
                 drawLine(Color(0xFFCBD5E1), Offset(mx + unit * 0.05f, my - unit * 0.02f), Offset(mx + unit * 0.07f, stY), strokeW * 0.5f, StrokeCap.Round)
             }
             BounzyMood.SPEED_DEMON_HYPER -> {
-                // Triple turbo speed-lines + electric bolt!
+                // Triple turbo speed-lines + electric bolt
                 for (k in 0..2) {
                     val ly = cy - unit * 0.18f + k * unit * 0.16f
                     drawLine(Color(0xFFCCFF00), Offset(cx - unit * 0.48f, ly), Offset(cx - unit * 0.30f, ly), strokeW * 0.8f, StrokeCap.Round)
@@ -1519,14 +1627,14 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFFD84D), unit * 0.048f, Offset(cx + unit * 0.38f, cy - unit * 0.24f))
             }
             BounzyMood.UPBEAT_PARTY_JUMP -> {
-                // Confetti party sparkles & bouncing musical notes on BOTH sides!
+                // Confetti party sparkles & bouncing musical notes on BOTH sides
                 val off = abs(rawWave) * unit * 0.09f
                 drawCircle(Color(0xFFFF4D9E), unit * 0.046f, Offset(cx - unit * 0.36f, cy - unit * 0.26f - off))
                 drawCircle(Color(0xFF7CD4FF), unit * 0.046f, Offset(cx + unit * 0.36f, cy - unit * 0.24f - off))
                 drawCircle(Color(0xFFFFD84D), unit * 0.036f, Offset(cx, bodyTop - unit * 0.14f - off * 0.5f))
             }
             BounzyMood.AIR_GUITAR_SOLO -> {
-                // Electric lightning guitar fretboard + neon bolts!
+                // Electric lightning guitar fretboard + neon bolts
                 drawLine(Color(0xFFFF3B5C), Offset(cx - unit * 0.28f, cy + unit * 0.20f), Offset(cx + unit * 0.34f, cy - unit * 0.12f), strokeW * 1.35f, StrokeCap.Round)
                 drawLine(ink, Offset(cx - unit * 0.28f, cy + unit * 0.20f), Offset(cx + unit * 0.34f, cy - unit * 0.12f), strokeW * 0.55f, StrokeCap.Round)
                 drawCircle(Color(0xFFCCFF00), unit * 0.075f, Offset(cx - unit * 0.22f, cy + unit * 0.17f))
@@ -1534,7 +1642,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFFD84D), unit * 0.04f, Offset(cx + unit * 0.38f, cy - unit * 0.22f - abs(rawWave) * unit * 0.06f))
             }
             BounzyMood.BREAKDANCE_SPIN -> {
-                // Kinetic breakdance floor spin swoosh rings!
+                // Kinetic breakdance floor spin swoosh rings
                 drawOval(
                     color = Color(0xFFCCFF00),
                     topLeft = Offset(cx - unit * 0.38f, h * 0.78f),
@@ -1544,7 +1652,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFF4D9E), unit * 0.045f, Offset(cx + rawCos * unit * 0.38f, h * 0.84f))
             }
             BounzyMood.HEADBANG_METAL -> {
-                // Heavy-metal comic impact bursts & twin horns sparks!
+                // Heavy-metal comic impact bursts & twin horns sparks
                 for (i in 0..2) {
                     val ang = (-140f + i * 50f) * (PI / 180.0).toFloat()
                     val r0 = unit * 0.30f
@@ -1559,7 +1667,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.PIANO_VIRTUOSO -> {
-                // Crisp black-and-white grand piano keys floating below!
+                // Crisp black-and-white grand piano keys floating below
                 val px = cx - unit * 0.28f
                 val py = cy + unit * 0.14f
                 val pw = unit * 0.56f
@@ -1572,7 +1680,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.SAX_JAZZ_GROOVE -> {
-                // Golden brass jazz saxophone curved bell on the right!
+                // Golden brass jazz saxophone curved bell on the right
                 val sx = cx + unit * 0.24f
                 val sy = cy + unit * 0.02f
                 drawLine(Color(0xFFFFD84D), Offset(sx, sy - unit * 0.06f), Offset(sx + unit * 0.08f, sy + unit * 0.14f), strokeW * 1.1f, StrokeCap.Round)
@@ -1581,14 +1689,14 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFF9DE2), unit * 0.036f, Offset(sx + unit * 0.18f, sy - unit * 0.16f - abs(rawWave) * unit * 0.06f))
             }
             BounzyMood.VIOLIN_EMOTE -> {
-                // Warm wooden violin bow sweeping gracefully with shimmer!
+                // Warm wooden violin bow sweeping gracefully with shimmer
                 val bowShift = rawCos * unit * 0.08f
                 drawLine(Color(0xFFD97706), Offset(cx - unit * 0.34f + bowShift, cy + unit * 0.10f), Offset(cx + unit * 0.34f + bowShift, cy - unit * 0.04f), strokeW * 0.72f, StrokeCap.Round)
                 drawCircle(Color(0xFFFFD84D), unit * 0.038f, Offset(cx - unit * 0.30f, cy - unit * 0.26f - abs(rawWave) * unit * 0.05f))
                 drawCircle(Color(0xFFC7B8FF), unit * 0.032f, Offset(cx + unit * 0.30f, cy - unit * 0.22f + abs(rawWave) * unit * 0.04f))
             }
             BounzyMood.SKATEBOARD_CRUISE -> {
-                // Neo-Brutalist skateboard deck & spinning wheels under Bounzy's feet!
+                // Neo-Brutalist skateboard deck & spinning wheels under Bounzy's feet
                 val deckY = h * 0.84f
                 drawRoundRect(Color(0xFFFF4D9E), Offset(cx - unit * 0.30f, deckY), Size(unit * 0.60f, unit * 0.065f), CornerRadius(6f, 6f))
                 drawRoundRect(ink, Offset(cx - unit * 0.30f, deckY), Size(unit * 0.60f, unit * 0.065f), CornerRadius(6f, 6f), style = Stroke(strokeW * 0.5f))
@@ -1598,7 +1706,7 @@ fun BounzeMascotCanvas(
                 drawCircle(ink, unit * 0.042f, Offset(cx + unit * 0.18f, deckY + unit * 0.085f), style = Stroke(1.5f))
             }
             BounzyMood.GAMER_COMBO -> {
-                // Retro gamepad controller + neon pixel button sparks!
+                // Retro gamepad controller + neon pixel button sparks
                 val gx = cx - unit * 0.20f
                 val gy = cy + unit * 0.13f
                 drawRoundRect(Color(0xFF1E293B), Offset(gx, gy), Size(unit * 0.40f, unit * 0.14f), CornerRadius(8f, 8f))
@@ -1608,14 +1716,14 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFF7CD4FF), unit * 0.025f, Offset(gx + unit * 0.33f, gy + unit * 0.085f))
             }
             BounzyMood.ASTRONAUT_ZERO_G -> {
-                // Glass zero-gravity space bubble helmet + orbiting mini ringed planet!
+                // Glass zero-gravity space bubble helmet + orbiting mini ringed planet
                 drawCircle(Color(0x337CD4FF), unit * 0.38f, Offset(cx, cy))
                 drawCircle(Color(0xFF7CD4FF), unit * 0.38f, Offset(cx, cy), style = Stroke(strokeW * 0.6f))
                 val pAng = spinDeg * PI.toFloat() / 180f
                 drawCircle(Color(0xFFFFD84D), unit * 0.05f, Offset(cx + cos(pAng) * unit * 0.42f, cy + sin(pAng) * unit * 0.16f))
             }
             BounzyMood.COFFEE_MORNING_VIBE -> {
-                // Warm morning latte cup + golden sunrise halo rays!
+                // Warm morning latte cup + golden sunrise halo rays
                 val mx = cx + unit * 0.24f
                 val my = cy + unit * 0.08f
                 drawRoundRect(Color(0xFFFFFBF0), Offset(mx, my), Size(unit * 0.17f, unit * 0.14f), CornerRadius(4f, 4f))
@@ -1623,7 +1731,7 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFFD84D), unit * 0.055f, Offset(cx - unit * 0.32f, bodyTop - unit * 0.08f))
             }
             BounzyMood.SUNSET_BEACH_SWAY -> {
-                // Glowing sunset sun disc + cyan ocean ripple beneath!
+                // Glowing sunset sun disc + cyan ocean ripple beneath
                 drawCircle(Color(0xFFFF6B57), unit * 0.095f, Offset(cx + unit * 0.32f, bodyTop - unit * 0.06f))
                 drawArc(
                     color = Color(0xFF7CD4FF),
@@ -1636,14 +1744,14 @@ fun BounzeMascotCanvas(
                 )
             }
             BounzyMood.CYBER_GLITCH_PULSE -> {
-                // Chromatic Neo-Brutal cyan & magenta glitch scan bars!
+                // Chromatic Neo-Brutal cyan & magenta glitch scan bars
                 val shift = rawWave * unit * 0.06f
                 drawRect(Color(0xCC00F0FF), Offset(cx - unit * 0.42f + shift, cy - unit * 0.22f), Size(unit * 0.18f, unit * 0.04f))
                 drawRect(Color(0xCCFF2A85), Offset(cx + unit * 0.24f - shift, cy + unit * 0.10f), Size(unit * 0.20f, unit * 0.04f))
                 drawRect(Color(0xCCFFEB3B), Offset(cx - unit * 0.36f - shift, cy + unit * 0.18f), Size(unit * 0.14f, unit * 0.035f))
             }
             BounzyMood.FIREWORKS_FINALE -> {
-                // Twin bursting starburst fireworks exploding overhead!
+                // Twin bursting starburst fireworks exploding overhead
                 val burst = 0.06f + abs(rawWave) * 0.07f
                 val fx1 = cx - unit * 0.28f
                 val fy1 = bodyTop - unit * 0.10f
@@ -1656,7 +1764,7 @@ fun BounzeMascotCanvas(
                 }
             }
             BounzyMood.SLEEPY_CLOUD_DRIFT -> {
-                // Fluffy dreamy pastel cloud underneath Bounzy + tiny crescent star!
+                // Fluffy dreamy pastel cloud underneath Bounzy + tiny crescent star
                 val cY = h * 0.82f
                 drawCircle(Color(0xFFFFFBF0), unit * 0.085f, Offset(cx - unit * 0.14f, cY))
                 drawCircle(Color(0xFFFFFBF0), unit * 0.105f, Offset(cx, cY - unit * 0.02f))
@@ -1671,7 +1779,7 @@ fun BounzeMascotCanvas(
 /**
  * Interactive Playful Bounzy Mascot Sticker:
  * Tap once to cycle fun cartoon moods (Running, Listening, Dancing, DJ, Cool Shades, Sleepy, Excited).
- * Poke 4 times fast -> Bounzy stomps in ANGRY_STOMP mode with comic steam clouds & speech callout!
+ * Poke 4 times fast -> Bounzy stomps in ANGRY_STOMP mode with comic steam clouds & speech callout
  */
 @Composable
 fun InteractiveBounzyBuddy(
@@ -1802,7 +1910,7 @@ fun InteractiveBounzyBuddy(
 
 /**
  * Playful Neo-Brutalist Mascot Loading & Buffering View — replaces plain CircularProgressIndicator
- * across streaming, search, artist catalog, lyrics, and buffering states!
+ * across streaming, search, artist catalog, lyrics, and buffering states
  */
 @Composable
 fun BounzeMascotLoader(
@@ -1921,7 +2029,7 @@ fun BounzeMascotLoader(
 }
 
 /**
- * Playful Neo-Brutalist Running Mascot Transition Pill whenever moving between app sections!
+ * Playful Neo-Brutalist Running Mascot Transition Pill whenever moving between app sections
  */
 @Composable
 fun BounzeMascotNavPeek(
@@ -1986,9 +2094,7 @@ fun BounzeMascotNavPeek(
     }
 }
 
-// =========================================================================
-// REAL TARGET-ANCHORED POWERAMP-STYLE COACH MARKS WITH EXACT CURVED ARROWS
-// =========================================================================
+// Real target-anchored poweramp-style coach marks with exact curved arrows
 
 object BounzeCoachAnchorRegistry {
     private val anchors = mutableStateMapOf<String, Rect>()
@@ -2532,10 +2638,10 @@ object BounzeCoachMarkStore {
 }
 
 /**
- * Poweramp-style Real Target-Anchored Coach Mark Overlay!
+ * Poweramp-style Real Target-Anchored Coach Mark Overlay
  * Automatically locates the real button/control on screen via [BounzeCoachAnchorRegistry],
  * draws a glowing Neo-Brutalist spotlight frame around the real button, places the tooltip card
- * where it NEVER covers the button, and draws an exact curved hand-drawn arrow straight to it!
+ * where it never covers the button, and draws an exact curved hand-drawn arrow straight to it
  */
 @Composable
 fun BounzeCoachMarkOverlay(
@@ -2552,7 +2658,7 @@ fun BounzeCoachMarkOverlay(
     val density = LocalDensity.current
 
     val effectiveNonce = replayNonce + BounzeCoachMarkStore.globalResetCounter.intValue
-    // Strictly show guide arrows ONLY on first visit — NEVER re-show on subsequent app startups!
+    // Strictly show guide arrows only on first visit — never re-show on subsequent app startups
     if (effectiveNonce == 0 && BounzeCoachMarkStore.hasSeen(context, screenId)) return
 
     var dismissedKeys by remember(screenId, effectiveNonce) { mutableStateOf(emptySet<String>()) }
@@ -2572,7 +2678,7 @@ fun BounzeCoachMarkOverlay(
     if (!settled) return
 
     // Measure actual visible viewport FIRST so un-scrolled off-screen controls (like Bass/Treble knobs
-    // below the fold!) NEVER trigger early — they appear automatically ONLY once scrolled cleanly into view!
+    // below the fold!) never trigger early — they appear automatically only once scrolled cleanly into view
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -2601,7 +2707,7 @@ fun BounzeCoachMarkOverlay(
             val localBottom = r.bottom - overlayWindowOrigin.y
             val localLeft = r.left - overlayWindowOrigin.x
             val localRight = r.right - overlayWindowOrigin.x
-            // Require at least 80% of the target button/knob to be comfortably INSIDE the safe viewport!
+            // Require at least 80% of the target button/knob to be comfortably INSIDE the safe viewport
             val visTop = maxOf(localTop, safeTopPx * 0.5f)
             val visBottom = minOf(localBottom, safeViewportBottomPx)
             val visibleFrac = ((visBottom - visTop) / r.height.coerceAtLeast(1f)).coerceIn(0f, 1f)
@@ -2633,7 +2739,7 @@ fun BounzeCoachMarkOverlay(
                     }
                 }
         ) {
-        // Convert window-space anchor rect into this overlay's EXACT local canvas space
+        // Convert window-space anchor rect into this overlay's exact local canvas space
         val anchorRect = rawWindowAnchor?.let { r ->
             val local = Rect(
                 left = r.left - overlayWindowOrigin.x,
@@ -2671,7 +2777,7 @@ fun BounzeCoachMarkOverlay(
             ((rootH - cardH) * 0.5f).coerceIn(safeTopPx, (rootH - cardH - safeBottomPx).coerceAtLeast(safeTopPx))
         }
 
-        // Draw Spotlight Ring around the EXACT real UI target + Exact Hand-Drawn Curved Bezier Arrow!
+        // Draw Spotlight Ring around the exact real UI target + Exact Hand-Drawn Curved Bezier Arrow
         Canvas(modifier = Modifier.fillMaxSize()) {
             val lime = Color(0xFFCCFF00)
             val pink = Color(0xFFFF9DE2)
@@ -2779,7 +2885,7 @@ fun BounzeCoachMarkOverlay(
                         horizontalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         // Bright warm-cream Neo-Brutalist avatar frame so Bounzy's ink body, headphones,
-                        // arms & legs are 100% vividly visible on the dark coach tooltip in BOTH Light & Dark themes!
+                        // arms & legs are 100% vividly visible on the dark coach tooltip in BOTH Light & Dark themes
                         Box(
                             modifier = Modifier
                                 .size(60.dp)
@@ -2845,7 +2951,7 @@ fun BounzeCoachMarkOverlay(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(8.dp))
                                 .clickable {
-                                    // Permanently mark this entire screen tour as completed so it NEVER reappears on future startups!
+                                    // Permanently mark this entire screen tour as completed so it never reappears on future startups
                                     BounzeCoachMarkStore.markScreenCompleted(context, screenId, steps)
                                     val allKeys = steps.map { "${screenId}__${it.anchorId ?: it.title}" }.toSet()
                                     dismissedKeys = dismissedKeys + allKeys

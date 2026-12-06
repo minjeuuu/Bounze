@@ -266,7 +266,7 @@ object LyricsMultilingualBrain {
         "hell", "heck", "god", "lord", "jesus", "christ", "amen", "hallelujah"
     )
 
-    // Unambiguous non-English Latin markers (ZERO overlap with common English words!)
+    // Unambiguous non-English Latin markers (zero overlap with common English words!)
     private val strongForeignMarkers: Map<String, Set<String>> = mapOf(
         "tl" to setOf(
             "ako", "ikaw", "siya", "tayo", "kami", "kayo", "sila", "natin", "namin", "niya",
@@ -444,7 +444,7 @@ object LyricsMultilingualBrain {
             "güzel", "guzel", "yalnız", "yalniz", "karanlık", "aydınlık", "sıcak", "soğuk"
         ),
         "ko" to setOf(
-            // High-confidence Romanized Korean (K-Pop) — zero English homographs!
+            // High-confidence Romanized Korean (K-Pop) — zero English homographs
             "sarang", "saranghae", "saranghaeyo", "saranghanda", "saranghe", "saranghago",
             "bogosipeo", "bogoshipeo", "bogo", "sipeo", "shipeo", "gomawo", "gamsahamnida",
             "mianhae", "mianhe", "mianhaeyo", "gwaenchana", "gwenchana", "hajima", "gajima",
@@ -471,7 +471,7 @@ object LyricsMultilingualBrain {
             "daebak", "hwaiting", "oppa", "unnie", "noona", "hyung", "chingu", "yeoja", "namja"
         ),
         "ja" to setOf(
-            // High-confidence Romanized Japanese (J-Pop / Anime) — zero English homographs!
+            // High-confidence Romanized Japanese (J-Pop / Anime) — zero English homographs
             "aishiteru", "aishite", "aisuru", "daisuki", "suki", "sukida", "sukidayo",
             "arigatou", "arigato", "gomen", "gomennasai", "sumimasen", "sayonara", "sayounara",
             "matane", "oyasumi", "ohayou", "konnichiwa", "konbanwa", "daijoubu", "daijobu",
@@ -601,7 +601,7 @@ object LyricsMultilingualBrain {
 
     /**
      * Authoritative check: returns `true` when a lyric line is genuinely English (or pure vocal hook /
-     * punctuation) so it is NEVER wrongly sent for English-to-English translation.
+     * punctuation) so it is never wrongly sent for English-to-English translation.
      */
     fun isDefinitelyEnglishLine(line: String): Boolean {
         val clean = stripTypographicSymbols(line).trim()
@@ -657,7 +657,7 @@ object LyricsMultilingualBrain {
     /**
      * Extracts weighted language priors from Track Metadata (ISRC country prefix, genre, artist, title, album).
      * Used strictly to break ties between similar languages (es/pt/it, id/ms/tl, ko/ja/zh, ru/uk) —
-     * NEVER overrides a pure English track!
+     * never overrides a pure English track
      */
     fun inferLanguagePriorsFromMetadata(ctx: TrackLanguageContext): Map<String, Int> {
         if (ctx.isEmpty) return emptyMap()
@@ -874,7 +874,7 @@ object LyricsMultilingualBrain {
             val total = tokens.count { markers.contains(it) && !englishCoreLexicon.contains(it) }
             if (distinct == 0) continue
             val disambig = computeLanguageDisambiguationBonus(lang, clean, tokens)
-            // Metadata prior only boosts languages that ACTUALLY have lexical evidence in the lyrics!
+            // Metadata prior only boosts languages that ACTUALLY have lexical evidence in the lyrics
             val priorBoost = if (distinct >= 2) (metadataPriors[lang] ?: 0) * 2 else 0
             val score = distinct * 10 + total * 2 + disambig + priorBoost
             if (score > bestForeignScore || (score == bestForeignScore && distinct > bestForeignDistinct)) {
@@ -893,7 +893,7 @@ object LyricsMultilingualBrain {
         }
 
         // Only lock to pure "en" when overwhelmingly English (>= 78% English lines & <= 1 foreign token)
-        // so mixed bilingual / K-Pop / J-Pop / OPM / Latin songs ALWAYS keep their 2-line & 3-line display!
+        // so mixed bilingual / K-Pop / J-Pop / OPM / Latin songs always keep their 2-line & 3-line display
         if (enTokenRatio >= 0.65f && enLineRatio >= 0.78f && bestForeignDistinct <= 1) {
             return "en"
         }
@@ -906,7 +906,7 @@ object LyricsMultilingualBrain {
      * OPM/Filipino, Spanish, French, Italian, Portuguese, German, Mandarin, Thai, Indonesian, Russian.
      */
     private val curatedToEnglishIdioms: Map<String, String> = hashMapOf(
-        // --- KOREAN (HANGUL) ---
+        // Korean (hangul)
         "사랑해" to "I love you",
         "사랑해요" to "I love you",
         "사랑한다" to "I love you",
@@ -998,7 +998,7 @@ object LyricsMultilingualBrain {
         "너무 예뻐" to "So pretty",
         "빛나고 있어" to "You're shining bright",
 
-        // --- KOREAN (ROMANIZED) ---
+        // Korean (romanized)
         "saranghae" to "I love you",
         "saranghaeyo" to "I love you",
         "neol saranghae" to "I love you",
@@ -1017,7 +1017,7 @@ object LyricsMultilingualBrain {
         "yeongwonhi" to "Forever",
         "nae soneul jaba" to "Hold my hand",
 
-        // --- JAPANESE (KANJI/KANA) ---
+        // Japanese (kanji/kana)
         "愛してる" to "I love you",
         "愛してるよ" to "I love you",
         "大好き" to "I love you so much",
@@ -1066,7 +1066,7 @@ object LyricsMultilingualBrain {
         "このまま" to "Just like this",
         "永遠に" to "Forever",
 
-        // --- JAPANESE (ROMAJI) ---
+        // Japanese (romaji)
         "aishiteru" to "I love you",
         "daisuki" to "I love you so much",
         "daisuki dayo" to "I love you so much",
@@ -1083,7 +1083,7 @@ object LyricsMultilingualBrain {
         "zutto soba ni ite" to "Stay by my side forever",
         "hitori janai" to "You're not alone",
 
-        // --- FILIPINO / TAGALOG (OPM) ---
+        // Filipino / tagalog (opm)
         "mahal kita" to "I love you",
         "mahal na mahal kita" to "I love you so much",
         "ikaw lang" to "Only you",
@@ -1129,7 +1129,7 @@ object LyricsMultilingualBrain {
         "pangarap kita" to "You are my dream",
         "puso ko'y sa'yo" to "My heart belongs to you",
 
-        // --- SPANISH (LATIN POP / REGGAETON / BALLAD) ---
+        // Spanish (latin pop / reggaeton / ballad)
         "te amo" to "I love you",
         "te quiero" to "I love you",
         "te quiero mucho" to "I love you so much",
@@ -1166,7 +1166,7 @@ object LyricsMultilingualBrain {
         "un beso" to "One kiss",
         "otra vez" to "Once again",
 
-        // --- FRENCH ---
+        // FRENCH
         "je t'aime" to "I love you",
         "je t'adore" to "I adore you",
         "tu me manques" to "I miss you",
@@ -1192,7 +1192,7 @@ object LyricsMultilingualBrain {
         "tout va bien" to "Everything is fine",
         "encore une fois" to "One more time",
 
-        // --- PORTUGUESE ---
+        // PORTUGUESE
         "eu te amo" to "I love you",
         "te amo" to "I love you",
         "com saudade" to "Missing you deeply",
@@ -1209,7 +1209,7 @@ object LyricsMultilingualBrain {
         "toda noite" to "Every night",
         "só você" to "Only you",
 
-        // --- ITALIAN ---
+        // ITALIAN
         "ti amo" to "I love you",
         "ti voglio bene" to "I love you dearly",
         "mi manchi" to "I miss you",
@@ -1226,7 +1226,7 @@ object LyricsMultilingualBrain {
         "questa notte" to "Tonight",
         "solo tu" to "Only you",
 
-        // --- GERMAN ---
+        // GERMAN
         "ich liebe dich" to "I love you",
         "ich vermisse dich" to "I miss you",
         "bleib bei mir" to "Stay with me",
@@ -1240,7 +1240,7 @@ object LyricsMultilingualBrain {
         "es tut mir leid" to "I'm sorry",
         "alles wird gut" to "Everything will be alright",
 
-        // --- MANDARIN CHINESE ---
+        // Mandarin chinese
         "我爱你" to "I love you",
         "我愛你" to "I love you",
         "我想你" to "I miss you",
@@ -1256,7 +1256,7 @@ object LyricsMultilingualBrain {
         "我需要你" to "I need you",
         "只有你" to "Only you",
 
-        // --- INDONESIAN / MALAY ---
+        // Indonesian / malay
         "aku cinta kamu" to "I love you",
         "aku sayang kamu" to "I love you dearly",
         "aku rindu kamu" to "I miss you",
@@ -1268,7 +1268,7 @@ object LyricsMultilingualBrain {
         "terima kasih" to "Thank you",
         "maafkan aku" to "Forgive me",
 
-        // --- TURKISH ---
+        // TURKISH
         "seni seviyorum" to "I love you",
         "seni özledim" to "I miss you",
         "gitme" to "Don't go",
@@ -1276,7 +1276,7 @@ object LyricsMultilingualBrain {
         "benimle kal" to "Stay with me",
         "sonsuza dek" to "Forever",
 
-        // --- RUSSIAN ---
+        // RUSSIAN
         "я люблю тебя" to "I love you",
         "я скучаю" to "I miss you",
         "не уходи" to "Don't leave",
@@ -1284,7 +1284,7 @@ object LyricsMultilingualBrain {
         "останься со мной" to "Stay with me",
         "навсегда" to "Forever",
 
-        // --- THAI ---
+        // THAI
         "ฉันรักเธอ" to "I love you",
         "รักเธอ" to "I love you",
         "คิดถึงเธอ" to "I miss you",

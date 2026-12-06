@@ -26,7 +26,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         VisualizerPresetEntity::class,
         WidgetLayoutEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class OrngDatabase : RoomDatabase() {
@@ -55,6 +55,24 @@ abstract class OrngDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN lyricist TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN arranger TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN engineer TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN releaseDate TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tracks ADD COLUMN musicalKey TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE lyrics ADD COLUMN source TEXT NOT NULL DEFAULT 'ONLINE'")
+                db.execSQL("ALTER TABLE lyrics ADD COLUMN trustExactTiming INTEGER NOT NULL DEFAULT 0")
+                db.execSQL(
+                    "UPDATE lyrics SET source = 'LOCAL_SIDECAR', trustExactTiming = 1 " +
+                        "WHERE trackId IN (" +
+                        "SELECT id FROM tracks WHERE id NOT LIKE 'stream_%' AND id NOT LIKE 'yt_%' " +
+                        "AND uriString NOT LIKE 'http%' AND uriString NOT LIKE 'https%')"
+                )
+            }
+        }
+
         fun getInstance(context: Context): OrngDatabase {
             return INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(
@@ -62,7 +80,7 @@ abstract class OrngDatabase : RoomDatabase() {
                     OrngDatabase::class.java,
                     "orng_library.db"
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build()
                     .also { INSTANCE = it }

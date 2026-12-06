@@ -155,10 +155,8 @@ private fun CoreGameCalloutPop(
     }
 }
 
-// =========================================================================
-// 1. RHYTHM TAP PRO — TRUE MULTI-TOUCH INTEGRATED HIGHWAY (ZERO DETACHED BUTTONS)
+// 1. rhythm tap pro — true multi-touch integrated highway (zero detached buttons)
 //    Supports Simultaneous Chords, Hold Trails, Difficulty, Scroll Speed & Fever 4x
-// =========================================================================
 
 @Composable
 fun RhythmTapGame(
@@ -811,9 +809,7 @@ fun RhythmTapGame(
     }
 }
 
-// =========================================================================
 // 2. GUESS THE TRACK PRO (100% Spoiler-Free Mystery Vinyl + 50/50 Lifeline + Replay)
-// =========================================================================
 
 @Composable
 fun GuessTheTrackGame(
@@ -1162,9 +1158,7 @@ fun GuessTheTrackGame(
     }
 }
 
-// =========================================================================
 // 3. LYRIC FILL-IN-THE-BLANK PRO (Timed Speed Bonus + 50/50 + Studio Demo Pack Fallback)
-// =========================================================================
 
 private data class LyricBlankQuestion(
     val track: TrackEntity?,
@@ -1569,9 +1563,7 @@ fun LyricFillBlankGame(
     }
 }
 
-// =========================================================================
 // 4. BEAT CATCHER PRO (Zero Controllers · Magnet + Shield + Star + 45s Rush / Endless)
-// =========================================================================
 
 @Composable
 fun BeatCatcherGame(
@@ -1699,7 +1691,7 @@ fun BeatCatcherGame(
                     val d = it.next()
                     d.yFrac += dt * 0.56f * speedRamp
 
-                    // Magnet pulls non-glitch orbs smoothly toward catcher pod!
+                    // Magnet pulls non-glitch orbs smoothly toward catcher pod
                     if (magnetSecLeft > 0f && d.kind != "GLITCH" && d.yFrac > 0.30f) {
                         d.xFrac += (playerX - d.xFrac) * dt * 4.5f
                     }
@@ -1946,9 +1938,7 @@ fun BeatCatcherGame(
     }
 }
 
-// =========================================================================
 // 5. COVER MATCH PRO (3D Flip Animation + 1.2s Peek + Streak Multiplier + Timer)
-// =========================================================================
 
 @Composable
 fun AlbumMemoryMatchGame(

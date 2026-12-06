@@ -20,13 +20,11 @@ package com.example.orng.lyrics
  * 4. **Cantonese Jyutping Lyric Lexicon** (Cantopop).
  * 5. **Korean Hanja Reading Table** (for mixed Hangul/Hanja historical & ballad lyrics).
  * 6. **Multi-Script Android ICU4J Transliterator Bridge** (`android.icu.text.Transliterator`)
- *    with safe reflection fallback for zero-crash operation across all Android API levels.
+ * with safe reflection fallback for low-latency operation across all Android API levels.
  */
 object CjkPhoneticLexicon {
 
-    // =========================================================================
-    // 1. CJK LANGUAGE DISAMBIGUATOR (JAPANESE vs CHINESE vs CANTONESE vs HANJA)
-    // =========================================================================
+    // 1. cjk language disambiguator (japanese vs chinese vs cantonese vs hanja)
 
     val japaneseExclusiveKanji: Set<Char> = setOf(
         '込', '咲', '届', '戻', '駅', '桜', '涙', '恋', '働', '畑', '辻', '峠', '枠', '笹', '榊',
@@ -175,9 +173,7 @@ object CjkPhoneticLexicon {
         }
     }
 
-    // =========================================================================
-    // 2. JAPANESE KANJI COMPOUNDS (ORDERED LONGEST-FIRST FOR GREEDY MATCHING)
-    // =========================================================================
+    // 2. japanese kanji compounds (ordered longest-first for greedy matching)
 
     val japaneseKanjiCompounds: List<Pair<String, String>> = listOf(
         "自動販売機" to "jidouhanbaiki",
@@ -497,9 +493,7 @@ object CjkPhoneticLexicon {
         "躍動" to "yakudou"
     )
 
-    // =========================================================================
-    // 3. CHINESE HANZI COMPOUNDS (SIMPLIFIED & TRADITIONAL, PINYIN)
-    // =========================================================================
+    // 3. chinese hanzi compounds (simplified & traditional, pinyin)
 
     val chineseHanziCompounds: List<Pair<String, String>> = listOf(
         "千里之外" to "qian li zhi wai",
@@ -716,9 +710,7 @@ object CjkPhoneticLexicon {
         "自然" to "zi ran"
     )
 
-    // =========================================================================
-    // 4. SINGLE-CHARACTER JAPANESE KANJI READING MAP (COMMON LYRIC KUN/ON)
-    // =========================================================================
+    // 4. single-character japanese kanji reading map (common lyric kun/on)
 
     val japaneseSingleKanjiMap: Map<Char, String> = mapOf<Char, String>(
         '愛' to "ai", '恋' to "koi", '心' to "kokoro", '夢' to "yume", '光' to "hikari",
@@ -790,9 +782,7 @@ object CjkPhoneticLexicon {
         '棘' to "toge", '栞' to "shiori"
     )
 
-    // =========================================================================
-    // 5. SINGLE-CHARACTER CHINESE HANZI PINYIN MAP (SIMPLIFIED + TRADITIONAL)
-    // =========================================================================
+    // 5. single-character chinese hanzi pinyin map (simplified + traditional)
 
     val chineseHanziPinyinMap: Map<Char, String> = mapOf<Char, String>(
         '我' to "wo", '你' to "ni", '他' to "ta", '她' to "ta", '它' to "ta", '们' to "men", '們' to "men",
@@ -856,9 +846,7 @@ object CjkPhoneticLexicon {
         '曲' to "qu", '调' to "diao", '調' to "diao", '节' to "jie", '節' to "jie", '拍' to "pai"
     )
 
-    // =========================================================================
-    // 6. CANTONESE JYUTPING LYRIC LEXICON (CANTOPOP)
-    // =========================================================================
+    // 6. cantonese jyutping lyric lexicon (cantopop)
 
     val cantoneseJyutpingMap: Map<Char, String> = mapOf<Char, String>(
         '我' to "ngo", '你' to "nei", '佢' to "keoi", '嘅' to "ge", '喺' to "hai", '咗' to "zo",
@@ -875,9 +863,7 @@ object CjkPhoneticLexicon {
         '遠' to "jyun", '記' to "gei", '得' to "dak", '忘' to "mong", '分' to "fan", '開' to "hoi"
     )
 
-    // =========================================================================
-    // 7. KOREAN HANJA READING MAP (MIXED HANGUL / HANJA BALLADS & OST)
-    // =========================================================================
+    // 7. korean hanja reading map (mixed hangul / hanja ballads & ost)
 
     val koreanHanjaMap: Map<Char, String> = mapOf<Char, String>(
         '愛' to "ae", '戀' to "yeon", '心' to "sim", '夢' to "mong", '光' to "gwang",
@@ -893,9 +879,7 @@ object CjkPhoneticLexicon {
         '九' to "gu", '十' to "sip", '百' to "baek", '千' to "cheon", '萬' to "man"
     )
 
-    // =========================================================================
-    // 8. ANDROID ICU4J MULTI-SCRIPT TRANSLITERATOR BRIDGE (REFLECTION-SAFE)
-    // =========================================================================
+    // 8. ANDROID icu4j multi-script transliterator bridge (reflection-safe)
 
     @Volatile
     private var icuTransliteratorClass: Class<*>? = null

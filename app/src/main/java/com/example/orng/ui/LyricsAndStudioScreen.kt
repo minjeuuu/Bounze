@@ -99,13 +99,13 @@ import java.util.Locale
 
 /**
  * Neo-Brutalist Synced Lyrics, Karaoke & Live Audio-to-Lyrics Studio:
- * - Solid opaque status-bar-padded header (zero scroll-cropping behind top buttons).
- * - Zero-delay active line sync wired directly to `LiveVocalSyncTracker.recommendedGlobalOffsetMs`
+ * Solid opaque status-bar-padded header (zero scroll-cropping behind top buttons).
+ * low-latency active line sync wired directly to `LiveVocalSyncTracker.recommendedGlobalOffsetMs`
  *   and `LrcParser.activeLineIndex(...)` so delayed LRCs and soft ballad entries lock immediately.
- * - High-contrast Acid Lime active karaoke cards with syllable/word sweep & tri-line badges
+ * High-contrast Acid Lime active karaoke cards with syllable/word sweep & tri-line badges
  *   (Original Script / Baybayin / Pronunciation + Translation).
- * - Built-in live vocal detector (SpeechRecognizer) to transcribe & timestamp lyrics directly from audio.
- * - Full-bleed edge-to-edge Manual Search modal (zero floating dialogs).
+ * Built-in live vocal detector (SpeechRecognizer) to transcribe & timestamp lyrics directly from audio.
+ * Full-bleed edge-to-edge Manual Search modal (zero floating dialogs).
  */
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
@@ -247,12 +247,15 @@ fun LyricsAndStudioScreen(
     }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
 
+    val isTrustedLocalLrc = (lyricsEntity?.isTrustedLocal == true) ||
+        ((track?.isLocalFile == true) && lyricsEntity != null && !lyricsEntity.source.equals("ONLINE", ignoreCase = true))
+
     val scanContext = androidx.compose.ui.platform.LocalContext.current
     val vocalTracker = remember(track?.id) { LiveVocalSyncTracker() }
-    LaunchedEffect(track?.id, parsed, offsetMs) {
+    LaunchedEffect(track?.id, parsed, offsetMs, isTrustedLocalLrc) {
         vocalTracker.reset()
         if (parsed.isSynced && track != null) {
-            if (offsetMs != 0L) {
+            if (isTrustedLocalLrc || offsetMs != 0L) {
                 vocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
             } else {
                 val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
@@ -263,6 +266,8 @@ fun LyricsAndStudioScreen(
                 )
                 if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
                     vocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+                } else {
+                    vocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
                 }
             }
         }
@@ -279,14 +284,16 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    // Immediate reactive sync pass (runs on seek/pause/lyrics change without duplicating 45Hz playing loop)
-    LaunchedEffect(parsed, linePlans, offsetMs, isPlaying, voiceSyncEnabled, track?.id) {
+    // Immediate reactive sync pass on seek/pause/lyrics change
+    LaunchedEffect(parsed, linePlans, offsetMs, isPlaying, voiceSyncEnabled, track?.id, isTrustedLocalLrc) {
         if (!isPlaying || !parsed.isSynced) {
+            val allowAuto = voiceSyncEnabled && offsetMs == 0L && !isTrustedLocalLrc
+            val autoOff = if (allowAuto) syncSnapshot.recommendedGlobalOffsetMs else 0L
             val currentIdx = LrcParser.activeLineIndex(
                 parsed = parsed,
                 positionMs = latestPositionMs,
                 userOffsetMs = offsetMs,
-                autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+                autoOffsetMs = autoOff
             )
             val activePlan = linePlans.getOrNull(currentIdx)
             val syncedPos = (latestPositionMs + offsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
@@ -296,40 +303,52 @@ fun LyricsAndStudioScreen(
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = isPlaying,
                 voiceSyncEnabled = voiceSyncEnabled,
-                parsedLyrics = parsed
+                parsedLyrics = parsed,
+                allowAutoGlobalOffset = allowAuto,
+                appliedAutoOffsetMs = autoOff
             )
             syncSnapshot = snap
             activeIdx = LrcParser.activeLineIndex(
                 parsed = parsed,
                 positionMs = latestPositionMs,
                 userOffsetMs = offsetMs,
-                autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
+                autoOffsetMs = if (allowAuto) snap.recommendedGlobalOffsetMs else 0L
             )
         }
     }
 
-    // Ultra-responsive 60fps live vocal formant tracker loop with smooth wall-clock interpolation
-    LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs) {
+    // Smooth monotonic 60fps lyric tracker loop
+    LaunchedEffect(track?.id, parsed, linePlans, isPlaying, voiceSyncEnabled, offsetMs, isTrustedLocalLrc) {
         var lastAnchorPosMs = latestPositionMs
         var lastAnchorWallMs = System.nanoTime() / 1_000_000L
+        var prevSmoothPosMs = latestPositionMs.coerceAtLeast(0L)
+        var lastConfirmedIdx = -1
         while (isActive) {
             if (isPlaying && parsed.isSynced && parsed.lines.isNotEmpty()) {
                 val polledPos = latestPositionMs
                 val nowWallMs = System.nanoTime() / 1_000_000L
+                val explicitSeek = polledPos < lastAnchorPosMs - 220L || polledPos > lastAnchorPosMs + 1_400L
                 if (polledPos != lastAnchorPosMs) {
                     lastAnchorPosMs = polledPos
                     lastAnchorWallMs = nowWallMs
                 }
-                val nowPos = polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L)
+                val rawSmooth = polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 65L)
+                val nowPos = if (explicitSeek) {
+                    lastConfirmedIdx = -1
+                    rawSmooth.coerceAtLeast(0L)
+                } else {
+                    kotlin.math.max(prevSmoothPosMs, rawSmooth).coerceAtLeast(0L)
+                }
+                prevSmoothPosMs = nowPos
                 val liveAudio = com.example.orng.audio.AudioAnalysisBus.telemetry.value
-                val autoAllowed = voiceSyncEnabled && latestOffsetMs == 0L
+                val autoAllowed = voiceSyncEnabled && latestOffsetMs == 0L && !isTrustedLocalLrc
+                val appliedAuto = if (autoAllowed) syncSnapshot.recommendedGlobalOffsetMs.coerceIn(-90_000L, 20_000L) else 0L
                 val preIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
                     positionMs = nowPos,
                     userOffsetMs = latestOffsetMs,
-                    autoOffsetMs = if (autoAllowed) syncSnapshot.recommendedGlobalOffsetMs else 0L
+                    autoOffsetMs = appliedAuto
                 )
-                // Pass RAW base audio clock (WITHOUT user offsetMs!) so AutoLrcOffsetCalibrator never fights manual nudges
                 val rawAudioPos = (nowPos + parsed.embeddedOffsetMs).coerceAtLeast(0L)
                 val syncedDisplayPos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
                 val snap = vocalTracker.step(
@@ -337,17 +356,27 @@ fun LyricsAndStudioScreen(
                     positionMs = syncedDisplayPos,
                     telemetry = liveAudio,
                     isPlaying = true,
-                    voiceSyncEnabled = autoAllowed,
+                    voiceSyncEnabled = voiceSyncEnabled,
                     parsedLyrics = parsed,
-                    rawPositionMs = rawAudioPos
+                    rawPositionMs = rawAudioPos,
+                    allowAutoGlobalOffset = autoAllowed,
+                    appliedAutoOffsetMs = appliedAuto
                 )
                 syncSnapshot = snap
-                activeIdx = LrcParser.activeLineIndex(
+                val nextAuto = if (autoAllowed) snap.recommendedGlobalOffsetMs.coerceIn(-90_000L, 20_000L) else 0L
+                val nextIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
                     positionMs = nowPos,
                     userOffsetMs = latestOffsetMs,
-                    autoOffsetMs = if (autoAllowed) snap.recommendedGlobalOffsetMs else 0L
+                    autoOffsetMs = nextAuto
                 )
+                val safeIdx = if (!explicitSeek && lastConfirmedIdx >= 0 && nextIdx in 0 until lastConfirmedIdx) {
+                    lastConfirmedIdx
+                } else {
+                    nextIdx
+                }
+                if (safeIdx >= 0) lastConfirmedIdx = safeIdx
+                activeIdx = safeIdx
             }
             delay(16L)
         }
@@ -612,7 +641,7 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    // FULL-BLEED EDGE-TO-EDGE MANUAL LYRICS SEARCH MODAL (Zero Floating Dialogs)
+    // full-BLEED EDGE-TO-EDGE MANUAL LYRICS SEARCH MODAL (Zero Floating Dialogs)
     if (showManualSearch && track != null) {
         LyricsSourceFullScreen(
             initialTitle = track.title,

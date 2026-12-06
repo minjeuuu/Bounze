@@ -50,7 +50,7 @@ data class StreamErrorDiagnosis(
 /**
  * Single source of truth for YouTube / HLS / IPTV Audio vs. Video mode, Anti-Stall Buffers,
  * and automatic Media3 error recovery (`ERROR_CODE_IO_BAD_HTTP_STATUS`,
- * `ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED`, `ERROR_CODE_BEHIND_LIVE_WINDOW`, etc.).
+ * `Error_code_parsing_container_unsupported`, `error_code_behind_live_window`, etc.).
  */
 object StreamPlaybackModeController {
 
@@ -64,7 +64,7 @@ object StreamPlaybackModeController {
     val isVideoTheaterActive: Boolean
         get() = _mode.value == StreamPlaybackMode.VIDEO_THEATER
 
-    /** Call ONLY when the user explicitly taps the "Watch Video" / "Video" button. */
+    /* * Call only when the user explicitly taps the "Watch Video" / "Video" button. */
     fun openVideoTheater(player: Player? = null, resumePositionMs: Long = 0L) {
         pendingResumePositionMs = resumePositionMs.coerceAtLeast(0L)
         _mode.value = StreamPlaybackMode.VIDEO_THEATER

@@ -323,17 +323,18 @@ data class YtResolvedStreams(
     val durationSec: Long = 0L,
     val videoVariants: List<YtVideoVariant> = emptyList(),
     val userAgent: String = YouTubeMusicService.DEFAULT_PLAYBACK_UA,
-    val sourceClient: String = ""
+    val sourceClient: String = "",
+    val description: String = ""
 )
 
 /**
  * Self-contained HTTP/1.1 + HTTP/2 Media3 [BaseDataSource] backed by OkHttp's multiplexed
  * connection pool:
- * - Resolves the exact matching User-Agent via [StreamUserAgentRegistry] on every request.
- * - NEVER attaches an HTTP `Range:` header when the URL already uses a `range=` query param.
- * - Throws [HttpDataSource.InvalidResponseCodeException] on non-2xx HTTP status codes so
+ * Resolves the exact matching User-Agent via [StreamUserAgentRegistry] on every request.
+ * never attaches an HTTP `Range:` header when the URL already uses a `range=` query param.
+ * Throws [HttpDataSource.InvalidResponseCodeException] on non-2xx HTTP status codes so
  *   `YouTubeChunkedDataSource` and ExoPlayer immediately trigger recovery on 403/410/416.
- * - Transparently resumes non-ranged mid-stream socket drops at the exact byte offset.
+ * Transparently resumes non-ranged mid-stream socket drops at the exact byte offset.
  */
 @UnstableApi
 internal class OkHttpStreamDataSource(
@@ -697,7 +698,10 @@ object YouTubeMusicService {
         "official music video", "official video", "music video", "m/v", " mv",
         "live performance", "concert", "dance practice", "behind the scenes",
         "trailer", "vlog", "reaction", "performance video", "stage mix",
-        "music bank", "inkigayo", "m countdown", "fancam"
+        "music bank", "inkigayo", "m countdown", "fancam",
+        "cover", "acoustic", "unplugged", "remix", "slowed", "sped up",
+        "nightcore", "mashup", "lyric video", "lyrics", "piano", "guitar",
+        "live at", "session", "acapella"
     )
 
     private val officialVideoBoostTerms = listOf(
@@ -1380,7 +1384,7 @@ object YouTubeMusicService {
 
             val audioOk = parsed.audioStreamUrl?.let { quickVerifyStreamUrlAsync(it, ua) } ?: false
 
-            // FAST AUDIO PATH: When playing audio-only, NEVER waste 2-6 HTTP round-trips probing video variants!
+            // FAST AUDIO PATH: When playing audio-only, never waste 2-6 HTTP round-trips probing video variants
             if (!requireVideo && audioOk && !parsed.audioStreamUrl.isNullOrBlank()) {
                 StreamClientReliabilityTracker.recordSuccess(parsed.sourceClient)
                 return parsed
@@ -1439,9 +1443,9 @@ object YouTubeMusicService {
             }
             .ifEmpty { playerProfiles }
 
-        // TWO-TIER CANCELLABLE RACE:
+        // Two-tier cancellable race:
         // Tier 1 races native Innertube clients (ANDROID_VR, IOS, ANDROID, TVHTML5, VISIONOS) with true OkHttp call.cancel().
-        // Tier 2 (Piped/Invidious) ONLY fires after 1.8s if Tier 1 hasn't returned a verified winner!
+        // Tier 2 (Piped/Invidious) only fires after 1.8s if Tier 1 hasn't returned a verified winner
         val resolved = withTimeoutOrNull(7_500L) {
             coroutineScope {
                 val winner = Channel<YtResolvedStreams>(capacity = Channel.UNLIMITED)
@@ -1534,7 +1538,25 @@ object YouTubeMusicService {
             qLow.contains("visualizer") ||
             qLow.contains(" mv") ||
             qLow.contains("audio") ||
-            qLow.contains("live performance")
+            qLow.contains("live performance") ||
+            qLow.contains("cover") ||
+            qLow.contains("remix") ||
+            qLow.contains("slowed") ||
+            qLow.contains("sped up") ||
+            qLow.contains("nightcore") ||
+            qLow.contains("acoustic") ||
+            qLow.contains("unplugged") ||
+            qLow.contains("live ") ||
+            qLow.contains(" live") ||
+            qLow.contains("piano") ||
+            qLow.contains("guitar") ||
+            qLow.contains("lyrics") ||
+            qLow.contains("mashup") ||
+            qLow.contains("acapella") ||
+            qLow.contains("karaoke") ||
+            qLow.contains("instrumental") ||
+            qLow.contains("session") ||
+            qLow.contains("fancam")
         val finalQuery = when {
             alreadyQualified -> query.trim()
             videosOnly -> "$query official music video"
@@ -1674,7 +1696,7 @@ object YouTubeMusicService {
     )
 
     private val playerProfiles = listOf(
-        // ANDROID_VR returns clean direct adaptive audio (251 Opus / 140 AAC) & HD video without PO-token 403s!
+        // ANDROID_VR returns clean direct adaptive audio (251 Opus / 140 AAC) & HD video without PO-token 403s
         InnerTubeClientProfile(
             profileKey = "ANDROID_VR",
             clientName = "ANDROID_VR",
@@ -1956,7 +1978,7 @@ object YouTubeMusicService {
         }
 
         // Prefer smooth 1080p/720p as default lead variant so mobile playback starts fast without 4K stalls,
-        // while keeping 1440p/4K cleanly selectable in the quality menu!
+        // while keeping 1440p/4K cleanly selectable in the quality menu
         val hd1080And720 = mergedAdaptive.filter { it.height in 720..1080 }
         val uhdAdaptive = mergedAdaptive.filter { it.height > 1080 }
         val sdAdaptive = mergedAdaptive.filter { it.height < 720 }
@@ -1974,7 +1996,7 @@ object YouTubeMusicService {
         val detailThumb = extractBestThumbnail(details?.optJSONObject("thumbnail"))
             .ifBlank { "https://i.ytimg.com/vi/$videoId/hqdefault.jpg" }
 
-        // NEVER overwrite direct adaptive stereo bestAudio with an HLS video+audio manifest!
+        // never overwrite direct adaptive stereo bestAudio with an HLS video+audio manifest
         val resolvedAudio = bestAudio ?: hls ?: sortedMuxed.firstOrNull()?.videoUrl
 
         YtResolvedStreams(
@@ -1987,7 +2009,8 @@ object YouTubeMusicService {
             durationSec = details?.optString("lengthSeconds")?.toLongOrNull() ?: 0L,
             videoVariants = allVariants,
             userAgent = userAgent,
-            sourceClient = clientKey
+            sourceClient = clientKey,
+            description = details?.optString("shortDescription").orEmpty()
         )
     }.getOrNull()
 
@@ -2984,7 +3007,7 @@ fun AdFreeYouTubeVideoStage(
             val hasSelectedAudio = tracks.groups.any { it.type == C.TRACK_TYPE_AUDIO && it.isSelected }
             if (hasSelectedVideo && !hasSelectedAudio && silentAudioFixCount < 3) {
                 silentAudioFixCount += 1
-                // If streams weren't resolved yet (e.g. a video-only directVideoUrl), resolve full streams now!
+                // If streams weren't resolved yet (e.g. a video-only directVideoUrl), resolve full streams now
                 if (resolvedStreams == null && !resolvedVideoId.isNullOrBlank()) {
                     val fresh = withContext(Dispatchers.IO) {
                         YouTubeMusicService.resolveStreams(resolvedVideoId!!, forceRefresh = true, requireVideo = true)
@@ -3012,7 +3035,7 @@ fun AdFreeYouTubeVideoStage(
         }
     }
 
-    // Watchdog: NEVER leave a frozen cover thumbnail while audio plays!
+    // Watchdog: never leave a frozen cover thumbnail while audio plays
     // If playback is running in Video mode without a first rendered frame, either clear the
     // overlay once a video format/size is active OR auto-switch to a muxed H.264 / HLS variant.
     LaunchedEffect(isPlaying, hasRenderedFirstFrame, audioOnlyMode, selectedVariantIndex, streamKey) {
@@ -3105,7 +3128,7 @@ fun AdFreeYouTubeVideoStage(
         var matchedOfficialVideo = false
 
         // 0. Instant Offline-First Video Check — if this videoId is already in our local Offline Vault,
-        // play it immediately with ZERO network wait or online routing!
+        // play it immediately with zero network wait or online routing
         if (!cleanInputId.isNullOrBlank()) {
             val instantOffline = OfflineMediaDownloader.getLocalVideoFile(context, cleanInputId)
             if (instantOffline != null && instantOffline.exists()) {
@@ -3120,7 +3143,7 @@ fun AdFreeYouTubeVideoStage(
             }
         }
 
-        // When the user explicitly clicked a Music Video in Search/Catalog, play THAT EXACT videoId immediately!
+        // When the user explicitly clicked a Music Video in Search/Catalog, play THAT exact videoId immediately
         // Only run Official MV search routing when switching from an audio-only track or when no videoId was given.
         if (preferExactVideoId && !cleanInputId.isNullOrBlank() && cleanInputId.length == 11) {
             targetId = cleanInputId

@@ -64,8 +64,8 @@ private val d3VisualizerModes = listOf(
 
 /**
  * Pure 60fps Native Compose Retro D3-style Visualizer (Zero WebView):
- * - Reacts directly to live AudioTelemetry with dual-stage attack/decay smoothing and gravity peak-hold caps.
- * - Includes 6 Neo-Brutalist Canvas modes, beat-reactive shockwave rings, and tap-to-cycle interaction.
+ * Reacts directly to live AudioTelemetry with dual-stage attack/decay smoothing and gravity peak-hold caps.
+ * Includes 6 Neo-Brutalist Canvas modes, beat-reactive shockwave rings, and tap-to-cycle interaction.
  */
 @Composable
 fun RetroD3VisualizerStage(
@@ -441,7 +441,7 @@ fun RetroD3VisualizerStage(
                     }
 
                     else -> {
-                        // MATRIX LED BLOCK GRID
+                        // Matrix led block grid
                         val cols = bins.size
                         val rows = 10
                         val availW = size.width - pad * 2f

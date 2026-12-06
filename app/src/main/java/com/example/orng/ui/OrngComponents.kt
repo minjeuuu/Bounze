@@ -125,9 +125,7 @@ import com.example.orng.audio.AudioTelemetry
 import com.example.orng.visualizer.VisualizerCanvas
 import com.example.orng.visualizer.VisualizerConfig
 
-// =========================================================================
-// 1. ARCHITECTURAL & EDITORIAL PAPER BACKDROPS + APP-WIDE VISUALIZER HOOK
-// =========================================================================
+// 1. architectural & editorial paper backdrops + app-wide visualizer hook
 
 data class OrngVisualizerBackdropState(
     val appWideEnabled: Boolean = false,
@@ -518,9 +516,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawFourLeafClover(
     }
 }
 
-// =========================================================================
-// 2. CORE NEO-BRUTALIST CARDS, HEADERS & BADGES
-// =========================================================================
+// 2. core neo-brutalist cards, headers & badges
 
 @Composable
 fun OrngCard(
@@ -849,9 +845,7 @@ fun OrngPillBadge(
     }
 }
 
-// =========================================================================
-// 3. COVER ART & MULTI-ART COLLAGE RENDERERS
-// =========================================================================
+// 3. cover art & multi-art collage renderers
 
 @Composable
 fun GenerativeAlbumCover(
@@ -955,7 +949,7 @@ fun AlbumMultiCoverArtwork(
     val context = LocalContext.current
 
     // 1. Prefer an explicit folder cover file (cover.jpg / folder.jpg / front.jpg) as the Album / CD cover,
-    //    while keeping every individual track's own embedded artUri untouched in Songs & Now Playing!
+    // while keeping every individual track's own embedded artUri untouched in Songs & Now Playing
     val folderCoverUri by produceState<String?>(initialValue = null, key1 = albumTracks.firstOrNull()?.album, key2 = albumTracks.firstOrNull()?.folderLabel) {
         value = AlbumFolderCoverRegistry.resolveForAlbum(context, albumTracks)
     }
@@ -981,7 +975,7 @@ fun AlbumMultiCoverArtwork(
     }
 
     // 2. Deduplicate covers by URI + file byte size so tracks with identical embedded album covers
-    //    never turn into a redundant 2x2 grid of 4 identical thumbnails!
+    // never turn into a redundant 2x2 grid of 4 identical thumbnails
     val distinctCovers = remember(albumTracks) {
         val withArt = albumTracks.filter { !it.artUri.isNullOrBlank() }
         val unique = mutableListOf<TrackEntity>()
@@ -1056,7 +1050,7 @@ fun AlbumMultiCoverArtwork(
 /**
  * Cached Poweramp-style Artist Portrait Resolver + Avatar:
  * 1. Fetches real HD artist portrait from Deezer API (cached in memory + filesDir/artist_portraits/).
- * 2. If offline or unavailable, seamlessly falls back to the artist's best Album/Folder cover from the user's library!
+ * 2. If offline or unavailable, seamlessly falls back to the artist's best Album/Folder cover from the user's library
  */
 object LibraryArtistPortraitCache {
     private val memory = java.util.concurrent.ConcurrentHashMap<String, String>()
@@ -1189,9 +1183,7 @@ fun LibraryArtistPortraitAvatar(
     }
 }
 
-// =========================================================================
-// 4. PRECISION SEEKBARS & ROTARY AUDIO KNOBS
-// =========================================================================
+// 4. precision seekbars & rotary audio knobs
 
 @Composable
 fun WaveformScrubber(
@@ -1779,17 +1771,9 @@ fun PowerampRotaryKnob(
     }
 }
 
-// =========================================================================
-// 5. FLOATING MINI PLAYER BAR & LIVE AUDIO EQ
-// =========================================================================
+// 5. floating mini player bar & live audio EQ
 
-/**
- * App-wide hook so any track menu (Library, Now Playing, Search) can invoke BOUNZE! Drop
- * (share local audio track + synced .lrc, or 1-file .bounzepack bundle).
- */
-val LocalShareTrackWithLrc = staticCompositionLocalOf<((TrackEntity, Boolean) -> Unit)?> { null }
-
-/** App-wide hook to launch the ultra-fast BOUNZE! IT swipe-up launcher / Wi-Fi catcher modal. */
+/** App-wide hook to launch the unified BOUNZE! IT share & instant Wi-Fi throw sheet. */
 val LocalOpenBounzeDrop = staticCompositionLocalOf<((TrackEntity?) -> Unit)?> { null }
 
 @Composable
@@ -1829,7 +1813,7 @@ fun MiniPlayerBar(
         label = "miniDotAlpha"
     )
 
-    // Measure ACTUAL available width (not full screenWidthDp!) so 3-zone tablet bar NEVER clips on 600-740dp!
+    // Measure ACTUAL available width (not full screenWidthDp!) so 3-zone tablet bar never clips on 600-740dp
     BoxWithConstraints(
         modifier = modifier.fillMaxWidth(),
         contentAlignment = Alignment.Center
@@ -1894,7 +1878,7 @@ fun MiniPlayerBar(
             shape = shape
         ) {
             if (useTabletBar) {
-                // SPOTIFY / APPLE MUSIC 3-ZONE TABLET DOCKED PLAYER BAR
+                // Spotify / apple music 3-zone tablet docked player bar
                 Column {
                     Row(
                         modifier = Modifier
@@ -2308,9 +2292,7 @@ fun NeoBrutalMiniEqBars(
     }
 }
 
-// =========================================================================
-// 6. TIME, SIZE & HAPTIC INTERACTION HELPERS
-// =========================================================================
+// 6. time, size & haptic interaction helpers
 
 fun formatDurationMs(ms: Long): String {
     val totalSec = (ms / 1000L).coerceAtLeast(0L)
@@ -2449,9 +2431,7 @@ fun CuteMoodAndStudyStrip(
     }
 }
 
-// =========================================================================
-// 7. TACTILE NEO-BRUTALIST FORM CONTROLS (SWITCH, SLIDER, BUTTONS, PILLS)
-// =========================================================================
+// 7. tactile neo-brutalist form controls (switch, slider, buttons, pills)
 
 @Composable
 fun NeoBrutalSwitch(
@@ -2696,7 +2676,7 @@ fun NeoBrutalOptionPill(
         bg
     )
     // Keep constant layout dimensions between selected & unselected states so FlowRow pills
-    // (like Search scope filters) NEVER shift or push "Lyrics" onto a new line when tapped!
+    // (like Search scope filters) never shift or push "Lyrics" onto a new line when tapped
     val shape = RoundedCornerShape(if (tokens.isIosGlass) 999.dp else 14.dp)
     val shadow = if (!tokens.isIosGlass) 2.5.dp else 0.dp
     val shadowColor = if (tokens.palette.isDark) Color(0x99000000) else tokens.palette.ink
@@ -2864,9 +2844,7 @@ fun NeoBrutalTickerBar(
     }
 }
 
-// =========================================================================
-// 8. SHARED ZERO-CROP EDGE-TO-EDGE MODAL KIT & EDITORIAL STUDIO COMPONENTS
-// =========================================================================
+// 8. shared zero-crop edge-to-edge modal kit & editorial studio components
 
 /**
  * Universal zero-crop edge-to-edge full-screen modal sheet for Library Options, Seekbar Studio,

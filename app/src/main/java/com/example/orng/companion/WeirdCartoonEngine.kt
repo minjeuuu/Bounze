@@ -140,7 +140,7 @@ data class CartoonTransitionEvent(
 )
 
 /**
- * Crisp, zero-lag Neo-Brutalist graphic stamp transition wipe (340ms).
+ * Crisp, low-latency Neo-Brutalist graphic stamp transition wipe (340ms).
  */
 @Composable
 fun CartoonTransitionOverlay(
