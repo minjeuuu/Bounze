@@ -1375,6 +1375,7 @@ private fun WidgetLivePreviewCard(
     cornerDp: Float,
     showBadge: Boolean
 ) {
+    val context = LocalContext.current
     val tokens = LocalOrngTokens.current
     val track = playback.currentTrack
     val approvedPreviewRes = remember(widgetId) {
@@ -1430,6 +1431,56 @@ private fun WidgetLivePreviewCard(
         else -> 1f
     }
     val shape = RoundedCornerShape(cornerDp.dp)
+    val palette = tokens.palette
+    val liveArtPath = remember(track?.id, track?.artUri) {
+        val coverFile = java.io.File(context.cacheDir, "widget_cover_active.png")
+        if (coverFile.exists()) coverFile.absolutePath else track?.artUri
+    }
+    val liveProgress = if (playback.durationMs > 0L) {
+        (playback.positionMs.toFloat() / playback.durationMs.toFloat()).coerceIn(0.05f, 1f)
+    } else 0.58f
+    val livePreviewBmp = remember(
+        widgetId,
+        track?.id,
+        track?.title,
+        track?.artist,
+        liveArtPath,
+        playback.isPlaying,
+        activeLyricLine,
+        palette,
+        opacity,
+        cornerDp,
+        showBadge
+    ) {
+        runCatching {
+            val state = com.example.orng.widgets.BounzeWidgetRenderState(
+                title = track?.title?.ifBlank { "Midnight Velvet" } ?: "Midnight Velvet",
+                artist = track?.artist?.ifBlank { "BOUNZE Studio" } ?: "BOUNZE Studio",
+                artPath = liveArtPath,
+                isPlaying = playback.isPlaying,
+                isFavorite = track?.isFavorite == true,
+                progressFrac = liveProgress,
+                techBadge = track?.technicalBadge?.ifBlank { "FLAC · 24-bit · 48 kHz" } ?: "FLAC · 24-bit · 48 kHz",
+                lyricCurrent = activeLyricLine.ifBlank { "Synced lyric lines highlight live right on your home screen." },
+                themeBg = palette.bg,
+                themeSurface = palette.surface,
+                themeInk = palette.ink,
+                themeAccent = palette.accent,
+                themeAccent2 = palette.accent2,
+                themeOnAccent = palette.onAccent,
+                themeBorder = palette.borderColor,
+                themeCardHighlight = palette.cardHighlight,
+                opacity = opacity,
+                cornerRadiusDp = cornerDp,
+                showTechBadge = showBadge
+            )
+            com.example.orng.widgets.BounzeWidgetArtRenderer.renderPickerPreview(
+                context = context,
+                widgetId = widgetId,
+                sampleState = state
+            )
+        }.getOrNull()
+    }
 
     Box(
         modifier = Modifier
@@ -1440,37 +1491,24 @@ private fun WidgetLivePreviewCard(
         Box(
             modifier = Modifier
                 .fillMaxWidth(previewWidthFraction)
-                .aspectRatio(previewRatio)
+                .aspectRatio(previewRatio.coerceIn(0.4f, 3.0f))
                 .alpha(opacity.coerceIn(0.25f, 1f))
                 .clip(shape)
         ) {
-            Image(
-                painter = painterResource(id = approvedPreviewRes),
-                contentDescription = "$widgetId approved widget preview",
-                contentScale = ContentScale.Fit,
-                modifier = Modifier.fillMaxSize()
-            )
-            if (showBadge && track != null) {
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(6.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(Color(0xE6111111))
-                        .border(1.2.dp, Color(0xFFCCFF00), RoundedCornerShape(6.dp))
-                        .padding(horizontal = 6.dp, vertical = 2.dp)
-                ) {
-                    Text(
-                        text = track.technicalBadge.ifBlank { "HI-RES" },
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 8.sp
-                        ),
-                        color = Color(0xFFCCFF00),
-                        maxLines = 1
-                    )
-                }
+            if (livePreviewBmp != null && !livePreviewBmp.isRecycled) {
+                Image(
+                    bitmap = livePreviewBmp.asImageBitmap(),
+                    contentDescription = "$widgetId live widget preview",
+                    contentScale = ContentScale.FillBounds,
+                    modifier = Modifier.fillMaxSize()
+                )
+            } else {
+                Image(
+                    painter = painterResource(id = approvedPreviewRes),
+                    contentDescription = "$widgetId approved widget preview",
+                    contentScale = ContentScale.Fit,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
         }
     }

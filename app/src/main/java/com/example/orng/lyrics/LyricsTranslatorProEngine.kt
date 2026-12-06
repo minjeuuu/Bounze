@@ -376,12 +376,12 @@ object LyricsTranslatorProEngine {
             }
         }
 
-        // Script-level detection handles mixed-language songs (Konglish, J-Pop/English, C-Pop/English, etc.)
-        if (hangul >= 2) return DetectedLyricLanguage("ko", "Korean", "Hangul", true)
-        if (kana >= 2) return DetectedLyricLanguage("ja", "Japanese", "Kana/Kanji", true)
-        if (cjk >= 2) return DetectedLyricLanguage("zh-CN", "Chinese", "Hanzi", true)
-        if (georgian >= 2) return DetectedLyricLanguage("ka", "Georgian", "Mkhedruli", true)
-        if (armenian >= 2) return DetectedLyricLanguage("hy", "Armenian", "Armenian", true)
+        // Script-level detection handles mixed-language songs (Armenian/English, Konglish, J-Pop/English, etc.)
+        if (hangul >= 1) return DetectedLyricLanguage("ko", "Korean", "Hangul", true)
+        if (kana >= 1) return DetectedLyricLanguage("ja", "Japanese", "Kana/Kanji", true)
+        if (cjk >= 1) return DetectedLyricLanguage("zh-CN", "Chinese", "Hanzi", true)
+        if (georgian >= 1) return DetectedLyricLanguage("ka", "Georgian", "Mkhedruli", true)
+        if (armenian >= 1) return DetectedLyricLanguage("hy", "Armenian", "Armenian", true)
         if (cyrillic >= 2) {
             return when {
                 ukrainianSpecific >= 1 -> DetectedLyricLanguage("uk", "Ukrainian", "Cyrillic", true)
@@ -901,11 +901,12 @@ object LyricsTranslatorProEngine {
         }
 
         val normSource = cleanSource.lowercase(Locale.US)
-            .replace(Regex("""[.!?]+$"""), "")
+            .replace(Regex("""[.!?։՜]+$"""), "")
             .replace(Regex("""\s+"""), " ")
             .trim()
 
         exactFilipinoPhrases[normSource]?.let { return it }
+        exactArmenianPhrases[normSource]?.let { return it }
 
         var fixed = cleanedOut.trim()
         if (fixed.isBlank()) {
@@ -982,6 +983,32 @@ object LyricsTranslatorProEngine {
         }
         return fixed
     }
+
+    private val exactArmenianPhrases: Map<String, String> = mapOf(
+        "քամի, քամի" to "Wind, wind",
+        "քամի քամի" to "Wind, wind",
+        "qami, qami" to "Wind, wind",
+        "qami qami" to "Wind, wind",
+        "տար ինձ հեռու" to "Take me far away",
+        "tar indz heru" to "Take me far away",
+        "ես քեզ սիրում եմ" to "I love you",
+        "es qez sirum em" to "I love you",
+        "yes qez sirum em" to "I love you",
+        "իմ սրտի մեջ" to "Inside my heart",
+        "im srti mej" to "Inside my heart",
+        "մի գնա" to "Don't go",
+        "mi gna" to "Don't go",
+        "արի մոտս" to "Come close to me",
+        "ari mots" to "Come close to me",
+        "քեզ կարոտել եմ" to "I have missed you",
+        "qez karotel em" to "I have missed you",
+        "մենակ եմ մնացել" to "I am left alone",
+        "menak em mnatsel" to "I am left alone",
+        "լույս իմ կյանքի" to "Light of my life",
+        "luys im kyanqi" to "Light of my life",
+        "սիրտս քոնն է" to "My heart is yours",
+        "sirts qonn e" to "My heart is yours"
+    )
 
     private fun fallbackSmartFilipinoTranslate(sourceLine: String): String {
         val norm = sourceLine.lowercase(Locale.US).replace(Regex("""\s+"""), " ").trim()
@@ -1082,9 +1109,10 @@ object LyricsTranslatorProEngine {
         sourceLang: String = "auto"
     ): List<String> = withContext(Dispatchers.IO) {
         if (lines.isEmpty()) return@withContext emptyList()
-        val sampleText = lines.take(12).joinToString(" ")
+        val sampleText = lines.take(24).joinToString(" ")
         val detectedSongLang = if (sourceLang == "auto") detectLanguageAndScript(sampleText).isoCode else sourceLang
-        if (detectedSongLang.equals(targetLang, ignoreCase = true)) {
+        val anyNonLatinLine = lines.any { line -> line.any { it.code > 0x024F && it.isLetter() } }
+        if (detectedSongLang.equals(targetLang, ignoreCase = true) && !anyNonLatinLine) {
             return@withContext List(lines.size) { "" }
         }
 
@@ -1093,12 +1121,23 @@ object LyricsTranslatorProEngine {
 
         lines.forEachIndexed { idx, raw ->
             val clean = raw.trim()
-            val key = "$detectedSongLang|$targetLang|${clean.lowercase(Locale.US)}"
+            val lineLang = if (sourceLang == "auto") {
+                val d = detectLanguageAndScript(clean).isoCode
+                if (d == "en" && !clean.any { it.code > 0x024F && it.isLetter() }) "en" else d.ifBlank { detectedSongLang }
+            } else {
+                sourceLang
+            }
+            val key = "$lineLang|$targetLang|${clean.lowercase(Locale.US)}"
             val hit = translationCache[key]?.takeIf { !looksLikeWeakTranslation(clean, it, targetLang) }
             val curated = LyricsMultilingualBrain.lookupCuratedTranslation(clean, targetLang)
+            val normClean = clean.lowercase(Locale.US).replace(Regex("""[.!?։՜]+$"""), "").replace(Regex("""\s+"""), " ").trim()
+            val exactArm = if (targetLang.startsWith("en", ignoreCase = true)) exactArmenianPhrases[normClean] else null
             when {
                 clean.isBlank() || clean == "♪" || clean == "♫" -> results[idx] = ""
-                targetLang.startsWith("en", ignoreCase = true) && LyricsMultilingualBrain.isDefinitelyEnglishLine(clean) -> results[idx] = ""
+                targetLang.startsWith("en", ignoreCase = true) &&
+                    !clean.any { it.code > 0x024F && it.isLetter() } &&
+                    LyricsMultilingualBrain.isDefinitelyEnglishLine(clean) -> results[idx] = ""
+                exactArm != null -> results[idx] = exactArm
                 curated != null -> results[idx] = curated
                 hit != null -> results[idx] = hit
                 else -> uncachedIndices.add(idx)

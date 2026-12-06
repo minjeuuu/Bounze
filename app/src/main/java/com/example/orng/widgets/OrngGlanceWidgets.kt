@@ -738,26 +738,41 @@ class WidgetControlActionCallback : ActionCallback {
     ) {
         val cmd = parameters[KEY_CMD] ?: "TOGGLE_PLAY"
         val arg = parameters[KEY_ARG] ?: ""
-        val intent = Intent(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD).apply {
-            setPackage(context.packageName)
-            putExtra(WidgetCommandBus.EXTRA_CMD, cmd)
-            putExtra(WidgetCommandBus.EXTRA_ARG, arg)
-        }
-        context.sendBroadcast(intent)
 
-        // Also send direct MEDIA_BUTTON fallback to OrngPlaybackService so widget Play/Next/Prev
-        // work instantaneously even when the app Activity/ViewModel is closed in the background!
-        val mediaKeyCode = when (cmd) {
-            "TOGGLE_PLAY" -> android.view.KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
-            "NEXT" -> android.view.KeyEvent.KEYCODE_MEDIA_NEXT
-            "PREV" -> android.view.KeyEvent.KEYCODE_MEDIA_PREVIOUS
-            else -> -1
+        // Single-owner command dispatch (ZERO double-toggling!):
+        // 1. For live media transport commands, invoke OrngPlaybackService directly first so Play/Pause/Prev/Next/Shuffle
+        //    work instantaneously in both foreground AND background without ever firing twice!
+        // 2. If the service isn't active yet, or for app-level commands (Favorite, Timer, Reset, Album Shelf),
+        //    deliver cleanly via WidgetCommandBus to OrngViewModel (or launch service intent fallback).
+        val isDirectTransportCmd = cmd in setOf("TOGGLE_PLAY", "NEXT", "PREV", "SHUFFLE", "REPEAT", "TOGGLE_KARAOKE")
+        val (handledByService, servicePredictedPlaying) = if (isDirectTransportCmd) {
+            com.example.orng.audio.OrngPlaybackService.dispatchDirectWidgetCommand(cmd)
+        } else {
+            false to false
         }
-        if (mediaKeyCode != -1) {
-            runCatching {
-                val am = context.getSystemService(Context.AUDIO_SERVICE) as? android.media.AudioManager
-                am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_DOWN, mediaKeyCode))
-                am?.dispatchMediaKeyEvent(android.view.KeyEvent(android.view.KeyEvent.ACTION_UP, mediaKeyCode))
+
+        if (!handledByService) {
+            val intent = Intent(WidgetCommandBus.ACTION_ORNG_WIDGET_CMD).apply {
+                setPackage(context.packageName)
+                putExtra(WidgetCommandBus.EXTRA_CMD, cmd)
+                putExtra(WidgetCommandBus.EXTRA_ARG, arg)
+            }
+            context.sendBroadcast(intent)
+
+            // Cold background service fallback for transport commands when UI isn't running
+            val serviceAction = when (cmd) {
+                "TOGGLE_PLAY" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_TOGGLE
+                "NEXT" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_NEXT
+                "PREV" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_PREV
+                "SHUFFLE" -> com.example.orng.audio.OrngPlaybackService.ACTION_NOTIF_SHUFFLE
+                else -> null
+            }
+            if (serviceAction != null) {
+                runCatching {
+                    val svcIntent = Intent(context, com.example.orng.audio.OrngPlaybackService::class.java)
+                        .setAction(serviceAction)
+                    context.startService(svcIntent)
+                }
             }
         }
 
@@ -768,7 +783,7 @@ class WidgetControlActionCallback : ActionCallback {
             when (cmd) {
                 "TOGGLE_PLAY" -> {
                     val sp = context.getSharedPreferences("orng_widget_bridge", Context.MODE_PRIVATE)
-                    val nextPlaying = !sp.getBoolean("playing", false)
+                    val nextPlaying = if (handledByService) servicePredictedPlaying else !sp.getBoolean("playing", false)
                     sp.edit().putBoolean("playing", nextPlaying).apply()
                     pinned.map { (clazz, widget) ->
                         async(Dispatchers.IO) {
@@ -3388,10 +3403,11 @@ private fun renderLightweightWidgetThumb(
 }
 
 /**
- * TRUE NATIVE INTERACTIVE COMPOSABLE GLANCE WIDGET ENGINE (ALL 36 WIDGETS!):
- * - Real native Android Text, LinearProgressIndicator & tactile Neo-Brutalist buttons with instant click ripples!
- * - Zero 840 KB full-widget bitmap IPC lag (uses ultra-light < 48 KB live-animated cover/vinyl/cassette/Bounzy thumb!).
- * - Distinct Neo-Brutalist color palettes, badges, and interactive layouts for all 36 widget specs!
+ * 1:1 STUDIO-EXACT NEO-BRUTALIST GLANCE WIDGET ENGINE (ALL 36 BESPOKE WIDGETS!):
+ * - Renders the exact bespoke artwork from [BounzeWidgetArtRenderer.renderWidgetBitmap] so every
+ *   home-screen widget matches its Theme & Widget Studio preview PIXEL-FOR-PIXEL!
+ * - Overlays precision transparent interactive hit targets mapped directly onto every drawn
+ *   Play/Pause, Previous, Next, Timer, Reset, and Album Spine button with zero double-firing!
  */
 @Composable
 private fun StudioSyncedGlanceBody(
@@ -3402,499 +3418,204 @@ private fun StudioSyncedGlanceBody(
     val size = LocalSize.current
     val prefs = currentState<Preferences>()
     val state = readWidgetRenderState(prefs)
-    val spec = resolveNativeWidgetTheme(widgetId, state)
 
     val prevAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "PREV"))
     val playAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_PLAY"))
     val nextAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "NEXT"))
-    val favAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_FAVORITE"))
-    val shuffleAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "SHUFFLE"))
     val timerAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "TOGGLE_TIMER"))
     val resetTimerAction = actionRunCallback<WidgetControlActionCallback>(actionParametersOf(WidgetControlActionCallback.KEY_CMD to "RESET_TIMER"))
     val openApp = actionStartActivity<MainActivity>()
 
-    val radius = state.cornerRadiusDp.coerceIn(10f, 24f).dp
-    val isCompactSquare = size.width < 200.dp || widgetId in setOf("COMPACT_VINYL", "POLAROID_CARD", "PHOTOCARD_HOLO")
+    val artBitmap = BounzeWidgetArtRenderer.renderWidgetBitmap(
+        context = context,
+        widgetId = widgetId,
+        state = state,
+        launcherSize = size
+    )
 
-    // Outer Neo-Brutal thick ink border frame (real native view hierarchy!)
     Box(
         modifier = GlanceModifier
             .fillMaxSize()
-            .background(ColorProvider(spec.outerBorder))
-            .cornerRadius(radius)
-            .padding(2.5.dp)
+            .cornerRadius(state.cornerRadiusDp.coerceIn(8f, 28f).dp)
     ) {
-        Box(
-            modifier = GlanceModifier
-                .fillMaxSize()
-                .background(ColorProvider(spec.surfaceBg))
-                .cornerRadius((state.cornerRadiusDp - 2f).coerceIn(8f, 22f).dp)
-                .padding(10.dp)
-        ) {
-            when {
-                // 1. LIVE SYNCED LYRICS / KARAOKE / LYRIC POSTER WIDGETS
-                widgetId in setOf("LIVE_LYRICS", "KARAOKE_STAGE", "LYRIC_POSTER") -> {
-                    Column(
-                        modifier = GlanceModifier.fillMaxSize().clickable(openApp),
-                        verticalAlignment = Alignment.Vertical.CenterVertically
-                    ) {
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Vertical.CenterVertically
-                        ) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .background(ColorProvider(spec.accentBg))
-                                    .cornerRadius(6.dp)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = if (state.isPlaying) "♪ LIVE LYRICS" else "LYRICS",
-                                    style = TextStyle(color = ColorProvider(spec.accentInk), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            Spacer(GlanceModifier.defaultWeight())
-                            Text(
-                                text = state.title,
-                                style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(28.dp)
-                                    .background(ColorProvider(Color(0xFFCCFF00)))
-                                    .cornerRadius(8.dp)
-                                    .clickable(playAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (state.isPlaying) "❚❚" else "▶",
-                                    style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
-                        Spacer(GlanceModifier.height(6.dp))
-                        Text(
-                            text = state.lyricCurrent.ifBlank { state.title },
-                            style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 15.sp, fontWeight = FontWeight.Bold),
-                            maxLines = 2
-                        )
-                        if (state.lyricNext.isNotBlank()) {
-                            Spacer(GlanceModifier.height(3.dp))
-                            Text(
-                                text = state.lyricNext,
-                                style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 11.sp),
-                                maxLines = 1
-                            )
-                        }
-                        Spacer(GlanceModifier.defaultWeight())
-                        LinearProgressIndicator(
-                            progress = state.progressFrac.coerceIn(0.02f, 1f),
-                            modifier = GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
-                            color = ColorProvider(Color(0xFFCCFF00)),
-                            backgroundColor = ColorProvider(spec.innerPanelBg)
-                        )
-                    }
-                }
+        // Full-bleed pixel-exact bespoke Neo-Brutal widget artwork (identical to Theme & Widget Studio preview!)
+        Image(
+            provider = ImageProvider(artBitmap),
+            contentDescription = "$widgetId widget",
+            contentScale = ContentScale.FillBounds,
+            modifier = GlanceModifier.fillMaxSize()
+        )
 
-                // 2. STUDY FOCUS TIMER WIDGET
-                widgetId == "COMPANION_TIMER" -> {
-                    val bounzyThumb = renderLightweightWidgetThumb(context, state, "BOUNZY", spec.accentBg)
+        // Precision transparent clickable hit zones aligned to each bespoke widget's exact visual buttons
+        when (hitLayout) {
+            WidgetHitLayout.BOTTOM_THREE_TRANSPORT -> {
+                Column(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                            .clickable(openApp)
+                    ) {}
                     Row(
-                        modifier = GlanceModifier.fillMaxSize(),
-                        verticalAlignment = Alignment.Vertical.CenterVertically
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(56.dp)
                     ) {
-                        Image(
-                            provider = ImageProvider(bounzyThumb),
-                            contentDescription = "Bounzy Focus",
-                            modifier = GlanceModifier.size(58.dp).clickable(openApp)
-                        )
-                        Spacer(GlanceModifier.width(10.dp))
-                        Column(modifier = GlanceModifier.defaultWeight().clickable(openApp)) {
-                            Text(
-                                text = if (state.timerRunning) "FOCUS ACTIVE" else "STUDY TIMER",
-                                style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                            Text(
-                                text = state.timerText,
-                                style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 26.sp, fontWeight = FontWeight.Bold),
-                                maxLines = 1
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.Horizontal.End) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .background(ColorProvider(if (state.timerRunning) Color(0xFFFF4D9E) else Color(0xFFCCFF00)))
-                                    .cornerRadius(10.dp)
-                                    .clickable(timerAction)
-                                    .padding(horizontal = 12.dp, vertical = 8.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (state.timerRunning) "PAUSE" else "START",
-                                    style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                                )
-                            }
-                            Spacer(GlanceModifier.height(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .background(ColorProvider(Color(0xFF111111)))
-                                    .cornerRadius(8.dp)
-                                    .clickable(resetTimerAction)
-                                    .padding(horizontal = 10.dp, vertical = 5.dp),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "RESET",
-                                    style = TextStyle(color = ColorProvider(Color.White), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                )
-                            }
-                        }
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(prevAction)) {}
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(playAction)) {}
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(nextAction)) {}
                     }
                 }
+            }
 
-                // 3. MINI BOOKSHELF WIDGET (4 REAL CLICKABLE COLOR-CODED ALBUM SPINES!)
-                widgetId == "MINI_BOOKSHELF" -> {
-                    val albums = state.shelfAlbums.take(4).ifEmpty { listOf("Vinyl", "Lo-Fi", "Synth", "Tape") }
-                    val spineColors = listOf(Color(0xFFCCFF00), Color(0xFFFF9DE2), Color(0xFF7CD4FF), Color(0xFFFFD84D))
-                    Column(modifier = GlanceModifier.fillMaxSize()) {
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth().clickable(openApp),
-                            verticalAlignment = Alignment.Vertical.CenterVertically
-                        ) {
-                            Text(
-                                text = "ALBUM SHELF",
-                                style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 11.sp, fontWeight = FontWeight.Bold)
-                            )
-                            Spacer(GlanceModifier.defaultWeight())
-                            Text(
-                                text = state.title,
-                                style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 10.sp),
-                                maxLines = 1
-                            )
-                        }
-                        Spacer(GlanceModifier.height(8.dp))
-                        Row(modifier = GlanceModifier.fillMaxWidth().defaultWeight()) {
-                            albums.forEachIndexed { idx, album ->
-                                val albumAction = actionRunCallback<WidgetControlActionCallback>(
-                                    actionParametersOf(
-                                        WidgetControlActionCallback.KEY_CMD to "PLAY_ALBUM",
-                                        WidgetControlActionCallback.KEY_ARG to album
-                                    )
-                                )
-                                Box(
-                                    modifier = GlanceModifier
-                                        .defaultWeight()
-                                        .fillMaxHeight()
-                                        .padding(end = if (idx < albums.lastIndex) 5.dp else 0.dp)
-                                        .background(ColorProvider(Color(0xFF111111)))
-                                        .cornerRadius(10.dp)
-                                        .padding(1.8.dp)
-                                        .clickable(albumAction)
-                                ) {
-                                    Column(
-                                        modifier = GlanceModifier
-                                            .fillMaxSize()
-                                            .background(ColorProvider(spineColors[idx % spineColors.size]))
-                                            .cornerRadius(8.dp)
-                                            .padding(6.dp),
-                                        verticalAlignment = Alignment.Vertical.CenterVertically,
-                                        horizontalAlignment = Alignment.Horizontal.CenterHorizontally
-                                    ) {
-                                        Text(
-                                            text = "0${idx + 1}",
-                                            style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 9.sp, fontWeight = FontWeight.Bold)
-                                        )
-                                        Spacer(GlanceModifier.height(3.dp))
-                                        Text(
-                                            text = album,
-                                            style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 10.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                                            maxLines = 2
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // 4. iPOD CLASSIC TALL CLICK-WHEEL WIDGET
-                widgetId == "IPOD_CLASSIC" -> {
-                    val thumb = renderLightweightWidgetThumb(context, state, "COVER", spec.accentBg)
+            WidgetHitLayout.RIGHT_PLAY_BUTTON -> {
+                Row(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .clickable(openApp)
+                    ) {}
                     Column(
-                        modifier = GlanceModifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.Horizontal.CenterHorizontally
+                        modifier = GlanceModifier
+                            .width(96.dp)
+                            .fillMaxHeight()
                     ) {
-                        // Backlit iPod LCD Screen
-                        Column(
+                        Box(
                             modifier = GlanceModifier
                                 .fillMaxWidth()
                                 .defaultWeight()
-                                .background(ColorProvider(Color(0xFF111111)))
-                                .cornerRadius(12.dp)
-                                .padding(2.dp)
-                                .clickable(openApp)
-                        ) {
-                            Column(
-                                modifier = GlanceModifier
-                                    .fillMaxSize()
-                                    .background(ColorProvider(spec.innerPanelBg))
-                                    .cornerRadius(10.dp)
-                                    .padding(8.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
-                                    Image(provider = ImageProvider(thumb), contentDescription = null, modifier = GlanceModifier.size(44.dp))
-                                    Spacer(GlanceModifier.width(8.dp))
-                                    Column(modifier = GlanceModifier.defaultWeight()) {
-                                        Text(state.title, style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 12.sp, fontWeight = FontWeight.Bold), maxLines = 1)
-                                        Text(state.artist, style = TextStyle(color = ColorProvider(Color(0xFF334155)), fontSize = 10.sp), maxLines = 1)
-                                    }
-                                }
-                                Spacer(GlanceModifier.defaultWeight())
-                                LinearProgressIndicator(
-                                    progress = state.progressFrac.coerceIn(0.02f, 1f),
-                                    modifier = GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
-                                    color = ColorProvider(Color(0xFF111111)),
-                                    backgroundColor = ColorProvider(Color(0xFFA7C4A0))
-                                )
-                            }
-                        }
-                        Spacer(GlanceModifier.height(10.dp))
-                        // Tactile Neo-Brutal Click Wheel Buttons
+                                .clickable(playAction)
+                        ) {}
                         Row(
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                            verticalAlignment = Alignment.Vertical.CenterVertically
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height(42.dp)
                         ) {
-                            Box(
-                                modifier = GlanceModifier.size(40.dp).background(ColorProvider(Color.White)).cornerRadius(20.dp).clickable(prevAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text("⏮", style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 13.sp, fontWeight = FontWeight.Bold)) }
-                            Spacer(GlanceModifier.width(10.dp))
-                            Box(
-                                modifier = GlanceModifier.size(52.dp).background(ColorProvider(Color(0xFFCCFF00))).cornerRadius(26.dp).clickable(playAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text(if (state.isPlaying) "❚❚" else "▶", style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 16.sp, fontWeight = FontWeight.Bold)) }
-                            Spacer(GlanceModifier.width(10.dp))
-                            Box(
-                                modifier = GlanceModifier.size(40.dp).background(ColorProvider(Color.White)).cornerRadius(20.dp).clickable(nextAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text("⏭", style = TextStyle(color = ColorProvider(Color(0xFF111111)), fontSize = 13.sp, fontWeight = FontWeight.Bold)) }
+                            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(prevAction)) {}
+                            Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(nextAction)) {}
                         }
                     }
                 }
+            }
 
-                // 5. COMPACT SQUARE CARDS (COMPACT VINYL, POLAROID, HOLO PHOTOCARD)
-                isCompactSquare -> {
-                    val thumb = renderLightweightWidgetThumb(context, state, spec.visualKind, spec.accentBg)
+            WidgetHitLayout.IPOD_WHEEL_TALL -> {
+                Column(modifier = GlanceModifier.fillMaxSize()) {
+                    // Top LCD display opens the app
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                            .clickable(openApp)
+                    ) {}
+                    // Bottom Click-Wheel: Prev | Play/Pause Center | Next
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                    ) {
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(prevAction)) {}
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(playAction)) {}
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(nextAction)) {}
+                    }
+                }
+            }
+
+            WidgetHitLayout.FULL_TOGGLE_PLAY -> {
+                Column(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                            .clickable(openApp)
+                    ) {}
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(54.dp)
+                    ) {
+                        Box(modifier = GlanceModifier.width(52.dp).fillMaxHeight().clickable(prevAction)) {}
+                        Box(modifier = GlanceModifier.defaultWeight().fillMaxHeight().clickable(playAction)) {}
+                        Box(modifier = GlanceModifier.width(52.dp).fillMaxHeight().clickable(nextAction)) {}
+                    }
+                }
+            }
+
+            WidgetHitLayout.TIMER_RIGHT_TOGGLE -> {
+                Row(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .clickable(openApp)
+                    ) {}
                     Column(
-                        modifier = GlanceModifier.fillMaxSize(),
-                        horizontalAlignment = Alignment.Horizontal.CenterHorizontally
+                        modifier = GlanceModifier
+                            .width(104.dp)
+                            .fillMaxHeight()
                     ) {
                         Box(
-                            modifier = GlanceModifier.defaultWeight().fillMaxWidth().clickable(openApp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Image(provider = ImageProvider(thumb), contentDescription = state.title, modifier = GlanceModifier.size(84.dp))
-                        }
-                        Spacer(GlanceModifier.height(4.dp))
-                        Text(
-                            text = state.title,
-                            style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 11.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                            maxLines = 1
-                        )
-                        Spacer(GlanceModifier.height(5.dp))
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            horizontalAlignment = Alignment.Horizontal.CenterHorizontally,
-                            verticalAlignment = Alignment.Vertical.CenterVertically
-                        ) {
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .defaultWeight()
+                                .clickable(timerAction)
+                        ) {}
+                        Box(
+                            modifier = GlanceModifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clickable(resetTimerAction)
+                        ) {}
+                    }
+                }
+            }
+
+            WidgetHitLayout.FOUR_SHELF_SPINES -> {
+                val albums = state.shelfAlbums.take(4).ifEmpty { listOf("Vinyl", "Lo-Fi", "Synth", "Tape") }
+                Column(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .height(34.dp)
+                            .clickable(openApp)
+                    ) {}
+                    Row(
+                        modifier = GlanceModifier
+                            .fillMaxWidth()
+                            .defaultWeight()
+                    ) {
+                        albums.forEach { album ->
+                            val albumAction = actionRunCallback<WidgetControlActionCallback>(
+                                actionParametersOf(
+                                    WidgetControlActionCallback.KEY_CMD to "PLAY_ALBUM",
+                                    WidgetControlActionCallback.KEY_ARG to album
+                                )
+                            )
                             Box(
-                                modifier = GlanceModifier.size(30.dp).background(ColorProvider(spec.innerPanelBg)).cornerRadius(9.dp).clickable(prevAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text("⏮", style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier.size(34.dp).background(ColorProvider(spec.accentBg)).cornerRadius(10.dp).clickable(playAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text(if (state.isPlaying) "❚❚" else "▶", style = TextStyle(color = ColorProvider(spec.accentInk), fontSize = 12.sp, fontWeight = FontWeight.Bold)) }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier.size(30.dp).background(ColorProvider(spec.innerPanelBg)).cornerRadius(9.dp).clickable(nextAction),
-                                contentAlignment = Alignment.Center
-                            ) { Text("⏭", style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 11.sp, fontWeight = FontWeight.Bold)) }
+                                modifier = GlanceModifier
+                                    .defaultWeight()
+                                    .fillMaxHeight()
+                                    .clickable(albumAction)
+                            ) {}
                         }
                     }
                 }
+            }
 
-                // 6. ALL WIDE 4x2 STUDIO, RETRO, VINYL, CASSETTE, SPECTRUM & BOUNZY DECKS (NATIVE + LIVE!)
-                else -> {
-                    val thumb = renderLightweightWidgetThumb(context, state, spec.visualKind, spec.accentBg)
-                    Column(modifier = GlanceModifier.fillMaxSize()) {
-                        // Top Row: Live Animated Thumb + Native Crisp Title/Artist + Badge + Heart Button
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth().defaultWeight(),
-                            verticalAlignment = Alignment.Vertical.CenterVertically
-                        ) {
-                            Image(
-                                provider = ImageProvider(thumb),
-                                contentDescription = state.title,
-                                modifier = GlanceModifier.size(64.dp).clickable(openApp)
-                            )
-                            Spacer(GlanceModifier.width(10.dp))
-                            Column(modifier = GlanceModifier.defaultWeight().clickable(openApp)) {
-                                Row(verticalAlignment = Alignment.Vertical.CenterVertically) {
-                                    Box(
-                                        modifier = GlanceModifier
-                                            .background(ColorProvider(spec.accentBg))
-                                            .cornerRadius(6.dp)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = spec.badgeText,
-                                            style = TextStyle(color = ColorProvider(spec.accentInk), fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                                            maxLines = 1
-                                        )
-                                    }
-                                    if (state.showTechBadge) {
-                                        Spacer(GlanceModifier.width(5.dp))
-                                        Text(
-                                            text = state.techBadge.substringBefore(" ·"),
-                                            style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 8.5.sp, fontWeight = FontWeight.Bold),
-                                            maxLines = 1
-                                        )
-                                    }
-                                }
-                                Spacer(GlanceModifier.height(3.dp))
-                                Text(
-                                    text = state.title,
-                                    style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 14.sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1
-                                )
-                                Text(
-                                    text = state.artist,
-                                    style = TextStyle(color = ColorProvider(spec.secondaryText), fontSize = 11.sp),
-                                    maxLines = 1
-                                )
-                            }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(32.dp)
-                                    .background(ColorProvider(if (state.isFavorite) Color(0xFFFF4D9E) else spec.innerPanelBg))
-                                    .cornerRadius(9.dp)
-                                    .clickable(favAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (state.isFavorite) "♥" else "♡",
-                                    style = TextStyle(
-                                        color = ColorProvider(if (state.isFavorite) Color.White else spec.primaryText),
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-                        }
-
-                        val liveLyric = sanitizeWidgetLyric(state.lyricCurrent)
-                        if (liveLyric.isNotBlank()) {
-                            Spacer(GlanceModifier.height(4.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .fillMaxWidth()
-                                    .background(ColorProvider(spec.innerPanelBg))
-                                    .cornerRadius(7.dp)
-                                    .clickable(openApp)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = "♪ $liveLyric",
-                                    style = TextStyle(
-                                        color = ColorProvider(spec.primaryText),
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    maxLines = 1
-                                )
-                            }
-                        }
-
-                        Spacer(GlanceModifier.height(5.dp))
-
-                        // Native Smooth Progress Bar + Tactile Mechanical Transport Row (with Shuffle!)
-                        LinearProgressIndicator(
-                            progress = state.progressFrac.coerceIn(0.02f, 1f),
-                            modifier = GlanceModifier.fillMaxWidth().height(6.dp).cornerRadius(3.dp),
-                            color = ColorProvider(spec.accentBg),
-                            backgroundColor = ColorProvider(spec.innerPanelBg)
-                        )
-                        Spacer(GlanceModifier.height(6.dp))
-                        Row(
-                            modifier = GlanceModifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.Vertical.CenterVertically
-                        ) {
-                            Box(
-                                modifier = GlanceModifier
-                                    .size(34.dp)
-                                    .background(ColorProvider(if (state.shuffleOn) spec.accentBg else spec.innerPanelBg))
-                                    .cornerRadius(10.dp)
-                                    .clickable(shuffleAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = "⇄",
-                                    style = TextStyle(
-                                        color = ColorProvider(if (state.shuffleOn) spec.accentInk else spec.primaryText),
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                )
-                            }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(34.dp)
-                                    .background(ColorProvider(spec.innerPanelBg))
-                                    .cornerRadius(10.dp)
-                                    .clickable(prevAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("⏮", style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                            }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(34.dp)
-                                    .background(ColorProvider(spec.accentBg))
-                                    .cornerRadius(10.dp)
-                                    .clickable(playAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text(
-                                    text = if (state.isPlaying) "❚❚ PAUSE" else "▶ PLAY",
-                                    style = TextStyle(color = ColorProvider(spec.accentInk), fontSize = 11.sp, fontWeight = FontWeight.Bold),
-                                    maxLines = 1
-                                )
-                            }
-                            Spacer(GlanceModifier.width(6.dp))
-                            Box(
-                                modifier = GlanceModifier
-                                    .defaultWeight()
-                                    .height(34.dp)
-                                    .background(ColorProvider(spec.innerPanelBg))
-                                    .cornerRadius(10.dp)
-                                    .clickable(nextAction),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                Text("⏭", style = TextStyle(color = ColorProvider(spec.primaryText), fontSize = 13.sp, fontWeight = FontWeight.Bold))
-                            }
-                        }
-                    }
+            WidgetHitLayout.OPEN_APP_ONLY -> {
+                Row(modifier = GlanceModifier.fillMaxSize()) {
+                    Box(
+                        modifier = GlanceModifier
+                            .defaultWeight()
+                            .fillMaxHeight()
+                            .clickable(openApp)
+                    ) {}
+                    Box(
+                        modifier = GlanceModifier
+                            .width(64.dp)
+                            .fillMaxHeight()
+                            .clickable(playAction)
+                    ) {}
                 }
             }
         }

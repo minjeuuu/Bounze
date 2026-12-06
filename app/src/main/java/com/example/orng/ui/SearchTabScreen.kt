@@ -2113,14 +2113,20 @@ fun SearchTabScreen(
                         }
                         item {
                             if (activeScope == SearchScope.ARTISTS) {
-                                // Dedicated rich 2-column Artist Discovery Grid when user selects Artists tab!
+                                // Responsive 2/3/4-column Artist Discovery Grid across phones, foldables & tablets!
+                                val searchScreenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+                                val artistCols = when {
+                                    searchScreenW >= 900 -> 4
+                                    searchScreenW >= 600 -> 3
+                                    else -> 2
+                                }
                                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                                    onlineArtists.chunked(2).forEach { pair ->
+                                    onlineArtists.chunked(artistCols).forEach { rowArtists ->
                                         Row(
                                             modifier = Modifier.fillMaxWidth(),
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
-                                            pair.forEach { art ->
+                                            rowArtists.forEach { art ->
                                                 Box(modifier = Modifier.weight(1f)) {
                                                     CatalogArtistChipCard(
                                                         artist = art,
@@ -2131,7 +2137,9 @@ fun SearchTabScreen(
                                                     )
                                                 }
                                             }
-                                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                            repeat((artistCols - rowArtists.size).coerceAtLeast(0)) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }

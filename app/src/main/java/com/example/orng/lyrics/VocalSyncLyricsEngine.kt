@@ -1064,7 +1064,7 @@ object VocalSyncLyricsEngine {
     )
 
     private val georgianVowelChars = setOf('ა', 'ე', 'ი', 'ო', 'უ')
-    private val armenianVowelChars = setOf('ա', 'ե', 'է', 'ը', 'ի', 'ո', 'օ', 'ւ')
+    private val armenianVowelChars = setOf('ա', 'ե', 'է', 'ը', 'ի', 'ո', 'օ', 'ւ', 'և')
     private val arabicVowelChars = setOf('ا', 'أ', 'إ', 'آ', 'و', 'ي', 'ى', 'ی')
     private val hebrewVowelChars = setOf('א', 'ו', 'י', 'ע', 'ה')
 

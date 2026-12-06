@@ -213,6 +213,73 @@ object OfficialVideoFilter {
         expectedTitle: String = ""
     ): Boolean = scoreOfficialVideo(item, expectedArtist, expectedTitle) >= 60
 
+    private val strictPerformanceOrLiveBlockRx = Regex(
+        """\b(?:live|performance|stage|concert|tour|session|unplugged|acoustic|""" +
+            """the\s+first\s+take|tiny\s+desk|colors\s+show|vevo\s+live|studio\s+choom|""" +
+            """it's\s+live|killing\s+voice|wish\s+107\.5|dance\s+practice|choreography|""" +
+            """special\s+clip|behind\s+the\s+scenes|making\s+of|rehearsal|teaser|trailer|""" +
+            """showcase|fancam|festival|awards|gala|grand\s+final|semi[\s-]*final|""" +
+            """eurovision\s+live|live\s+on\s+tape)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val strictVisualizerOrAudioBlockRx = Regex(
+        """\b(?:visualizer|visualiser|lyric\s+video|official\s+lyric|lyrics|""" +
+            """animated\s+video|official\s+audio|audio\s+only|canvas|loop)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    /**
+     * Ultra-strict filter for Album View in Artist Catalog:
+     * Shows ONLY genuine Official Music Videos — strictly excludes ALL unofficial uploads,
+     * ALL live/performance/stage/choreography videos, and ALL visualizers/lyric videos!
+     */
+    fun filterStrictAlbumOfficialMusicVideosOnly(
+        items: List<YtMusicItem>,
+        expectedArtist: String = "",
+        albumTrackTitles: List<String> = emptyList()
+    ): List<YtMusicItem> {
+        if (items.isEmpty()) return emptyList()
+        val normTrackTitles = albumTrackTitles
+            .map { norm(it.replace(Regex("""[\(\[].*?[\)\]]"""), " ")) }
+            .filter { it.length >= 2 }
+
+        return items
+            .distinctBy { it.videoId }
+            .mapNotNull { item ->
+                val title = item.title.trim()
+                val channel = item.artist.trim()
+                if (title.isBlank() || item.videoId.length != 11) return@mapNotNull null
+                if (isTopicStaticAudio(item)) return@mapNotNull null
+                if (hardUnofficialTitleRx.containsMatchIn(title) || hardUnofficialCjkRx.containsMatchIn(title)) return@mapNotNull null
+                if (fanChannelBlockRx.containsMatchIn(channel)) return@mapNotNull null
+                if (genericCoverOrLyricRx.containsMatchIn(title)) return@mapNotNull null
+                // Strictly block ALL performance/live videos and ALL visualizers in Album View!
+                if (strictPerformanceOrLiveBlockRx.containsMatchIn(title) || officialPerfRx.containsMatchIn(title)) return@mapNotNull null
+                if (strictVisualizerOrAudioBlockRx.containsMatchIn(title) || officialVisualizerRx.containsMatchIn(title)) return@mapNotNull null
+                if (item.durationSec > 900L) return@mapNotNull null
+
+                val trustedCh = isTrustedChannel(channel, expectedArtist)
+                val hasExplicitMv = officialMvRx.containsMatchIn(title)
+                if (!trustedCh) return@mapNotNull null
+                if (!hasExplicitMv) {
+                    // Only allow an unlabeled video on a trusted artist/VEVO channel if it matches an album track title cleanly
+                    val normTitle = norm(title)
+                    val matchesTrack = normTrackTitles.isNotEmpty() && normTrackTitles.any { t -> normTitle.contains(t) }
+                    if (!matchesTrack) return@mapNotNull null
+                }
+
+                var score = 120
+                if (hasExplicitMv) score += 140
+                if (title.contains("official", ignoreCase = true)) score += 45
+                val normTitle = norm(title)
+                if (normTrackTitles.any { t -> normTitle.contains(t) }) score += 60
+                item to score
+            }
+            .sortedByDescending { it.second }
+            .map { it.first }
+    }
+
     fun filterOfficialVideos(
         items: List<YtMusicItem>,
         expectedArtist: String = "",

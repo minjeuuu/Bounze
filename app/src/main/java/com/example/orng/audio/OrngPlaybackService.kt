@@ -144,6 +144,67 @@ class OrngPlaybackService : MediaSessionService() {
 
         val karaokeProcessor = KaraokeVocalRemovalProcessor()
         val dspProcessor = OrngDspAudioProcessor()
+
+        @Volatile
+        private var activeServiceInstance: OrngPlaybackService? = null
+
+        /**
+         * Direct single-shot transport bridge for Home-Screen Glance widgets.
+         * Executes cleanly on the service's Main Looper (no AudioManager double-toggle!),
+         * returning Pair(handled, predictedIsPlaying).
+         */
+        fun dispatchDirectWidgetCommand(cmd: String): Pair<Boolean, Boolean> {
+            val svc = activeServiceInstance ?: return false to false
+            if (!svc::player.isInitialized) return false to false
+            val currentPlaying = runCatching { svc.lastSyncedPlaying }.getOrDefault(false)
+            val predictedPlaying = when (cmd) {
+                "TOGGLE_PLAY" -> !currentPlaying
+                "NEXT", "PREV" -> true
+                else -> currentPlaying
+            }
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                runCatching {
+                    if (!svc::player.isInitialized) return@runCatching
+                    when (cmd) {
+                        "TOGGLE_PLAY" -> {
+                            if (svc.player.isPlaying) svc.pauseWithOptionalFade() else svc.playWithOptionalFade()
+                        }
+                        "NEXT" -> {
+                            if (svc.player.hasNextMediaItem()) svc.player.seekToNextMediaItem()
+                            else if (svc.player.mediaItemCount > 0) svc.player.seekTo(0, 0L)
+                            if (!svc.player.isPlaying) svc.playWithOptionalFade()
+                        }
+                        "PREV" -> {
+                            if (svc.player.currentPosition > 3_500L) svc.player.seekTo(0L)
+                            else if (svc.player.hasPreviousMediaItem()) svc.player.seekToPreviousMediaItem()
+                            else svc.player.seekTo(0L)
+                            if (!svc.player.isPlaying) svc.playWithOptionalFade()
+                        }
+                        "SHUFFLE" -> {
+                            svc.player.shuffleModeEnabled = !svc.player.shuffleModeEnabled
+                            svc.syncSessionCustomLayout()
+                            svc.refreshSystemNotification()
+                        }
+                        "REPEAT" -> {
+                            svc.player.repeatMode = when (svc.player.repeatMode) {
+                                Player.REPEAT_MODE_OFF -> Player.REPEAT_MODE_ALL
+                                Player.REPEAT_MODE_ALL -> Player.REPEAT_MODE_ONE
+                                else -> Player.REPEAT_MODE_OFF
+                            }
+                            svc.syncSessionCustomLayout()
+                            svc.refreshSystemNotification()
+                        }
+                        "TOGGLE_KARAOKE" -> {
+                            val cur = karaokeProcessor.getConfig().strength
+                            karaokeProcessor.setStrength(if (cur > 0.1f) 0f else 1f)
+                            svc.syncSessionCustomLayout()
+                            svc.refreshSystemNotification()
+                        }
+                    }
+                }
+            }
+            return true to predictedPlaying
+        }
     }
 
     private enum class NotifGlyph {
@@ -375,6 +436,7 @@ class OrngPlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
+        activeServiceInstance = this
         ensureNotificationChannel()
         ensureNotificationIcons()
         registerAudioRoutingReceiver()
@@ -1972,6 +2034,7 @@ class OrngPlaybackService : MediaSessionService() {
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo): MediaSession? = mediaSession
 
     override fun onDestroy() {
+        if (activeServiceInstance === this) activeServiceInstance = null
         if (routingReceiverRegistered) {
             runCatching { unregisterReceiver(audioRoutingReceiver) }
             routingReceiverRegistered = false

@@ -58,6 +58,7 @@ import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.CircularProgressIndicator
@@ -94,6 +95,8 @@ import com.example.orng.online.CatalogAlbumCard
 import com.example.orng.online.CatalogArtistChipCard
 import com.example.orng.online.DownloadTaskProgress
 import com.example.orng.online.OfflineDownloadItem
+import com.example.orng.online.OfflineMediaDownloader
+import com.example.orng.online.OfficialVideoFilter
 import com.example.orng.online.StreamAlbumDetailScreen
 import com.example.orng.online.StreamArtistDetailScreen
 import com.example.orng.online.YouTubeCatalogService
@@ -409,7 +412,13 @@ fun YouTubeMusicHubScreen(
                         items = YouTubeMusicService.searchMusic(q, videosOnly = false).distinctBy { it.videoId }
                     }
                     "TRENDING" -> {
-                        items = YouTubeMusicService.fetchNewMusicVideos().distinctBy { it.videoId }
+                        val rawVids = YouTubeMusicService.fetchNewMusicVideos().distinctBy { it.videoId }
+                        val officialOnly = OfficialVideoFilter.filterAndRankOfficialVideos(
+                            items = rawVids,
+                            expectedArtist = "",
+                            maxResults = 30
+                        )
+                        items = (if (officialOnly.isNotEmpty()) officialOnly else rawVids).map { it.copy(isVideo = true) }
                     }
                     "RADIO" -> {
                         items = YouTubeMusicService.fetchGenreRadio(activeRadioGenre).distinctBy { it.videoId }
@@ -520,7 +529,14 @@ fun YouTubeMusicHubScreen(
     }
 
     val ytScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val ytIsCompact = ytScreenWidthDp < 395
     val ytIsTablet = ytScreenWidthDp >= 640
+    val ytUseTwoColTracks = ytScreenWidthDp >= 780
+    val ytTabCols = when {
+        ytScreenWidthDp >= 840 -> 5
+        ytScreenWidthDp >= 600 -> 4
+        else -> 3
+    }
     val ytCatalogCols = when {
         ytScreenWidthDp >= 960 -> 4
         ytScreenWidthDp >= 640 -> 3
@@ -543,7 +559,7 @@ fun YouTubeMusicHubScreen(
             start = if (ytIsTablet) 22.dp else 14.dp,
             end = if (ytIsTablet) 22.dp else 14.dp,
             top = 10.dp,
-            bottom = navBarBottom + 200.dp
+            bottom = navBarBottom + 140.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -721,7 +737,7 @@ fun YouTubeMusicHubScreen(
                         Quad("SEARCH", Icons.Rounded.Search, "SEARCH", Color(0xFFC7B8FF))
                     )
                     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        tabs.chunked(3).forEach { rowTabs ->
+                        tabs.chunked(ytTabCols).forEach { rowTabs ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -739,7 +755,7 @@ fun YouTubeMusicHubScreen(
                                                 shape = RoundedCornerShape(10.dp)
                                             )
                                             .bouncyClick { section = tab.first }
-                                            .padding(horizontal = 6.dp, vertical = 9.dp)
+                                            .padding(horizontal = if (ytIsCompact) 4.dp else 6.dp, vertical = 9.dp)
                                             .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
@@ -748,21 +764,25 @@ fun YouTubeMusicHubScreen(
                                             tab.second,
                                             contentDescription = tab.third,
                                             tint = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            modifier = Modifier.size(16.dp)
+                                            modifier = Modifier.size(if (ytIsCompact) 14.dp else 16.dp)
                                         )
-                                        Spacer(Modifier.size(4.dp))
+                                        Spacer(Modifier.size(if (ytIsCompact) 3.dp else 4.dp))
                                         Text(
                                             text = tab.third,
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black,
-                                                fontSize = 9.sp
+                                                fontSize = if (ytIsCompact) 8.5.sp else 9.sp
                                             ),
                                             color = if (active) Color(0xFF111111) else tokens.palette.ink,
                                             maxLines = 1,
-                                            softWrap = false
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
+                                }
+                                repeat((ytTabCols - rowTabs.size).coerceAtLeast(0)) {
+                                    Spacer(Modifier.weight(1f))
                                 }
                             }
                         }
@@ -858,10 +878,10 @@ fun YouTubeMusicHubScreen(
                                 )
                             }
 
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (ytIsCompact) 4.dp else 6.dp)) {
                                 listOf(
                                     Quad("LIKED", Icons.Rounded.Favorite, "LIKED", Color(0xFFCCFF00)),
-                                    Quad("PLAYLISTS", Icons.Rounded.QueueMusic, "PLAYLISTS", Color(0xFF7CD4FF)),
+                                    Quad("PLAYLISTS", Icons.Rounded.QueueMusic, if (ytIsCompact) "LISTS" else "PLAYLISTS", Color(0xFF7CD4FF)),
                                     Quad("ARTISTS", Icons.Rounded.Person, "ARTISTS", Color(0xFFFF9DE2)),
                                     Quad("SAVED", Icons.Rounded.BookmarkAdd, "SAVED", Color(0xFFFFD84D))
                                 ).forEach { (id, icon, lbl, col) ->
@@ -876,7 +896,7 @@ fun YouTubeMusicHubScreen(
                                                 myLibSubTab = id
                                                 if (id != "PLAYLISTS") openedPlaylist = null
                                             }
-                                            .padding(vertical = 8.dp),
+                                            .padding(horizontal = 3.dp, vertical = 8.dp),
                                         horizontalArrangement = Arrangement.Center,
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
@@ -884,7 +904,7 @@ fun YouTubeMusicHubScreen(
                                             icon,
                                             contentDescription = lbl,
                                             tint = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            modifier = Modifier.size(13.dp)
+                                            modifier = Modifier.size(12.dp)
                                         )
                                         Spacer(Modifier.width(3.dp))
                                         Text(
@@ -892,10 +912,12 @@ fun YouTubeMusicHubScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black,
-                                                fontSize = 8.sp
+                                                fontSize = if (ytIsCompact) 7.5.sp else 8.sp
                                             ),
                                             color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -946,12 +968,12 @@ fun YouTubeMusicHubScreen(
                                 )
                             }
 
-                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (ytIsCompact) 4.dp else 6.dp)) {
                                 listOf(
                                     Triple("FOR_YOU", "MY MIX", Color(0xFFCCFF00)),
-                                    Triple("QUICK_PICKS", "QUICK PICKS", Color(0xFF7CD4FF)),
-                                    Triple("DEEP_CUTS", "DEEP CUTS", Color(0xFFFF9DE2)),
-                                    Triple("COMMUNITY", "COMMUNITY", Color(0xFFFFD84D))
+                                    Triple("QUICK_PICKS", if (ytIsCompact) "PICKS" else "QUICK PICKS", Color(0xFF7CD4FF)),
+                                    Triple("DEEP_CUTS", if (ytIsCompact) "DEEP" else "DEEP CUTS", Color(0xFFFF9DE2)),
+                                    Triple("COMMUNITY", if (ytIsCompact) "CLUB" else "COMMUNITY", Color(0xFFFFD84D))
                                 ).forEach { (id, lbl, col) ->
                                     val active = selectedForYouMode == id
                                     Box(
@@ -961,7 +983,7 @@ fun YouTubeMusicHubScreen(
                                             .background(if (active) col else tokens.palette.surface)
                                             .border(if (active) 2.2.dp else 1.6.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
                                             .bouncyClick { selectedForYouMode = id }
-                                            .padding(vertical = 8.dp),
+                                            .padding(horizontal = 3.dp, vertical = 8.dp),
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Text(
@@ -969,10 +991,12 @@ fun YouTubeMusicHubScreen(
                                             style = MaterialTheme.typography.labelSmall.copy(
                                                 fontFamily = tokens.monoFont,
                                                 fontWeight = FontWeight.Black,
-                                                fontSize = 8.5.sp
+                                                fontSize = if (ytIsCompact) 7.5.sp else 8.5.sp
                                             ),
                                             color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                            maxLines = 1
+                                            maxLines = 1,
+                                            softWrap = false,
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                     }
                                 }
@@ -1529,7 +1553,7 @@ fun YouTubeMusicHubScreen(
                                     item = ytItem,
                                     rankIndex = idx + 1,
                                     onPlayAudio = { onPlayAudio(ytItem) },
-                                    onWatchVideo = { onWatchVideo(ytItem) },
+                                    onWatchVideo = { onWatchVideo(ytItem.copy(isVideo = true)) },
                                     onSave = {
                                         onSaveToLibrary(ytItem)
                                         onShowToast("Saved \"${ytItem.title}\" to Library")
@@ -1582,7 +1606,7 @@ fun YouTubeMusicHubScreen(
                                         item = ytItem,
                                         rankIndex = idx + 1,
                                         onPlayAudio = { onPlayAudio(ytItem) },
-                                        onWatchVideo = { onWatchVideo(ytItem) },
+                                        onWatchVideo = { onWatchVideo(ytItem.copy(isVideo = true)) },
                                         onSave = {
                                             onSaveToLibrary(ytItem)
                                             onShowToast("Saved \"${ytItem.title}\" to Library")
@@ -1679,10 +1703,11 @@ fun YouTubeMusicHubScreen(
                                 SubscribedArtistCard(
                                     artist = artist,
                                     onExploreArtist = {
-                                        searchQuery = artist.title
-                                        searchVideosMode = false
-                                        section = "SEARCH"
-                                        loadFeed()
+                                        activeHubArtist = YtArtistItem(
+                                            browseId = artist.channelId,
+                                            name = artist.title,
+                                            thumbnailUrl = artist.thumbnailUrl
+                                        )
                                     }
                                 )
                             }
@@ -1714,7 +1739,7 @@ fun YouTubeMusicHubScreen(
                                     item = ytItem,
                                     rankIndex = idx + 1,
                                     onPlayAudio = { onPlayAudio(ytItem) },
-                                    onWatchVideo = { onWatchVideo(ytItem) },
+                                    onWatchVideo = { onWatchVideo(ytItem.copy(isVideo = true)) },
                                     onSave = { onRemoveCloudSaved(doc.videoId) },
                                     saveIconIsDelete = true,
                                     activeAudioTask = activeDownloads["a_${ytItem.videoId}"] ?: activeDownloads[ytItem.videoId],
@@ -1728,7 +1753,92 @@ fun YouTubeMusicHubScreen(
                 }
             }
         } else if (section == "VAULT") {
-            if (offlineDownloads.isEmpty()) {
+            val activeList = activeDownloads.values.toList()
+            if (activeList.isNotEmpty()) {
+                item {
+                    OrngCard(containerColor = Color(0xFF141620)) {
+                        Column(
+                            modifier = Modifier.fillMaxWidth().padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                OrngPillBadge(
+                                    text = "ACTIVE DOWNLOADS (${activeList.size})",
+                                    bgColor = Color(0xFFCCFF00),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true
+                                )
+                                OrngPillBadge(
+                                    text = "CANCEL ALL",
+                                    bgColor = Color(0xFFFF6B6B),
+                                    contentColor = Color(0xFF111111),
+                                    useMono = true,
+                                    modifier = Modifier.bouncyClick { OfflineMediaDownloader.cancelAllDownloads() }
+                                )
+                            }
+                            activeList.forEach { task ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF1E2230))
+                                        .border(1.6.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Text(
+                                            text = task.title,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
+                                            color = Color.White,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = task.status,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
+                                            color = Color(0xFFCCFF00),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Box(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .height(6.dp)
+                                                .clip(RoundedCornerShape(3.dp))
+                                                .background(Color(0xFF2D3348))
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .fillMaxWidth(task.progress.coerceIn(0.08f, 1f))
+                                                    .height(6.dp)
+                                                    .background(Color(0xFFCCFF00))
+                                            )
+                                        }
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .size(32.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFFFF6B6B))
+                                            .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .bouncyClick { OfflineMediaDownloader.cancelDownload(task.videoId, task.isVideo) },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Cancel", tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if (offlineDownloads.isEmpty() && activeList.isEmpty()) {
                 item {
                     OrngCard(containerColor = tokens.palette.surface) {
                         Row(
@@ -1760,6 +1870,18 @@ fun YouTubeMusicHubScreen(
                     OfflineVaultStreamCard(
                         item = dl,
                         onPlay = { onPlayOfflineDownload(dl) },
+                        onExportToDevice = {
+                            scope.launch {
+                                val ok = OfflineMediaDownloader.exportToPublicMediaStore(context, dl)
+                                onShowToast(
+                                    if (ok) {
+                                        "Exported to ${if (dl.isVideo) "Movies/BOUNZE" else "Music/BOUNZE"}!"
+                                    } else {
+                                        "Could not export ${dl.title} — try again"
+                                    }
+                                )
+                            }
+                        },
                         onDelete = { onDeleteOfflineDownload(dl) }
                     )
                 }
@@ -1773,7 +1895,7 @@ fun YouTubeMusicHubScreen(
                             activeDownloads.containsKey("a_${heroSpotlight.videoId}") ||
                             activeDownloads.containsKey("v_${heroSpotlight.videoId}"),
                         onPlayAudio = { onPlayAudio(heroSpotlight) },
-                        onWatchVideo = { onWatchVideo(heroSpotlight) },
+                        onWatchVideo = { onWatchVideo(heroSpotlight.copy(isVideo = true)) },
                         onDownloadVideo = {
                             onDownloadMedia(heroSpotlight, true)
                             onShowToast("Saving HD video: ${heroSpotlight.title}")
@@ -1811,7 +1933,7 @@ fun YouTubeMusicHubScreen(
                                 }
                             }
                             BrutalMechanicalButton(
-                                onClick = { displayedItems.randomOrNull()?.let(onWatchVideo) },
+                                onClick = { displayedItems.randomOrNull()?.let { onWatchVideo(it.copy(isVideo = true)) } },
                                 containerColor = Color(0xFF7CD4FF),
                                 modifier = Modifier.weight(1f),
                                 contentPadding = PaddingValues(vertical = 10.dp)
@@ -2115,23 +2237,54 @@ fun YouTubeMusicHubScreen(
                 }
             } else {
                 val rankOffset = if (heroSpotlight != null && displayedItems.size > 1) 2 else 1
-                itemsIndexed(listItems, key = { idx, yt -> "${yt.videoId}_${idx}" }) { idx, ytItem ->
-                    YouTubeMusicTrackCard(
-                        item = ytItem,
-                        rankIndex = idx + rankOffset,
-                        onPlayAudio = { onPlayAudio(ytItem) },
-                        onWatchVideo = { onWatchVideo(ytItem) },
-                        onSave = {
-                            onSaveToLibrary(ytItem)
-                            onShowToast("Saved \"${ytItem.title}\" to Library")
-                        },
-                        activeAudioTask = activeDownloads["a_${ytItem.videoId}"] ?: activeDownloads[ytItem.videoId],
-                        activeVideoTask = activeDownloads["v_${ytItem.videoId}"],
-                        isAudioDownloaded = downloadedAudioIds.contains(ytItem.videoId),
-                        isVideoDownloaded = downloadedVideoIds.contains(ytItem.videoId),
-                        onDownloadAudio = { onDownloadMedia(ytItem, false) },
-                        onDownloadVideo = { onDownloadMedia(ytItem, true) }
-                    )
+                if (ytUseTwoColTracks) {
+                    itemsIndexed(listItems.chunked(2), key = { rowIdx, pair -> "row_${rowIdx}_${pair.first().videoId}" }) { rowIdx, pair ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            pair.forEachIndexed { colIdx, ytItem ->
+                                Box(modifier = Modifier.weight(1f)) {
+                                    YouTubeMusicTrackCard(
+                                        item = ytItem,
+                                        rankIndex = rowIdx * 2 + colIdx + rankOffset,
+                                        onPlayAudio = { onPlayAudio(ytItem) },
+                                        onWatchVideo = { onWatchVideo(ytItem.copy(isVideo = true)) },
+                                        onSave = {
+                                            onSaveToLibrary(ytItem)
+                                            onShowToast("Saved \"${ytItem.title}\" to Library")
+                                        },
+                                        activeAudioTask = activeDownloads["a_${ytItem.videoId}"] ?: activeDownloads[ytItem.videoId],
+                                        activeVideoTask = activeDownloads["v_${ytItem.videoId}"],
+                                        isAudioDownloaded = downloadedAudioIds.contains(ytItem.videoId),
+                                        isVideoDownloaded = downloadedVideoIds.contains(ytItem.videoId),
+                                        onDownloadAudio = { onDownloadMedia(ytItem, false) },
+                                        onDownloadVideo = { onDownloadMedia(ytItem, true) }
+                                    )
+                                }
+                            }
+                            if (pair.size == 1) Spacer(Modifier.weight(1f))
+                        }
+                    }
+                } else {
+                    itemsIndexed(listItems, key = { idx, yt -> "${yt.videoId}_${idx}" }) { idx, ytItem ->
+                        YouTubeMusicTrackCard(
+                            item = ytItem,
+                            rankIndex = idx + rankOffset,
+                            onPlayAudio = { onPlayAudio(ytItem) },
+                            onWatchVideo = { onWatchVideo(ytItem.copy(isVideo = true)) },
+                            onSave = {
+                                onSaveToLibrary(ytItem)
+                                onShowToast("Saved \"${ytItem.title}\" to Library")
+                            },
+                            activeAudioTask = activeDownloads["a_${ytItem.videoId}"] ?: activeDownloads[ytItem.videoId],
+                            activeVideoTask = activeDownloads["v_${ytItem.videoId}"],
+                            isAudioDownloaded = downloadedAudioIds.contains(ytItem.videoId),
+                            isVideoDownloaded = downloadedVideoIds.contains(ytItem.videoId),
+                            onDownloadAudio = { onDownloadMedia(ytItem, false) },
+                            onDownloadVideo = { onDownloadMedia(ytItem, true) }
+                        )
+                    }
                 }
             }
         }
@@ -2296,6 +2449,9 @@ private fun FeaturedStreamHeroCard(
     onSave: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val isCompact = screenW < 395
+    val heroHeight = if (screenW >= 640) 208.dp else 168.dp
     Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
         Box(
             modifier = Modifier
@@ -2314,7 +2470,7 @@ private fun FeaturedStreamHeroCard(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(166.dp)
+                    .height(heroHeight)
                     .clickable { onPlayAudio() }
             ) {
                 if (item.thumbnailUrl.isNotBlank()) {
@@ -2349,12 +2505,14 @@ private fun FeaturedStreamHeroCard(
                         contentColor = Color(0xFF111111),
                         useMono = true
                     )
-                    OrngPillBadge(
-                        text = "HI-FI AUDIO",
-                        bgColor = Color(0xFFFFD84D),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
-                    )
+                    if (!isCompact) {
+                        OrngPillBadge(
+                            text = "HI-FI AUDIO",
+                            bgColor = Color(0xFFFFD84D),
+                            contentColor = Color(0xFF111111),
+                            useMono = true
+                        )
+                    }
                     if (item.durationSec > 0L) {
                         OrngPillBadge(
                             text = formatDurationMs(item.durationSec * 1000L),
@@ -2400,8 +2558,8 @@ private fun FeaturedStreamHeroCard(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    .padding(horizontal = if (isCompact) 9.dp else 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(if (isCompact) 6.dp else 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
@@ -2411,20 +2569,23 @@ private fun FeaturedStreamHeroCard(
                         .background(Color(0xFFCCFF00))
                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                         .bouncyClick { onPlayAudio() }
-                        .padding(vertical = 9.dp),
+                        .padding(horizontal = 6.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.Headphones, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        "PLAY AUDIO",
+                        if (isCompact) "AUDIO" else "PLAY AUDIO",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
+                            fontSize = if (isCompact) 9.sp else 10.sp
                         ),
-                        color = Color(0xFF111111)
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -2435,26 +2596,29 @@ private fun FeaturedStreamHeroCard(
                         .background(Color(0xFF7CD4FF))
                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                         .bouncyClick { onWatchVideo() }
-                        .padding(vertical = 9.dp),
+                        .padding(horizontal = 6.dp, vertical = 9.dp),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(5.dp))
+                    Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                    Spacer(Modifier.width(4.dp))
                     Text(
-                        "WATCH HD",
+                        if (isCompact) "VIDEO" else "WATCH HD",
                         style = MaterialTheme.typography.labelSmall.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black,
-                            fontSize = 10.sp
+                            fontSize = if (isCompact) 9.sp else 10.sp
                         ),
-                        color = Color(0xFF111111)
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(if (isCompact) 36.dp else 38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (isDownloading) Color(0xFFFF9DE2) else Color(0xFFFFD84D))
                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -2466,7 +2630,7 @@ private fun FeaturedStreamHeroCard(
 
                 Box(
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(if (isCompact) 36.dp else 38.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(Color(0xFFC7B8FF))
                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -2484,9 +2648,11 @@ private fun FeaturedStreamHeroCard(
 private fun OfflineVaultStreamCard(
     item: OfflineDownloadItem,
     onPlay: () -> Unit,
+    onExportToDevice: () -> Unit = {},
     onDelete: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val isCompact = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 395
     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
         Box(
             modifier = Modifier
@@ -2502,13 +2668,13 @@ private fun OfflineVaultStreamCard(
                 .background(tokens.palette.surface)
                 .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
                 .bouncyClick { onPlay() }
-                .padding(10.dp),
+                .padding(if (isCompact) 8.dp else 10.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
+            horizontalArrangement = Arrangement.spacedBy(if (isCompact) 7.dp else 10.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(54.dp)
+                    .size(if (isCompact) 48.dp else 54.dp)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (item.isVideo) Color(0xFF7CD4FF) else Color(0xFFCCFF00))
                     .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp)),
@@ -2543,36 +2709,56 @@ private fun OfflineVaultStreamCard(
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
-                    text = "${item.artist} · ${item.qualityLabel}",
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                    text = buildString {
+                        append(item.artist)
+                        append(" · ")
+                        append(item.qualityLabel)
+                        append(" · ")
+                        append(OfflineMediaDownloader.formatBytes(item.sizeBytes))
+                        if (item.hasSyncedLyrics) append(" · LRC")
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                     color = tokens.palette.inkMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             }
 
+            val btnSz = if (isCompact) 34.dp else 38.dp
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(btnSz)
                     .clip(RoundedCornerShape(10.dp))
                     .background(if (item.isVideo) Color(0xFF7CD4FF) else Color(0xFFCCFF00))
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                     .bouncyClick { onPlay() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Offline", tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
+                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Offline", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
             }
 
             Box(
                 modifier = Modifier
-                    .size(38.dp)
+                    .size(btnSz)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFFFD84D))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .bouncyClick { onExportToDevice() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(Icons.Rounded.Save, contentDescription = "Save to Device Folder", tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+            }
+
+            Box(
+                modifier = Modifier
+                    .size(btnSz)
                     .clip(RoundedCornerShape(10.dp))
                     .background(Color(0xFFFF6B6B))
                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                     .bouncyClick { onDelete() },
                 contentAlignment = Alignment.Center
             ) {
-                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                Icon(Icons.Rounded.Delete, contentDescription = "Delete", tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
             }
         }
     }
@@ -2594,6 +2780,19 @@ fun YouTubeMusicTrackCard(
     onDownloadVideo: (() -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
+    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    // Use 2-tier layout on compact phones (< 410dp) so track titles NEVER get squished by 4 action icons!
+    val useTwoTierCompact = screenW < 410
+    val hasDownloadAction = !saveIconIsDelete && (onDownloadAudio != null || onDownloadVideo != null)
+    val triggerDownload: () -> Unit = {
+        if (item.isVideo && onDownloadVideo != null && !isVideoDownloaded) {
+            onDownloadVideo()
+        } else if (onDownloadAudio != null) {
+            onDownloadAudio()
+        } else {
+            onDownloadVideo?.invoke()
+        }
+    }
 
     Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
         Box(
@@ -2603,182 +2802,267 @@ fun YouTubeMusicTrackCard(
                 .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.ink)
         )
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(14.dp))
                 .background(tokens.palette.surface)
                 .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(14.dp))
-                .bouncyClick { onPlayAudio() }
-                .padding(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                .bouncyClick { if (item.isVideo) onWatchVideo() else onPlayAudio() }
+                .padding(if (useTwoTierCompact) 9.dp else 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(58.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF14151C))
-                    .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (item.thumbnailUrl.isNotBlank()) {
-                    AsyncImage(
-                        model = item.thumbnailUrl,
-                        contentDescription = item.title,
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
-                    )
+                Box(
+                    modifier = Modifier
+                        .size(if (useTwoTierCompact) 54.dp else 58.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFF14151C))
+                        .border(2.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                ) {
+                    if (item.thumbnailUrl.isNotBlank()) {
+                        AsyncImage(
+                            model = item.thumbnailUrl,
+                            contentDescription = item.title,
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
+                        )
+                    }
+                    if (rankIndex != null) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .background(Color(0xFF111111))
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = String.format(Locale.US, "%02d", rankIndex),
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 8.5.sp
+                                ),
+                                color = Color(0xFFCCFF00)
+                            )
+                        }
+                    }
+                    if (isAudioDownloaded || isVideoDownloaded) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .background(Color(0xFFCCFF00))
+                                .padding(2.dp)
+                        ) {
+                            Icon(
+                                Icons.Rounded.OfflinePin,
+                                contentDescription = "Downloaded",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(11.dp)
+                            )
+                        }
+                    }
                 }
-                if (rankIndex != null) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.TopStart)
-                            .background(Color(0xFF111111))
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    ) {
+
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = item.title,
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = tokens.displayFont,
+                            fontWeight = FontWeight.Black
+                        ),
+                        color = tokens.palette.ink,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = buildString {
+                            append(item.artist)
+                            if (item.durationSec > 0L) {
+                                append(" · ${formatDurationMs(item.durationSec * 1000L)}")
+                            }
+                        },
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                        color = tokens.palette.inkMuted,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    val activeTask = activeVideoTask ?: activeAudioTask
+                    if (activeTask != null) {
                         Text(
-                            text = String.format(Locale.US, "%02d", rankIndex),
+                            text = activeTask.status,
                             style = MaterialTheme.typography.labelSmall.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black,
                                 fontSize = 8.5.sp
                             ),
-                            color = Color(0xFFCCFF00)
+                            color = tokens.palette.accent,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
-                if (isAudioDownloaded || isVideoDownloaded) {
-                    Box(
-                        modifier = Modifier
-                            .align(Alignment.BottomEnd)
-                            .background(Color(0xFFCCFF00))
-                            .padding(2.dp)
-                    ) {
-                        Icon(
-                            Icons.Rounded.OfflinePin,
-                            contentDescription = "Downloaded",
-                            tint = Color(0xFF111111),
-                            modifier = Modifier.size(11.dp)
-                        )
-                    }
-                }
-            }
 
-            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                Text(
-                    text = item.title,
-                    style = MaterialTheme.typography.titleSmall.copy(
-                        fontFamily = tokens.displayFont,
-                        fontWeight = FontWeight.Black
-                    ),
-                    color = tokens.palette.ink,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Text(
-                    text = buildString {
-                        append(item.artist)
-                        if (item.durationSec > 0L) {
-                            append(" · ${formatDurationMs(item.durationSec * 1000L)}")
-                        }
-                    },
-                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
-                    color = tokens.palette.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                val activeTask = activeVideoTask ?: activeAudioTask
-                if (activeTask != null) {
-                    Text(
-                        text = activeTask.status,
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 8.5.sp
-                        ),
-                        color = tokens.palette.accent,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFFCCFF00))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .bouncyClick { onPlayAudio() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(Color(0xFF7CD4FF))
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .bouncyClick { onWatchVideo() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch HD", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
-            }
-
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        when {
-                            saveIconIsDelete -> Color(0xFFFF6B6B)
-                            else -> Color(0xFFFFD84D)
-                        }
-                    )
-                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                    .bouncyClick { onSave() },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = if (saveIconIsDelete) Icons.Rounded.Delete else Icons.Rounded.BookmarkAdd,
-                    contentDescription = if (saveIconIsDelete) "Remove" else "Save to Library",
-                    tint = Color(0xFF111111),
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            if (!saveIconIsDelete && (onDownloadAudio != null || onDownloadVideo != null)) {
                 Box(
                     modifier = Modifier
                         .size(38.dp)
                         .clip(RoundedCornerShape(10.dp))
-                        .background(
-                            when {
-                                activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
-                                isAudioDownloaded || isVideoDownloaded -> Color(0xFF5CF28B)
-                                else -> Color(0xFFE9E2FF)
-                            }
-                        )
+                        .background(Color(0xFFCCFF00))
                         .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
-                        .bouncyClick {
-                            if (item.isVideo && onDownloadVideo != null && !isVideoDownloaded) {
-                                onDownloadVideo()
-                            } else if (onDownloadAudio != null) {
-                                onDownloadAudio()
-                            } else {
-                                onDownloadVideo?.invoke()
-                            }
-                        },
+                        .bouncyClick { onPlayAudio() },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = if (isAudioDownloaded || isVideoDownloaded) Icons.Rounded.Check else Icons.Rounded.Download,
-                        contentDescription = if (isAudioDownloaded || isVideoDownloaded) "Downloaded" else "Download Offline",
-                        tint = Color(0xFF111111),
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Icon(Icons.Rounded.PlayArrow, contentDescription = "Play Audio", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
+                }
+
+                if (!useTwoTierCompact) {
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(Color(0xFF7CD4FF))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onWatchVideo() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(Icons.Rounded.OndemandVideo, contentDescription = "Watch HD", tint = Color(0xFF111111), modifier = Modifier.size(19.dp))
+                    }
+
+                    Box(
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (saveIconIsDelete) Color(0xFFFF6B6B) else Color(0xFFFFD84D))
+                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                            .bouncyClick { onSave() },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = if (saveIconIsDelete) Icons.Rounded.Delete else Icons.Rounded.BookmarkAdd,
+                            contentDescription = if (saveIconIsDelete) "Remove" else "Save to Library",
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+
+                    if (hasDownloadAction) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(
+                                    when {
+                                        activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
+                                        isAudioDownloaded || isVideoDownloaded -> Color(0xFF5CF28B)
+                                        else -> Color(0xFFE9E2FF)
+                                    }
+                                )
+                                .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                .bouncyClick(onClick = triggerDownload),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = if (isAudioDownloaded || isVideoDownloaded) Icons.Rounded.Check else Icons.Rounded.Download,
+                                contentDescription = if (isAudioDownloaded || isVideoDownloaded) "Downloaded" else "Download Offline",
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Compact-screen second row so titles get 100% breathing room & buttons stay easy to tap!
+            if (useTwoTierCompact) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(Color(0xFF7CD4FF))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                            .bouncyClick { onWatchVideo() }
+                            .padding(vertical = 6.dp, horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Rounded.OndemandVideo, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            "VIDEO",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (saveIconIsDelete) Color(0xFFFF6B6B) else Color(0xFFFFD84D))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                            .bouncyClick { onSave() }
+                            .padding(vertical = 6.dp, horizontal = 6.dp),
+                        horizontalArrangement = Arrangement.Center,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = if (saveIconIsDelete) Icons.Rounded.Delete else Icons.Rounded.BookmarkAdd,
+                            contentDescription = null,
+                            tint = Color(0xFF111111),
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            if (saveIconIsDelete) "REMOVE" else "SAVE",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    if (hasDownloadAction) {
+                        Row(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(
+                                    when {
+                                        activeAudioTask != null || activeVideoTask != null -> Color(0xFFFF9DE2)
+                                        isAudioDownloaded || isVideoDownloaded -> Color(0xFF5CF28B)
+                                        else -> Color(0xFFE9E2FF)
+                                    }
+                                )
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .bouncyClick(onClick = triggerDownload)
+                                .padding(vertical = 6.dp, horizontal = 6.dp),
+                            horizontalArrangement = Arrangement.Center,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = if (isAudioDownloaded || isVideoDownloaded) Icons.Rounded.Check else Icons.Rounded.Download,
+                                contentDescription = null,
+                                tint = Color(0xFF111111),
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                if (isAudioDownloaded || isVideoDownloaded) "SAVED" else "OFFLINE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
+                                color = Color(0xFF111111),
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
         }

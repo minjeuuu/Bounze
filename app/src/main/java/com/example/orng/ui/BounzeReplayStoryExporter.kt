@@ -18,6 +18,7 @@ import android.media.MediaCodec
 import android.media.MediaCodecInfo
 import android.media.MediaFormat
 import android.media.MediaMuxer
+import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
@@ -27,6 +28,7 @@ import android.text.TextUtils
 import androidx.core.content.FileProvider
 import androidx.core.content.res.ResourcesCompat
 import com.example.R
+import com.example.orng.audio.BounzeSafeBitmap
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -123,17 +125,7 @@ object BounzeReplayStoryExporter {
                 else -> null
             }
             if (bytes == null || bytes.isEmpty()) return@runCatching null
-            val opts = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts)
-            var sample = 1
-            while (opts.outWidth / sample > maxDim * 2 || opts.outHeight / sample > maxDim * 2) {
-                sample *= 2
-            }
-            val decodeOpts = BitmapFactory.Options().apply {
-                inSampleSize = sample
-                inPreferredConfig = Bitmap.Config.ARGB_8888
-            }
-            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+            BounzeSafeBitmap.decodeByteArray(bytes, maxPx = maxDim)
         }.getOrNull()
     }
 
@@ -1092,6 +1084,63 @@ object BounzeReplayStoryExporter {
     }
 
     /**
+     * Saves high-res 1080×1920 PNG directly to Gallery (`Pictures/BOUNZE`) with atomic IS_PENDING
+     * MediaStore commit (no share sheet popup).
+     */
+    suspend fun saveImageToGalleryOnly(
+        context: Context,
+        data: BounzeReplayData,
+        layout: ReplayShareLayout,
+        cardIndex: Int = -1
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val bmp = renderStoryBitmap(data, layout, cardIndex, width = 1080, height = 1920, context = context)
+            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val outFile = File(dir, "bounze_replay_${layout.id.lowercase(Locale.US)}_${System.currentTimeMillis()}.png")
+            FileOutputStream(outFile).use { fos ->
+                bmp.compress(Bitmap.CompressFormat.PNG, 100, fos)
+            }
+            bmp.recycle()
+            val saved = savePngToGallery(context, outFile)
+            if (saved) {
+                "Saved 1080×1920 Replay PNG to Gallery (Pictures/BOUNZE)!"
+            } else {
+                "Saved Replay PNG to app exports folder!"
+            }
+        }
+    }
+
+    /**
+     * Generates a silky-smooth 10-second 30fps cinematic MP4 Story clip and saves it directly
+     * to Gallery (`Movies/BOUNZE`) without opening a share dialog.
+     */
+    suspend fun saveAnimatedClipToGalleryOnly(
+        context: Context,
+        data: BounzeReplayData
+    ): Result<String> = withContext(Dispatchers.IO) {
+        runCatching {
+            val dir = File(context.cacheDir, "exports").apply { mkdirs() }
+            val mp4File = File(dir, "bounze_replay_${data.periodLabel.lowercase(Locale.US)}_${System.currentTimeMillis()}.mp4")
+            val encoded = runCatching {
+                encodeAnimatedStoryMp4(context, data, mp4File, width = 720, height = 1280, fps = 30, durationSec = 10)
+            }.getOrDefault(false)
+
+            if (encoded && mp4File.exists() && mp4File.length() > 8192L) {
+                val saved = saveMp4ToGallery(context, mp4File)
+                if (saved) {
+                    "Saved 30fps Replay MP4 to Gallery (Movies/BOUNZE)!"
+                } else {
+                    "Saved 30fps Replay MP4 to app exports folder!"
+                }
+            } else {
+                runCatching { mp4File.delete() }
+                // Graceful fallback so user still gets a crisp savable 1080x1920 poster
+                saveImageToGalleryOnly(context, data, ReplayShareLayout.HOLO_CARD, cardIndex = 0).getOrThrow()
+            }
+        }
+    }
+
+    /**
      * Saves high-res 1080×1920 PNG to BOTH Gallery (`Pictures/BOUNZE`) and share cache,
      * then opens Instagram Stories or Android Share Sheet.
      */
@@ -1146,35 +1195,75 @@ object BounzeReplayStoryExporter {
         }
     }
 
-    private fun savePngToGallery(context: Context, pngFile: File) {
+    private fun savePngToGallery(context: Context, pngFile: File): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Images.Media.DISPLAY_NAME, pngFile.name)
                 put(MediaStore.Images.Media.MIME_TYPE, "image/png")
                 put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/BOUNZE")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val itemUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            resolver.openOutputStream(itemUri)?.use { out ->
-                pngFile.inputStream().use { inp -> inp.copyTo(out) }
+            val itemUri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
+            try {
+                resolver.openOutputStream(itemUri)?.use { out ->
+                    pngFile.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: run {
+                    resolver.delete(itemUri, null, null)
+                    return@runCatching false
+                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(itemUri, values, null, null)
+                true
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(itemUri, null, null) }
+                false
             }
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_PICTURES) ?: return@runCatching false
+            val targetDir = File(baseDir, "BOUNZE").apply { mkdirs() }
+            val dst = File(targetDir, pngFile.name)
+            pngFile.copyTo(dst, overwrite = true)
+            runCatching { MediaScannerConnection.scanFile(context, arrayOf(dst.absolutePath), arrayOf("image/png"), null) }
+            dst.exists() && dst.length() > 1024L
         }
-    }
+    }.getOrDefault(false)
 
-    private fun saveMp4ToGallery(context: Context, mp4File: File) {
+    private fun saveMp4ToGallery(context: Context, mp4File: File): Boolean = runCatching {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             val values = ContentValues().apply {
                 put(MediaStore.Video.Media.DISPLAY_NAME, mp4File.name)
                 put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
                 put(MediaStore.Video.Media.RELATIVE_PATH, Environment.DIRECTORY_MOVIES + "/BOUNZE")
+                put(MediaStore.MediaColumns.IS_PENDING, 1)
             }
             val resolver = context.contentResolver
-            val itemUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return
-            resolver.openOutputStream(itemUri)?.use { out ->
-                mp4File.inputStream().use { inp -> inp.copyTo(out) }
+            val itemUri = resolver.insert(MediaStore.Video.Media.EXTERNAL_CONTENT_URI, values) ?: return@runCatching false
+            try {
+                resolver.openOutputStream(itemUri)?.use { out ->
+                    mp4File.inputStream().use { inp -> inp.copyTo(out) }
+                } ?: run {
+                    resolver.delete(itemUri, null, null)
+                    return@runCatching false
+                }
+                values.clear()
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0)
+                resolver.update(itemUri, values, null, null)
+                true
+            } catch (t: Throwable) {
+                runCatching { resolver.delete(itemUri, null, null) }
+                false
             }
+        } else {
+            val baseDir = context.getExternalFilesDir(Environment.DIRECTORY_MOVIES) ?: return@runCatching false
+            val targetDir = File(baseDir, "BOUNZE").apply { mkdirs() }
+            val dst = File(targetDir, mp4File.name)
+            mp4File.copyTo(dst, overwrite = true)
+            runCatching { MediaScannerConnection.scanFile(context, arrayOf(dst.absolutePath), arrayOf("video/mp4"), null) }
+            dst.exists() && dst.length() > 8192L
         }
-    }
+    }.getOrDefault(false)
 
     private fun encodeAnimatedStoryMp4(
         context: Context,
@@ -1218,10 +1307,14 @@ object BounzeReplayStoryExporter {
 
             fun drain(endOfStream: Boolean) {
                 if (endOfStream) encoder.signalEndOfInputStream()
+                var eosTries = 0
                 while (true) {
                     val outIdx = encoder.dequeueOutputBuffer(bufferInfo, 12_000L)
                     when {
-                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> if (!endOfStream) break
+                        outIdx == MediaCodec.INFO_TRY_AGAIN_LATER -> {
+                            if (!endOfStream) break
+                            if (++eosTries > 220) break
+                        }
                         outIdx == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED -> {
                             if (!muxerStarted) {
                                 trackIndex = muxer!!.addTrack(encoder.outputFormat)

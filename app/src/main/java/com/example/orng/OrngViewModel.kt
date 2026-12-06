@@ -380,7 +380,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 "TOGGLE_PLAY" -> togglePlayPause()
                 "NEXT" -> skipNext()
                 "PREV" -> skipPrevious()
+                "SHUFFLE" -> cycleShuffleMode()
+                "TOGGLE_FAVORITE" -> _playback.value.currentTrack?.let { toggleFavorite(it) }
                 "TOGGLE_TIMER" -> togglePomodoro()
+                "RESET_TIMER" -> resetPomodoro()
                 "PLAY_ALBUM" -> {
                     val match = tracks.value.firstOrNull { it.album.equals(arg, ignoreCase = true) }
                         ?: tracks.value.firstOrNull()
@@ -2320,6 +2323,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun downloadYouTubeMedia(item: YtMusicItem, downloadVideo: Boolean) {
         viewModelScope.launch {
             showToast(if (downloadVideo) "Downloading video '${item.title}'..." else "Downloading audio '${item.title}'...")
+            val isLockedExactVideo = com.example.orng.online.ExactVideoSelectionLock.isLocked(item.videoId)
             val official = withTimeoutOrNull(3000L) {
                 YouTubeOfficialMetadataResolver.resolve(
                     videoId = item.videoId,
@@ -2328,12 +2332,15 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     fallbackThumbnailUrl = item.thumbnailUrl
                 )
             }
+            val allowOfficialTitle = official != null &&
+                !isLockedExactVideo &&
+                com.example.orng.online.TrackVersionGuard.isVersionCompatible(item.title, official.title)
             val enrichedItem = if (official != null) {
                 item.copy(
-                    title = official.title,
-                    artist = official.artist,
-                    album = official.album,
-                    thumbnailUrl = official.artworkUrl
+                    title = if (allowOfficialTitle) official.title else item.title,
+                    artist = if (!isLockedExactVideo && official.artist.isNotBlank()) official.artist else item.artist,
+                    album = official.album.ifBlank { item.album },
+                    thumbnailUrl = official.artworkUrl.ifBlank { item.thumbnailUrl }
                 )
             } else item
 
@@ -2344,23 +2351,23 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     val offlineTrack = TrackEntity(
                         id = "yt_${dl.videoId}",
                         uriString = Uri.fromFile(localFile).toString(),
-                        title = official?.title ?: dl.title,
-                        artist = official?.artist ?: dl.artist,
-                        album = official?.album?.takeIf { it.isNotBlank() } ?: "Offline Downloads",
-                        genre = official?.genre?.takeIf { it.isNotBlank() } ?: "Downloaded Audio",
+                        title = dl.title.ifBlank { enrichedItem.title },
+                        artist = dl.artist.ifBlank { enrichedItem.artist },
+                        album = dl.album.takeIf { it.isNotBlank() } ?: "Offline Downloads",
+                        genre = dl.genre.takeIf { it.isNotBlank() } ?: "Downloaded Audio",
                         durationMs = dl.durationSec.coerceAtLeast(180L) * 1000L,
-                        codec = "M4A OFFLINE",
+                        codec = "${dl.codec.ifBlank { "M4A" }} OFFLINE",
                         sampleRateHz = 48000,
                         bitDepth = 24,
                         bitrateKbps = 256,
-                        artUri = official?.artworkUrl?.takeIf { it.isNotBlank() }
-                            ?: dl.coverLocalPath?.takeIf { it.isNotBlank() }
+                        artUri = dl.coverLocalPath?.takeIf { it.isNotBlank() }
+                            ?: official?.artworkUrl?.takeIf { it.isNotBlank() }
                             ?: item.thumbnailUrl,
                         folderLabel = "Offline Downloads"
                     )
                     db.trackDao().upsertTrack(offlineTrack)
                 }
-                showToast(if (downloadVideo) "Video saved offline: ${enrichedItem.title}" else "Audio saved offline: ${enrichedItem.title}")
+                showToast(if (downloadVideo) "Video saved offline: ${dl.title}" else "Audio saved offline: ${dl.title}")
             }.onFailure { err ->
                 showToast(err.message ?: "Download failed — check connection")
             }
@@ -2416,7 +2423,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             album = dl.album.ifBlank { "Offline Downloads" },
             genre = if (dl.isVideo) "Offline Video" else "Offline Audio",
             durationMs = dl.durationSec.coerceAtLeast(1L) * 1000L,
-            codec = if (dl.isVideo) "MP4 OFFLINE" else "M4A OFFLINE",
+            codec = "${dl.codec.ifBlank { if (dl.isVideo) "MP4" else "M4A" }} OFFLINE",
             sampleRateHz = 48000,
             bitDepth = 24,
             bitrateKbps = 256,

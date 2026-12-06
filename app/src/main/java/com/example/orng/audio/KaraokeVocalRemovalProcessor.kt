@@ -699,26 +699,27 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             var wetL = alignedDryL + (rawWetL - alignedDryL) * warmupBlend
             var wetR = alignedDryR + (rawWetR - alignedDryR) * warmupBlend
 
-            // Gentle sub-audio codec-static polisher (removes -58 dBFS MP3/AAC side quantization hiss during quiet vocal gaps)
-            val instAbs = max(abs(wetL), abs(wetR))
-            if (isInstrumental && s > 0.35f && instAbs < 0.0022f) {
-                val gate = (instAbs / 0.0022f).let { it * it }
-                val blendGate = 1f - (1f - gate) * 0.65f * s
-                wetL *= blendGate
-                wetR *= blendGate
-            }
-
-            // Studio RMS loudness compensation gated by instrumental presence:
-            // Keeps full instrumentals at 100% FULL NATURAL LOUDNESS while NEVER cranking static/reverb during solo acapella!
+            // ZERO-DISTORTION Envelope-Smoothed Sub-Floor Polisher (NEVER gates instantaneous zero-crossings -> zero static/crackle!)
             val dryEnergy = (alignedDryL * alignedDryL + alignedDryR * alignedDryR) * 0.5f
             val wetEnergy = (wetL * wetL + wetR * wetR) * 0.5f
             preRmsEnv += (dryEnergy - preRmsEnv) * rmsSmoothCoeff
             postRmsEnv += (wetEnergy - postRmsEnv) * rmsSmoothCoeff
 
+            // Only softly fade true digital silence below -64 dBFS using smooth RMS envelope (zero harmonic distortion!)
+            val wetRms = sqrt(postRmsEnv.coerceAtLeast(0f))
+            if (isInstrumental && s > 0.35f && wetRms < 0.00065f) {
+                val envGate = (wetRms / 0.00065f).coerceIn(0f, 1f)
+                val smoothFloor = 1f - (1f - envGate) * 0.55f * s
+                wetL *= smoothFloor
+                wetR *= smoothFloor
+            }
+
+            // Full-Loudness Studio Instrumental RMS Makeup:
+            // Keeps the karaoke backing track at 100% FULL NATURAL VOLUME (never volumed down!) while limiter protects peaks!
             val targetMakeup = if (autoMakeup && s > 0.04f && warmupHops >= 4 && preRmsEnv > 1e-5f) {
                 val ratio = sqrt((preRmsEnv + 1e-5f) / (postRmsEnv + 1e-5f))
-                val presenceScale = smoothInstPresence.coerceIn(0.18f, 1.0f)
-                (1f + (ratio - 1f) * 0.92f * s * presenceScale).coerceIn(1.00f, 1.98f)
+                val presenceScale = smoothInstPresence.coerceIn(0.62f, 1.0f)
+                (1f + (ratio - 1f) * 0.96f * s * presenceScale).coerceIn(1.02f, 2.25f)
             } else {
                 1f
             }
@@ -832,40 +833,35 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val pR = rRe * rRe + rIm * rIm
             val cross = lRe * rRe + lIm * rIm
             val coh = (cross / (sqrt(pL * pR) + 1e-12f)).coerceIn(0f, 1f)
-            // STRICT Dead-Center Lock: ONLY track micro-mastering balance offsets (< ±0.08) on ultra-coherent lead vocal bins (coh > 0.90)
-            // so wide stereo guitars/synths NEVER pull the null off the singer!
-            if (coh > 0.90f && freq in 220f..3800f) {
-                val pan = ((pR - pL) / (pL + pR + 1e-12f)).coerceIn(-0.08f, 0.08f)
-                if (abs(pan) < 0.075f) {
+            // Exact amplitude-angle pan tracking (up to ±0.14 rad) on ultra-coherent lead vocal bins (coh > 0.88)
+            // so even slightly off-center mastered lead vocals are nulled cleanly with zero hearable voice!
+            if (coh > 0.88f && freq in 200f..4400f) {
+                val ampL = sqrt(pL)
+                val ampR = sqrt(pR)
+                val panRad = (kotlin.math.atan2(ampR.toDouble(), ampL.toDouble()) - PI * 0.25)
+                    .toFloat()
+                    .coerceIn(-0.14f, 0.14f)
+                if (abs(panRad) < 0.135f) {
                     val wt = coh * (pL + pR)
                     when {
-                        freq < 550f -> { panLowNum += pan * wt; panLowDen += wt }
-                        freq < 3200f -> { panMidNum += pan * wt; panMidDen += wt }
-                        else -> { panHighNum += pan * wt; panHighDen += wt }
+                        freq < 550f -> { panLowNum += panRad * wt; panLowDen += wt }
+                        freq < 3000f -> { panMidNum += panRad * wt; panMidDen += wt }
+                        else -> { panHighNum += panRad * wt; panHighDen += wt }
                     }
                 }
             }
         }
-        // Ultra-tight micro-pan tracking (±0.065 max): guarantees razor-deep -60 dB dead-center lead vocal null!
-        panLowEstimate = panLowEstimate * 0.994f + (panLowNum / panLowDen).coerceIn(-0.06f, 0.06f) * 0.006f
-        panMidEstimate = panMidEstimate * 0.994f + (panMidNum / panMidDen).coerceIn(-0.065f, 0.065f) * 0.006f
-        panHighEstimate = panHighEstimate * 0.994f + (panHighNum / panHighDen).coerceIn(-0.06f, 0.06f) * 0.006f
+        // Smooth, responsive 3-band pan-angle lock for razor-deep dead-center & slight-offset vocal cancellation
+        panLowEstimate = panLowEstimate * 0.975f + (panLowNum / panLowDen).coerceIn(-0.12f, 0.12f) * 0.025f
+        panMidEstimate = panMidEstimate * 0.970f + (panMidNum / panMidDen).coerceIn(-0.14f, 0.14f) * 0.030f
+        panHighEstimate = panHighEstimate * 0.975f + (panHighNum / panHighDen).coerceIn(-0.12f, 0.12f) * 0.025f
         adaptivePanEstimate = panMidEstimate
 
-        // Track instrumental-to-vocal ratio so RMS makeup NEVER boosts static during solo acapella sections,
-        // and gently ducks stereo vocal plate-reverb leakage when a solo singer dominates Side!
-        val midToSideRatio = vocalBandMidEnergy / (vocalBandSideEnergy + 1e-7f)
+        // Keep full instrumental presence & NEVER crush Side channel volume when vocals sing!
         val sideToMidRatio = vocalBandSideEnergy / (vocalBandMidEnergy + 1e-7f)
-        val targetPresence = ((sideToMidRatio - 0.05f) / 0.28f).coerceIn(0.18f, 1.0f)
-        smoothInstPresence += (targetPresence - smoothInstPresence) * 0.06f
-
-        val targetRevDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && s > 0.45f && midToSideRatio > 2.2f) {
-            val excess = ((midToSideRatio - 2.2f) / 9f).coerceIn(0f, 1f)
-            (1f - excess * 0.50f * s).coerceIn(0.50f, 1f)
-        } else {
-            1f
-        }
-        smoothSoloVocalRevDuck += (targetRevDuck - smoothSoloVocalRevDuck) * 0.09f
+        val targetPresence = ((sideToMidRatio - 0.02f) / 0.18f).coerceIn(0.62f, 1.0f)
+        smoothInstPresence += (targetPresence - smoothInstPresence) * 0.08f
+        smoothSoloVocalRevDuck = 1f
 
         val fluxRatio = if (totalCheckBins > 0) fluxCount.toFloat() / totalCheckBins else 0f
         // True percussive hits (snare, clap, rimshot, hi-hat) excite >24% of broadband bins simultaneously
@@ -958,21 +954,26 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 prevRev
             }
 
-            // Strictly PER-BIN percussive drum rescue (preserves snare/clap snap cleanly without vocal pumping!)
-            val binRescue = (perBinTransient[k] * (1f - centerVocalProb * 0.85f) * transGuardAmt * globalTransientRescue)
-                .coerceIn(0f, 0.38f)
+            // Strictly non-vocal percussive drum rescue (ONLY kick/snare body < 340Hz or cymbal snap > 5200Hz where centerVocalProb < 0.30!)
+            // Prevents vocal consonants ("p/t/k/s") from EVER leaking through as hearable voice!
+            val isSafeDrumBand = freq < 340f || freq > 5200f
+            val binRescue = if (isSafeDrumBand && centerVocalProb < 0.30f) {
+                (perBinTransient[k] * (1f - centerVocalProb * 2.5f).coerceAtLeast(0f) * transGuardAmt * globalTransientRescue)
+                    .coerceIn(0f, 0.28f)
+            } else {
+                0f
+            }
 
             rawMidMask[k] = when (mode) {
                 KaraokeEngineMode.INSTRUMENTAL -> {
                     // PHASE-LINEAR, ZERO-VOICE CENTER NULL + CLEAN PERCUSSIVE DRUM GUARD:
-                    // Eliminates robotic/watery FFT chatter completely while cutting center-panned
-                    // vocals by -60 dB across 165 Hz – 7.4 kHz and keeping 100% punchy bass & crystal air!
+                    // Completely eliminates center-panned vocals across 155 Hz – 7.8 kHz with ZERO consonant leakage!
                     if (bandWeight <= 0.001f) {
                         1f
                     } else {
                         val cutDepth = (s * bandWeight).coerceIn(0f, 1.0f)
                         val baseMask = (1f - cutDepth).coerceAtLeast(0f)
-                        val mask = (baseMask + binRescue * (1f - centerVocalProb)).coerceIn(0f, 1f)
+                        val mask = (baseMask + binRescue).coerceIn(0f, 1f)
                         if (formantBoost > 0.05f) {
                             formantNotchSum += mask
                             formantNotchCount++
@@ -996,67 +997,72 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 }
             }
 
-            // Stage B: Soft Spectral Stereo Vocal-Double & Plate-Reverb Polisher on Side channel:
-            // Kills near-center doubled vocals & vocal reverb bleed ONLY when center vocal coherence is overwhelming,
-            // while keeping wide stereo guitars, strings, keys & synths 100% open & bright!
+            // Stage B: Ultra-Clean Zero-Artifact Side Channel Preservation:
+            // Keeps ALL stereo guitars, piano, strings, synths & drums 100% OPEN, BRIGHT, AND FULL-VOLUME!
+            // Applies only ultra-subtle surgical vocal-reverb polish (max -1.8 dB) on pure center-locked vocal peaks (prob > 0.86)
+            // so ZERO robotic/watery modulation and ZERO muffled/volumed-down instrumentals can ever occur!
             val sideRe0 = lRe * rotS - rRe * rotC
             val sideIm0 = lIm * rotS - rIm * rotC
             val sideMagNow = sqrt(sideRe0 * sideRe0 + sideIm0 * sideIm0)
             sideNoiseEnv[k] = sideNoiseEnv[k] * 0.94f + sideMagNow * 0.06f
 
-            val vocalBleedDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && freq in 190f..6200f && s > 0.35f) {
-                // Smoothly attenuates near-center doubled vocals & stereo vocal plate reverb bleed
-                // ONLY where center vocal coherence is strong, leaving wide instruments 100% untouched & bright!
-                val bleedExcess = ((centerVocalProb - 0.66f) / 0.30f).coerceIn(0f, 1f)
+            val vocalBleedDuck = if (mode == KaraokeEngineMode.INSTRUMENTAL && freq in 320f..4800f && s > 0.55f && centerVocalProb > 0.86f) {
+                val bleedExcess = ((centerVocalProb - 0.86f) / 0.14f).coerceIn(0f, 1f)
                 val revRatio = (vocalRevEnv[k] / (sideMagNow + vocalRevEnv[k] + 1e-5f)).coerceIn(0f, 1f)
-                val softCut = (bleedExcess * revRatio * 0.66f * s).coerceIn(0f, 0.66f)
-                (1f - softCut).coerceIn(0.34f, 1f)
+                val softCut = (bleedExcess * revRatio * 0.18f * s).coerceIn(0f, 0.18f)
+                (1f - softCut).coerceIn(0.82f, 1f)
             } else {
                 1f
             }
             rawSideMask[k] = vocalBleedDuck
         }
 
-        // 5. Phase-Continuous 5-Bin Gaussian Frequency-Smoothed & Temporally-Smoothed Masks (ZERO robotic chirps / ZERO static!)
+        // 5. Phase-Continuous 7-Bin Gaussian Frequency-Smoothed & Temporally-Smoothed Masks (ZERO robotic chirps / ZERO static!)
         for (k in 0 until HALF_BINS) {
+            val m3 = rawMidMask[max(0, k - 3)]
             val m2 = rawMidMask[max(0, k - 2)]
             val m1 = rawMidMask[max(0, k - 1)]
             val c0 = rawMidMask[k]
             val p1 = rawMidMask[min(HALF_BINS - 1, k + 1)]
             val p2 = rawMidMask[min(HALF_BINS - 1, k + 2)]
-            val freqSmoothed = m2 * 0.08f + m1 * 0.22f + c0 * 0.40f + p1 * 0.22f + p2 * 0.08f
+            val p3 = rawMidMask[min(HALF_BINS - 1, k + 3)]
+            val freqSmoothed = m3 * 0.04f + m2 * 0.10f + m1 * 0.21f + c0 * 0.30f + p1 * 0.21f + p2 * 0.10f + p3 * 0.04f
 
-            val alpha = if (mode == KaraokeEngineMode.INSTRUMENTAL) 0.42f else 0.38f
+            val alpha = if (mode == KaraokeEngineMode.INSTRUMENTAL) 0.36f else 0.34f
             smoothMidMask[k] += (freqSmoothed - smoothMidMask[k]) * alpha
 
-            // 5-bin Gaussian smoothing on Side vocal-reverb ducking -> silky analog warmth, ZERO watery/robotic artifacts!
-            val sBleed = rawSideMask[max(0, k - 2)] * 0.10f +
-                rawSideMask[max(0, k - 1)] * 0.22f +
-                rawSideMask[k] * 0.36f +
-                rawSideMask[min(HALF_BINS - 1, k + 1)] * 0.22f +
-                rawSideMask[min(HALF_BINS - 1, k + 2)] * 0.10f
+            // Silky 7-bin Gaussian Side smoothing -> analog console smoothness, ZERO watery/robotic/glitchy artifacts!
+            val sBleed = rawSideMask[max(0, k - 3)] * 0.05f +
+                rawSideMask[max(0, k - 2)] * 0.11f +
+                rawSideMask[max(0, k - 1)] * 0.20f +
+                rawSideMask[k] * 0.28f +
+                rawSideMask[min(HALF_BINS - 1, k + 1)] * 0.20f +
+                rawSideMask[min(HALF_BINS - 1, k + 2)] * 0.11f +
+                rawSideMask[min(HALF_BINS - 1, k + 3)] * 0.05f
 
             val freq = k * binHz
-            val safeWidth = width.coerceIn(1.04f, 1.32f)
-            // Studio Clarity & Air Presence Shelf (+2.4 dB above 2.6 kHz): crystal-clear instruments, ZERO muffled blanket!
+            val safeWidth = width.coerceIn(1.08f, 1.34f)
+            // Studio Full-Body Warmth (160–420 Hz) + Crystal Clarity & Air Shelf (>2.2 kHz):
+            // Completely eliminates muffled/thin karaoke sound and keeps instrumentals lush & studio-present!
+            val bodyWarmth = if (freq in 140f..440f) 1f + 0.14f * s else 1f
             val clarityShelf = when {
-                freq < 1700f -> 1.0f
-                freq < 3800f -> 1.0f + ((freq - 1700f) / 2100f) * 0.22f * s
-                else -> 1.0f + (0.22f + 0.11f * airKeep) * s
+                freq < 1800f -> 1.0f
+                freq < 4200f -> 1.0f + ((freq - 1800f) / 2400f) * 0.24f * s
+                else -> 1.0f + (0.24f + 0.14f * airKeep) * s
             }
+            val instBodyGain = (1.0f + 0.16f * s)
 
             val targetSideGain = when (mode) {
                 KaraokeEngineMode.INSTRUMENTAL -> when {
-                    freq < subHz -> 1.0f // Full untouched stereo bass & kick
-                    freq in 220f..5600f -> (1f + s * (safeWidth - 1f) * 0.72f) * clarityShelf * sBleed * smoothSoloVocalRevDuck
-                    freq <= vocalHighHz -> (1f + s * (safeWidth - 1f) * 0.74f) * clarityShelf
-                    else -> (1f + s * (safeWidth - 1f) * 0.65f) * (1f + s * 0.24f * airKeep)
+                    freq < subHz -> 1.0f // Full untouched punchy stereo bass & kick
+                    freq <= vocalHighHz -> (1f + s * (safeWidth - 1f) * 0.78f) * instBodyGain * bodyWarmth * clarityShelf * sBleed
+                    else -> (1f + s * (safeWidth - 1f) * 0.72f) * instBodyGain * (1f + s * 0.28f * airKeep)
                 }
                 KaraokeEngineMode.GUIDE_VOCAL, KaraokeEngineMode.DUET_BALANCE -> 1f + s * (safeWidth - 1f) * 0.36f
                 KaraokeEngineMode.VOCAL_ISOLATE -> (1f - s * 0.97f).coerceIn(0.015f, 1f)
             }
-            // Asymmetric smooth attack/release prevents any flutter or robotic artifacts
-            val sideAlpha = if (targetSideGain < smoothSideMask[k]) 0.24f else 0.16f
+            // Ultra-smooth slow temporal tracking on Side prevents any pumping, flutter, or robotic artifacts
+            val sideAlpha = if (targetSideGain < smoothSideMask[k]) 0.16f else 0.12f
             smoothSideMask[k] += (targetSideGain - smoothSideMask[k]) * sideAlpha
 
             if (freq in lowMidHz..vocalHighHz) {
@@ -1086,7 +1092,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 }
                 else -> panHighEstimate
             }
-            val kAngle = PI * 0.25 + (bandPan * 0.5f).toDouble()
+            val kAngle = PI * 0.25 + bandPan.toDouble()
             val kRotC = cos(kAngle).toFloat()
             val kRotS = sin(kAngle).toFloat()
 

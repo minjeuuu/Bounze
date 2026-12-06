@@ -4319,7 +4319,7 @@ object LyricsTranslator {
         }
 
         val metaSig = if (enrichedContext.isEmpty) 0 else enrichedContext.hashCode()
-        val cacheKey = "v32_ultra_polyglot_shield|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
+        val cacheKey = "v33_armenian_zero_skip|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -4520,7 +4520,9 @@ object LyricsTranslator {
             }.awaitAll()
         }
 
-        // Guaranteed zero-skip final pass: any non-English line missing a translation gets an individual rescue call
+        // Guaranteed zero-skip final pass: any non-English line missing a translation gets a multi-tier rescue!
+        // CRITICAL FIX: For NON_LATIN_TRILINE (e.g. Armenian script), ALWAYS translate `plan.originalLine` (native script),
+        // NEVER send romanized Line 2 pronunciation (`line2Map`) with `sl=hy`!
         val missingTransPlans = linePlans.filter { plan ->
             !plan.detectedLang.equals(effectiveTarget, ignoreCase = true) &&
                 line3Map[plan.originalLine].isNullOrBlank()
@@ -4531,22 +4533,58 @@ object LyricsTranslator {
                 missingTransPlans.map { plan ->
                     async(Dispatchers.IO) {
                         sem.withPermit {
-                            val input = line2Map[plan.originalLine]?.takeIf { it.isNotBlank() } ?: plan.originalLine
-                            val rescue = decodeHtmlEntities(
-                                translateChunkFastRace(input, plan.detectedLang, effectiveTarget, expectedLineCount = 1)
+                            val primaryInput = if (plan.rule == LyricDisplayRule.ROMANIZED_NON_LATIN_TRILINE) {
+                                line2Map[plan.originalLine]?.takeIf { it.isNotBlank() } ?: plan.originalLine
+                            } else {
+                                plan.originalLine
+                            }
+                            val explicitSrc = plan.detectedLang.takeIf { it.isNotBlank() && !it.equals(effectiveTarget, true) } ?: "auto"
+                            var rescue = decodeHtmlEntities(
+                                translateChunkFastRace(primaryInput, explicitSrc, effectiveTarget, expectedLineCount = 1)
                                     ?.lines()?.firstOrNull()?.trim().orEmpty()
-                            ).ifBlank {
-                                decodeHtmlEntities(
+                            )
+                            if (rescue.isBlank() || TranslationQualityValidator.isSuspicious(
+                                    plan.originalLine, rescue, effectiveTarget, strongEnglishWords, ::hasNonLatinScript
+                                )
+                            ) {
+                                rescue = decodeHtmlEntities(
+                                    translateChunkFastRace(plan.originalLine, explicitSrc, effectiveTarget, expectedLineCount = 1)
+                                        ?.lines()?.firstOrNull()?.trim().orEmpty()
+                                )
+                            }
+                            if (rescue.isBlank() || TranslationQualityValidator.isSuspicious(
+                                    plan.originalLine, rescue, effectiveTarget, strongEnglishWords, ::hasNonLatinScript
+                                )
+                            ) {
+                                rescue = decodeHtmlEntities(
                                     translateChunkFastRace(plan.originalLine, "auto", effectiveTarget, expectedLineCount = 1)
                                         ?.lines()?.firstOrNull()?.trim().orEmpty()
                                 )
                             }
-                            if (rescue.isNotBlank() &&
-                                !TranslationQualityValidator.isSuspicious(
+                            if (rescue.isBlank() || TranslationQualityValidator.isSuspicious(
                                     plan.originalLine, rescue, effectiveTarget, strongEnglishWords, ::hasNonLatinScript
                                 )
                             ) {
-                                line3Map[plan.originalLine] = rescue
+                                val proRes = runCatching {
+                                    LyricsTranslatorProEngine.translateLineFast(primaryInput, effectiveTarget, explicitSrc)
+                                }.getOrNull()?.trim().orEmpty()
+                                if (proRes.isNotBlank() && !proRes.equals(primaryInput, ignoreCase = true) &&
+                                    !(effectiveTarget.startsWith("en", true) && hasNonLatinScript(proRes))
+                                ) {
+                                    rescue = decodeHtmlEntities(proRes)
+                                }
+                            }
+                            if (rescue.isNotBlank()) {
+                                val polished = if (effectiveTarget.startsWith("en", ignoreCase = true)) {
+                                    LyricsTranslatorProEngine.postProcessTranslation(plan.originalLine, rescue)
+                                } else {
+                                    rescue
+                                }
+                                if (polished.isNotBlank() &&
+                                    !(effectiveTarget.startsWith("en", true) && hasNonLatinScript(polished))
+                                ) {
+                                    line3Map[plan.originalLine] = polished
+                                }
                             }
                         }
                     }
@@ -4563,16 +4601,21 @@ object LyricsTranslator {
                     .replace('\n', ' ')
                     .replace("|||", "")
                     .trim()
-                val rawTrans = decodeHtmlEntities(line3Map[rawOrig].orEmpty())
+                val rawTransRaw = decodeHtmlEntities(line3Map[rawOrig].orEmpty())
                     .replace('\n', ' ')
                     .replace("|||", "")
                     .trim()
+                val rawTrans = if (rawTransRaw.isNotBlank() && effectiveTarget.startsWith("en", ignoreCase = true)) {
+                    LyricsTranslatorProEngine.postProcessTranslation(rawOrig, rawTransRaw)
+                } else {
+                    rawTransRaw
+                }
 
                 val cleanTrans = when {
                     rawTrans.isBlank() -> ""
                     hasNonLatinScript(rawTrans) && effectiveTarget.equals("en", ignoreCase = true) -> ""
-                    rawTrans.equals(rawLine2, ignoreCase = true) -> ""
-                    rawTrans.equals(rawOrig, ignoreCase = true) && effectiveTarget.equals("en", ignoreCase = true) -> ""
+                    rawTrans.equals(rawOrig, ignoreCase = true) && effectiveTarget.equals("en", ignoreCase = true) &&
+                        hasNonLatinScript(rawOrig) -> ""
                     else -> rawTrans
                 }
 
@@ -4944,8 +4987,20 @@ object LyricsTranslator {
                     ) {
                         candidate
                     } else {
-                        val rescue = translateChunkFastRace(origSlice[idx], "auto", targetLang, expectedLineCount = 1)
+                        // Retry with explicit language code (e.g. "hy" for Armenian!) FIRST, then "auto", then ProEngine!
+                        val rescueExplicit = translateChunkFastRace(slice[idx], effectiveApiSource, targetLang, expectedLineCount = 1)
                             ?.lines()?.firstOrNull()?.trim().orEmpty()
+                        val rescue = rescueExplicit.ifBlank {
+                            translateChunkFastRace(origSlice[idx], effectiveApiSource, targetLang, expectedLineCount = 1)
+                                ?.lines()?.firstOrNull()?.trim().orEmpty()
+                        }.ifBlank {
+                            translateChunkFastRace(origSlice[idx], "auto", targetLang, expectedLineCount = 1)
+                                ?.lines()?.firstOrNull()?.trim().orEmpty()
+                        }.ifBlank {
+                            runCatching {
+                                LyricsTranslatorProEngine.translateLineFast(slice[idx], targetLang, effectiveApiSource)
+                            }.getOrNull().orEmpty()
+                        }
                         decodeHtmlEntities(rescue)
                             .replace(Regex("""[\[\(【]\s*#?\s*\d+\s*#?\s*[\]\)】]"""), "")
                             .trim()
@@ -4963,7 +5018,7 @@ object LyricsTranslator {
 
     private fun parseAnchoredResponse(raw: String, expectedCount: Int): List<String>? {
         val slots = arrayOfNulls<String>(expectedCount)
-        val markerRegex = Regex("""[\[\(【]\s*#\s*(\d+)\s*#\s*[\]\)】]\s*""")
+        val markerRegex = Regex("""[\[\(【]\s*#?\s*(\d+)\s*#?\s*[\]\)】]\s*""")
         val matches = markerRegex.findAll(raw).toList()
         if (matches.size < expectedCount) return null
 

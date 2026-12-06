@@ -22,6 +22,7 @@ import androidx.compose.animation.slideInHorizontally
 import androidx.compose.animation.slideOutHorizontally
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,6 +58,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Pause
@@ -67,6 +69,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -83,6 +86,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.graphicsLayer
@@ -93,6 +97,8 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil.compose.AsyncImage
@@ -680,6 +686,22 @@ fun BounzeReplayStoryOverlay(
         }
     }
 
+    fun saveReplayToGallery(layout: ReplayShareLayout, animatedVideo: Boolean) {
+        if (isExporting) return
+        isExporting = true
+        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
+        scope.launch {
+            val res = if (animatedVideo) {
+                BounzeReplayStoryExporter.saveAnimatedClipToGalleryOnly(context, data)
+            } else {
+                BounzeReplayStoryExporter.saveImageToGalleryOnly(context, data, layout, cardIndex = slideIndex)
+            }
+            isExporting = false
+            val msg = res.getOrElse { "Save error: ${it.localizedMessage ?: "try again"}" }
+            Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+        }
+    }
+
     BounzeFullBleedDialog(
         onDismissRequest = onDismiss,
         lightStatusBarIcons = true
@@ -818,6 +840,40 @@ fun BounzeReplayStoryOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         if (packState == "STORY_OPEN" && slideIndex < totalSlides - 1) {
+                            // 1-tap Save current Replay Card PNG directly to Gallery
+                            Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .offset(x = 2.5.dp, y = 2.5.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF111111))
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(36.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFFCCFF00))
+                                        .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                                        .clickable(enabled = !isExporting) {
+                                            val quickLayout = when (slideIndex) {
+                                                2 -> ReplayShareLayout.RECEIPT_STRIP
+                                                3 -> ReplayShareLayout.BENTO_GRID
+                                                4, 5 -> ReplayShareLayout.AUDIO_DNA
+                                                else -> ReplayShareLayout.HOLO_CARD
+                                            }
+                                            saveReplayToGallery(quickLayout, animatedVideo = false)
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Download,
+                                        contentDescription = "Save Card to Gallery",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
                             Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
                                 Box(
                                     modifier = Modifier
@@ -934,6 +990,8 @@ fun BounzeReplayStoryOverlay(
                                     selectedLayout = selectedShareLayout,
                                     isExporting = isExporting,
                                     onSelectLayout = { selectedShareLayout = it },
+                                    onSavePng = { saveReplayToGallery(selectedShareLayout, animatedVideo = false) },
+                                    onSaveMp4 = { saveReplayToGallery(selectedShareLayout, animatedVideo = true) },
                                     onShareIgImage = { shareReplayToIg(selectedShareLayout, animatedVideo = false, preferIg = true) },
                                     onShareIgAnimated = { shareReplayToIg(selectedShareLayout, animatedVideo = true, preferIg = true) },
                                     onShareGeneric = { shareReplayToIg(selectedShareLayout, animatedVideo = false, preferIg = false) }
@@ -2066,38 +2124,70 @@ private fun WrappedShareFinaleSlide(
     selectedLayout: ReplayShareLayout,
     isExporting: Boolean,
     onSelectLayout: (ReplayShareLayout) -> Unit,
+    onSavePng: () -> Unit,
+    onSaveMp4: () -> Unit,
     onShareIgImage: () -> Unit,
     onShareIgAnimated: () -> Unit,
     onShareGeneric: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val context = LocalContext.current
+
+    // Live exact-render preview of the chosen 1080×1920 Neo-Brutalist export poster!
+    var previewBitmap by remember { mutableStateOf<android.graphics.Bitmap?>(null) }
+    LaunchedEffect(data, selectedLayout) {
+        val rendered = withContext(Dispatchers.Default) {
+            runCatching {
+                BounzeReplayStoryExporter.renderStoryBitmap(
+                    data = data,
+                    layout = selectedLayout,
+                    cardIndex = 0,
+                    width = 360,
+                    height = 640,
+                    context = context
+                )
+            }.getOrNull()
+        }
+        val old = previewBitmap
+        previewBitmap = rendered
+        if (old != null && old !== rendered) {
+            runCatching { if (!old.isRecycled) old.recycle() }
+        }
+    }
+    DisposableEffect(Unit) {
+        onDispose {
+            val bmp = previewBitmap
+            previewBitmap = null
+            if (bmp != null && !bmp.isRecycled) runCatching { bmp.recycle() }
+        }
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
             .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Column(verticalArrangement = Arrangement.spacedBy(5.dp)) {
             OrngPillBadge(text = theme.kicker, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
             Text(
-                text = "Flex Your ${data.yearLabel} Sound",
-                style = MaterialTheme.typography.headlineMedium.copy(
+                text = "Save & Flex Your ${data.yearLabel} Sound",
+                style = MaterialTheme.typography.headlineSmall.copy(
                     fontFamily = tokens.displayFont,
                     fontWeight = FontWeight.Black
                 ),
                 color = Color(0xFF111111)
             )
             Text(
-                text = "Pick a 1080×1920 Neo-Brutal print layout or export a 30fps animated MP4 straight to Gallery & Instagram Stories.",
+                text = "Save high-res 1080×1920 posters or 30fps animated MP4 straight to Gallery, or share to Instagram Stories.",
                 style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                 color = Color(0xFF1F2433)
             )
         }
 
         // 4 Solid Neo-Brutal Layout Selector Keycaps
-        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(7.dp), verticalArrangement = Arrangement.spacedBy(7.dp)) {
             ReplayShareLayout.entries.forEach { layout ->
                 val selected = layout == selectedLayout
                 Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
@@ -2108,111 +2198,163 @@ private fun WrappedShareFinaleSlide(
                             .background(if (selected) Color(0xFFCCFF00) else Color(0xFFFFFBF0))
                             .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
                             .bouncyClick { onSelectLayout(layout) }
-                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                            .padding(horizontal = 11.dp, vertical = 7.dp)
                     ) {
                         Text(
                             text = layout.label,
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
             }
         }
 
-        // Pure Neo-Brutal Poster Preview Card + Real QR Code + Code-128B Barcode (Hard 6dp Ink Shadow!)
+        // Live 9:16 Rendered Poster Preview + Scannable Metadata Card (adapts cleanly to every screen size)
         Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
             Box(modifier = Modifier.matchParentSize().offset(x = 6.dp, y = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF111111)))
-            Column(
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(20.dp))
                     .background(Color(0xFFFFFBF0))
                     .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(12.dp)
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                Box(
+                    modifier = Modifier
+                        .width(104.dp)
+                        .aspectRatio(9f / 16f)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF111111))
+                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        OrngPillBadge(text = selectedLayout.tag, bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
-                        Text(
-                            text = data.personaTitle,
-                            style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
+                    val bmp = previewBitmap
+                    if (bmp != null && !bmp.isRecycled) {
+                        Image(
+                            bitmap = bmp.asImageBitmap(),
+                            contentDescription = "${selectedLayout.label} Preview",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier.fillMaxSize()
                         )
-                        Text(
-                            text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS · ${data.uniqueArtists} ARTISTS",
-                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF334155)
-                        )
+                    } else {
+                        BounzeMascotCanvas(mood = BounzyMood.CELEBRATE, modifier = Modifier.size(44.dp))
                     }
-                    RealQrCodeMatrix(
-                        payload = "BOUNZE! Replay ${data.yearLabel} | ${data.personaTitle} | ${data.totalMinutes}m",
-                        modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(8.dp))
-                            .border(2.dp, Color(0xFF111111), RoundedCornerShape(8.dp)),
-                        darkColor = Color(0xFF111111),
-                        lightColor = Color.White
-                    )
                 }
 
-                RealCode128Barcode(
-                    payload = "BNZ-REPLAY-${data.yearLabel}",
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(6.dp))
-                        .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(6.dp)),
-                    barColor = Color(0xFF111111),
-                    backgroundColor = Color.White,
-                    maxChars = 18
-                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                    OrngPillBadge(text = "${selectedLayout.tag} · 1080×1920", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                    Text(
+                        text = data.personaTitle,
+                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                        color = Color(0xFF111111),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS · ${data.uniqueArtists} ARTISTS",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                        color = Color(0xFF334155),
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    RealCode128Barcode(
+                        payload = "BNZ-REPLAY-${data.yearLabel}",
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(28.dp)
+                            .clip(RoundedCornerShape(6.dp))
+                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(6.dp)),
+                        barColor = Color(0xFF111111),
+                        backgroundColor = Color.White,
+                        maxChars = 16
+                    )
+                }
             }
         }
 
-        // Export Buttons
-        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        // Direct 1-Tap Save to Gallery Row (PNG + 30fps MP4) + Social Story Share Row
+        Column(verticalArrangement = Arrangement.spacedBy(9.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
+                BrutalMechanicalButton(
+                    onClick = onSavePng,
+                    containerColor = Color(0xFFCCFF00),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        Text(
+                            text = if (isExporting) "SAVING…" else "SAVE PNG",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                BrutalMechanicalButton(
+                    onClick = onSaveMp4,
+                    containerColor = Color(0xFFFFD84D),
+                    modifier = Modifier.weight(1f),
+                    contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                        Text(
+                            text = if (isExporting) "ENCODING…" else "SAVE MP4",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+            }
+
             BrutalMechanicalButton(
                 onClick = onShareIgImage,
                 containerColor = Color(0xFFFF9DE2),
                 modifier = Modifier.fillMaxWidth(),
-                contentPadding = PaddingValues(vertical = 13.dp)
+                contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp)
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(7.dp)) {
                     if (isExporting) {
-                        BounzeMascotCanvas(mood = BounzyMood.RUNNING, modifier = Modifier.size(22.dp))
+                        BounzeMascotCanvas(mood = BounzyMood.RUNNING, modifier = Modifier.size(20.dp))
                     } else {
-                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
                     }
                     Text(
                         text = if (isExporting) "EXPORTING STORY…" else "SHARE ${selectedLayout.label} TO IG STORY",
-                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                         color = Color(0xFF111111),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(9.dp)) {
                 BrutalMechanicalButton(
                     onClick = onShareIgAnimated,
-                    containerColor = Color(0xFFCCFF00),
-                    modifier = Modifier.weight(1.3f),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    containerColor = Color(0xFFC7B8FF),
+                    modifier = Modifier.weight(1.2f),
+                    contentPadding = PaddingValues(vertical = 11.dp, horizontal = 8.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                        Icon(Icons.Rounded.Movie, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                         Text(
-                            text = "ANIMATED MP4",
+                            text = "SHARE MP4",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                            color = Color(0xFF111111)
+                            color = Color(0xFF111111),
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                 }
@@ -2220,12 +2362,14 @@ private fun WrappedShareFinaleSlide(
                     onClick = onShareGeneric,
                     containerColor = Color(0xFF7CD4FF),
                     modifier = Modifier.weight(1f),
-                    contentPadding = PaddingValues(vertical = 12.dp)
+                    contentPadding = PaddingValues(vertical = 11.dp, horizontal = 8.dp)
                 ) {
                     Text(
                         text = "SHARE SHEET",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                        color = Color(0xFF111111)
+                        color = Color(0xFF111111),
+                        maxLines = 1,
+                        softWrap = false
                     )
                 }
             }

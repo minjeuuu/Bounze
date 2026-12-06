@@ -1665,7 +1665,7 @@ fun PlayerTabScreen(
                                     settings.playbackSpeed <= 0.88f ||
                                     settings.playbackSpeed >= 1.18f
                                 val lyricChanged = combinedActiveLyric != lastMoodLyric && combinedActiveLyric.isNotBlank()
-                                val minHoldMs = if (lyricChanged) 1800L else 3200L
+                                val minHoldMs = if (lyricChanged) 2800L else 4800L
                                 if (candidateMood != stableMood) {
                                     if (isImmediateEvent || (now - lastMoodSwitchMs) >= minHoldMs) {
                                         stableMood = candidateMood
@@ -1789,6 +1789,7 @@ fun PlayerTabScreen(
                                     mood = reactiveMood,
                                     accentColor = tokens.palette.accent,
                                     secondaryColor = Color(0xFFFF9DE2),
+                                    stableBodyColor = true,
                                     modifier = Modifier
                                         .size(48.dp)
                                         .graphicsLayer {
