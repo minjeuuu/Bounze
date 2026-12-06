@@ -2313,7 +2313,7 @@ object BounzeOnlineService {
             knownVideoId
         } else {
             val q = listOf(cleanArtist, cleanTitle, "Provided to YouTube").filter { it.isNotBlank() }.joinToString(" ")
-            val results = YouTubeMusicService.searchSongs(q, videosOnly = false)
+            val results = YouTubeMusicService.searchMusic(q, videosOnly = false)
             val normT = normalizeUnicodeMatch(cleanTitle)
             val normA = normalizeUnicodeMatch(cleanArtist)
             results.firstOrNull { cand ->
