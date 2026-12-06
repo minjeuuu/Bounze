@@ -81,11 +81,15 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.TransformOrigin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.rotate
@@ -581,6 +585,8 @@ fun BounzeReplayStoryOverlay(
     // PACK_SEALED -> PACK_RIPPING -> STORY_OPEN
     var packState by remember { mutableStateOf("PACK_SEALED") }
     var tearProgress by remember { mutableFloatStateOf(0f) }
+    val ripAnim = remember { Animatable(0f) }
+    val burstAnim = remember { Animatable(0f) }
     var slideIndex by remember { mutableIntStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
     var slideProgress by remember { mutableFloatStateOf(0f) }
@@ -646,8 +652,23 @@ fun BounzeReplayStoryOverlay(
         packState = "PACK_RIPPING"
         runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
         scope.launch {
+            val startRip = tearProgress.coerceIn(0f, 0.95f)
+            ripAnim.snapTo(startRip)
+            burstAnim.snapTo(0f)
+            // Phase 1: Real tactile left-to-right foil seam tearing with micro haptic ticks!
+            val tearDuration = ((1f - startRip) * 420f).toInt().coerceIn(140, 420)
+            launch {
+                val ticks = 4
+                for (t in 1..ticks) {
+                    delay((tearDuration / (ticks + 1)).toLong().coerceAtLeast(35L))
+                    runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                }
+            }
+            ripAnim.animateTo(1f, tween(durationMillis = tearDuration, easing = FastOutSlowInEasing))
             tearProgress = 1f
-            delay(500L)
+            runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
+            // Phase 2: Torn foil top strip flings away + golden light rays + confetti burst + inner card rises!
+            burstAnim.animateTo(1f, tween(durationMillis = 520, easing = FastOutSlowInEasing))
             packState = "STORY_OPEN"
             slideIndex = 0
         }
@@ -660,6 +681,10 @@ fun BounzeReplayStoryOverlay(
         } else {
             packState = "PACK_SEALED"
             tearProgress = 0f
+            scope.launch {
+                ripAnim.snapTo(0f)
+                burstAnim.snapTo(0f)
+            }
         }
     }
 
@@ -950,16 +975,24 @@ fun BounzeReplayStoryOverlay(
                     contentAlignment = Alignment.Center
                 ) {
                     if (packState != "STORY_OPEN") {
+                        val effectiveTear = if (packState == "PACK_RIPPING") ripAnim.value else tearProgress
                         WrappedBoosterPackIntro(
                             data = data,
                             periodSpec = periodSpec,
                             wavePhase = wavePhase,
                             floatBob = floatBob,
-                            tearProgress = tearProgress,
+                            tearProgress = effectiveTear,
+                            burstProgress = if (packState == "PACK_RIPPING") burstAnim.value else 0f,
                             isRipping = packState == "PACK_RIPPING",
                             onDragTear = { delta ->
-                                tearProgress = (tearProgress + delta).coerceIn(0f, 1f)
-                                if (tearProgress >= 0.60f) triggerPackRip()
+                                if (packState == "PACK_SEALED") {
+                                    val next = (tearProgress + delta).coerceIn(0f, 1f)
+                                    if (kotlin.math.floor((next * 8f).toDouble()) > kotlin.math.floor((tearProgress * 8f).toDouble())) {
+                                        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+                                    }
+                                    tearProgress = next
+                                    if (tearProgress >= 0.62f) triggerPackRip()
+                                }
                             },
                             onTapOpen = { triggerPackRip() }
                         )
@@ -1015,21 +1048,30 @@ private fun WrappedBoosterPackIntro(
     wavePhase: Float,
     floatBob: Float,
     tearProgress: Float,
+    burstProgress: Float = 0f,
     isRipping: Boolean,
     onDragTear: (Float) -> Unit,
     onTapOpen: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
-    val lidOffsetY by animateFloatAsState(
-        targetValue = if (isRipping) -160f else 0f,
-        animationSpec = spring(dampingRatio = 0.62f, stiffness = Spring.StiffnessMediumLow),
-        label = "pack_lid_rip"
-    )
-    val packScale by animateFloatAsState(
-        targetValue = if (isRipping) 1.08f else 1f,
-        animationSpec = spring(dampingRatio = 0.5f, stiffness = Spring.StiffnessMedium),
-        label = "pack_scale"
-    )
+    val tear = tearProgress.coerceIn(0f, 1f)
+    val burst = burstProgress.coerceIn(0f, 1f)
+    // Tactile horizontal micro-vibration while foil seam is actively tearing
+    val tearShakeDp = if (tear in 0.04f..0.98f) sin(tear * 42f) * 3.2f else 0f
+    // Lower foil pouch drops & fades gently once the inner story card shoots upward
+    val pouchDropDp = burst * 54f
+    val pouchAlpha = (1f - (burst - 0.35f).coerceAtLeast(0f) * 1.45f).coerceIn(0f, 1f)
+    // Inner glowing Replay Story Card peeks out during tearing and rises triumphantly on burst!
+    val innerCardRiseDp = if (tear > 0.15f) {
+        val peek = ((tear - 0.15f) / 0.85f).coerceIn(0f, 1f) * 26f
+        peek + burst * 92f
+    } else 0f
+    val innerCardScale = 0.92f + tear * 0.06f + burst * 0.08f
+    // Detached top foil tear-strip peels back around right hinge while tearing, then flings & spins away!
+    val lidRotateDeg = -(tear * 24f) - (burst * 46f)
+    val lidOffsetY = -(tear * 18f) - (burst * 175f)
+    val lidOffsetX = (tear * 8f) + (burst * 62f)
+    val lidAlpha = (1f - (burst * 1.25f)).coerceIn(0f, 1f)
 
     Column(
         modifier = Modifier
@@ -1056,74 +1098,167 @@ private fun WrappedBoosterPackIntro(
             )
         }
 
-        // Solid Neo-Brutalist Collector Booster Pack (Distinct Theme Per Period — ZERO Glass!)
+        // UNCLIPPED PHYSICAL BOOSTER PACK STAGE (Allows top foil strip to peel/fly & inner card + confetti to burst out!)
         Box(
             modifier = Modifier
-                .widthIn(max = 306.dp)
-                .fillMaxWidth(0.84f)
-                .height(392.dp)
-                .offset(y = floatBob.dp)
-                .graphicsLayer {
-                    scaleX = packScale
-                    scaleY = packScale
-                }
-                .clickable(onClick = onTapOpen)
+                .widthIn(max = 324.dp)
+                .fillMaxWidth(0.88f)
+                .height(424.dp)
+                .offset(x = tearShakeDp.dp, y = (if (isRipping) 0f else floatBob).dp)
+                .clickable(enabled = !isRipping, onClick = onTapOpen),
+            contentAlignment = Alignment.Center
         ) {
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .offset(x = 8.dp, y = 8.dp)
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFF111111))
-            )
+            // LAYER 0: Explosive Golden Sunburst Light Rays & Neo-Brutalist Confetti Bursting from the Tear Gap!
+            if (tear > 0.08f || burst > 0f) {
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val seamY = 74.dp.toPx()
+                    val ripTipX = size.width * (0.08f + tear * 0.84f)
+                    val rayEnergy = (tear * 0.45f + burst * 0.95f).coerceIn(0f, 1f)
 
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xFFFFFBF0))
-                    .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(24.dp))
-            ) {
-                // Rip-open top strip
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(54.dp)
-                        .offset(y = lidOffsetY.dp)
-                        .background(Color(0xFF111111))
-                        .pointerInput(Unit) {
-                            detectHorizontalDragGestures { _, dragAmount ->
-                                if (dragAmount > 0f) onDragTear(dragAmount / 220f)
+                    // Radiant upward fan rays shooting from torn seam
+                    val rayCount = 11
+                    val rayColors = listOf(Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFFFFFBF0), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
+                    for (r in 0 until rayCount) {
+                        val frac = (r.toFloat() / (rayCount - 1)) - 0.5f
+                        val angleRad = (-PI * 0.5) + frac * PI * 0.88
+                        val len = (56.dp.toPx() + burst * 180.dp.toPx()) * (0.75f + (r % 3) * 0.14f) * rayEnergy
+                        val spread = 0.065 + burst * 0.045
+                        val originX = if (burst > 0.02f) size.width * 0.5f else ripTipX
+                        val p = Path().apply {
+                            moveTo(originX, seamY)
+                            lineTo(originX + (cos(angleRad - spread) * len).toFloat(), seamY + (sin(angleRad - spread) * len).toFloat())
+                            lineTo(originX + (cos(angleRad + spread) * len).toFloat(), seamY + (sin(angleRad + spread) * len).toFloat())
+                            close()
+                        }
+                        drawPath(p, color = rayColors[r % rayColors.size].copy(alpha = (0.85f * (1f - burst * 0.55f)).coerceIn(0f, 0.9f)))
+                    }
+
+                    // Active tearing spark & flying foil shreds right at the tearing tip!
+                    if (tear in 0.05f..0.99f && burst < 0.25f) {
+                        for (sp in 0..5) {
+                            val spAng = -PI * (0.15 + sp * 0.14) + sin(tear * 24f + sp) * 0.2f
+                            val dist = (10.dp.toPx() + ((tear * 90f + sp * 17f) % 28f).dp.toPx())
+                            val sx = ripTipX + (cos(spAng) * dist).toFloat()
+                            val sy = seamY + (sin(spAng) * dist).toFloat()
+                            drawCircle(Color(0xFF111111), radius = 4.2.dp.toPx(), center = Offset(sx, sy))
+                            drawCircle(if (sp % 2 == 0) Color(0xFFFFD84D) else Color(0xFFCCFF00), radius = 2.8.dp.toPx(), center = Offset(sx, sy))
+                        }
+                    }
+
+                    // 18 Neo-Brutalist Confetti Stars, Diamonds & Paper Shreds erupting on full rip!
+                    if (burst > 0.01f) {
+                        val confettiCols = listOf(Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFFFFFBF0))
+                        for (i in 0 until 18) {
+                            val seedAngle = -PI * (0.08 + (i / 17.0) * 0.84)
+                            val speed = (115f + (i % 5) * 34f).dp.toPx()
+                            val gravity = 140.dp.toPx() * burst * burst
+                            val cx = size.width * 0.5f + (cos(seedAngle) * speed * burst).toFloat()
+                            val cy = seamY + (sin(seedAngle) * speed * burst).toFloat() + gravity
+                            val sz = (6.5f + (i % 3) * 2.5f).dp.toPx() * (1f - burst * 0.35f)
+                            val col = confettiCols[i % confettiCols.size]
+                            val alpha = (1f - (burst - 0.55f).coerceAtLeast(0f) * 2.2f).coerceIn(0f, 1f)
+                            if (i % 2 == 0) {
+                                val diamond = Path().apply {
+                                    moveTo(cx, cy - sz)
+                                    lineTo(cx + sz * 0.85f, cy)
+                                    lineTo(cx, cy + sz)
+                                    lineTo(cx - sz * 0.85f, cy)
+                                    close()
+                                }
+                                drawPath(diamond, col.copy(alpha = alpha))
+                                drawPath(diamond, Color(0xFF111111).copy(alpha = alpha), style = Stroke(1.8.dp.toPx()))
+                            } else {
+                                drawRoundRect(
+                                    color = col.copy(alpha = alpha),
+                                    topLeft = Offset(cx - sz, cy - sz * 0.5f),
+                                    size = Size(sz * 2f, sz),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFF111111).copy(alpha = alpha),
+                                    topLeft = Offset(cx - sz, cy - sz * 0.5f),
+                                    size = Size(sz * 2f, sz),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                                    style = Stroke(1.6.dp.toPx())
+                                )
                             }
                         }
-                        .padding(horizontal = 14.dp),
-                    contentAlignment = Alignment.Center
+                    }
+                }
+            }
+
+            // LAYER 1: Inner Holo Collector Story Card sliding UP out of the torn Booster Pack!
+            if (tear > 0.12f || burst > 0f) {
+                Box(
+                    modifier = Modifier
+                        .width(256.dp)
+                        .height(326.dp)
+                        .offset(y = (-innerCardRiseDp + 14f).dp)
+                        .graphicsLayer {
+                            scaleX = innerCardScale
+                            scaleY = innerCardScale
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(
+                            Brush.linearGradient(
+                                listOf(Color(0xFFFFD84D), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2))
+                            )
+                        )
+                        .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                        .padding(14.dp),
+                    contentAlignment = Alignment.TopCenter
                 ) {
-                    Canvas(modifier = Modifier.fillMaxSize()) {
-                        drawLine(
-                            color = periodSpec.headerPillInk,
-                            start = Offset(0f, size.height - 3.dp.toPx()),
-                            end = Offset(size.width * tearProgress.coerceAtLeast(0.18f), size.height - 3.dp.toPx()),
-                            strokeWidth = 4.dp.toPx()
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OrngPillBadge(text = "★ ${data.yearLabel} REPLAY UNLOCKED", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                        Text(
+                            text = data.personaTitle.uppercase(Locale.US),
+                            style = MaterialTheme.typography.titleMedium.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = Color(0xFF111111),
+                            textAlign = TextAlign.Center,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
                         )
                     }
-                    Text(
-                        text = if (isRipping) "UNPACKING ${data.periodLabel}…" else "SLIDE OR TAP TO UNPACK →",
-                        style = MaterialTheme.typography.labelSmall.copy(
-                            fontFamily = tokens.monoFont,
-                            fontWeight = FontWeight.Black,
-                            letterSpacing = 1.sp
-                        ),
-                        color = periodSpec.headerPillInk,
-                        maxLines = 1
-                    )
                 }
+            }
 
+            // LAYER 2: Lower Booster Pack Pouch Body (Jagged Torn Top Edge + Crimped Foil Bottom!)
+            Box(
+                modifier = Modifier
+                    .width(292.dp)
+                    .height(332.dp)
+                    .align(Alignment.BottomCenter)
+                    .offset(y = (-12f + pouchDropDp).dp)
+                    .graphicsLayer { alpha = pouchAlpha }
+            ) {
+                // Hard offset ink drop shadow for lower pouch
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .offset(x = 8.dp, y = 8.dp)
+                        .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
+                        .background(Color(0xFF111111))
+                )
+
+                // Pouch body
                 Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .fillMaxWidth()
-                        .padding(18.dp),
+                        .fillMaxSize()
+                        .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
+                        .background(Color(0xFFFFFBF0))
+                        .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
+                        .padding(horizontal = 18.dp, vertical = 18.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -1137,17 +1272,17 @@ private fun WrappedBoosterPackIntro(
 
                     Box(
                         modifier = Modifier
-                            .size(156.dp)
+                            .size(152.dp)
                             .clip(RoundedCornerShape(32.dp))
                             .background(periodSpec.packHeroBg)
                             .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(32.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         BounzeMascotCanvas(
-                            mood = if (isRipping) periodSpec.packMascotRip else periodSpec.packMascotIdle,
+                            mood = if (isRipping || tear > 0.2f) periodSpec.packMascotRip else periodSpec.packMascotIdle,
                             accentColor = periodSpec.packBackdrop,
                             secondaryColor = periodSpec.packBadgeB,
-                            modifier = Modifier.size(126.dp)
+                            modifier = Modifier.size(124.dp)
                         )
                     }
 
@@ -1170,6 +1305,120 @@ private fun WrappedBoosterPackIntro(
                         )
                     }
                 }
+
+                // Real jagged torn paper/foil teeth drawn right along the top torn rim of the lower pouch!
+                Canvas(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(14.dp)
+                        .align(Alignment.TopCenter)
+                        .offset(y = (-6).dp)
+                ) {
+                    val teeth = 18
+                    val tw = size.width / teeth
+                    val toothH = 8.dp.toPx()
+                    val tornPath = Path().apply {
+                        moveTo(0f, size.height)
+                        for (i in 0 until teeth) {
+                            val x0 = i * tw
+                            val xMid = x0 + tw * 0.5f
+                            val x1 = x0 + tw
+                            val revealed = (xMid / size.width) <= tear.coerceAtLeast(0.02f)
+                            val peakY = if (revealed) (size.height - toothH) else (size.height - 2.dp.toPx())
+                            lineTo(xMid, peakY)
+                            lineTo(x1, size.height)
+                        }
+                        close()
+                    }
+                    drawPath(tornPath, Color(0xFFFFFBF0))
+                    drawPath(tornPath, Color(0xFF111111), style = Stroke(width = 2.4.dp.toPx(), join = StrokeJoin.Miter))
+                }
+            }
+
+            // LAYER 3: Peeling & Flying Top Foil Tear-Strip (UNCLIPPED! Physically hinges & rips off!)
+            Box(
+                modifier = Modifier
+                    .width(292.dp)
+                    .height(64.dp)
+                    .align(Alignment.TopCenter)
+                    .offset(x = lidOffsetX.dp, y = (16f + lidOffsetY).dp)
+                    .graphicsLayer {
+                        rotationZ = lidRotateDeg
+                        transformOrigin = TransformOrigin(0.95f, 1.0f)
+                        alpha = lidAlpha
+                    }
+                    .pointerInput(isRipping) {
+                        detectHorizontalDragGestures { _, dragAmount ->
+                            if (!isRipping && dragAmount > 0f) onDragTear(dragAmount / 240f)
+                        }
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                // Hard drop shadow + foil strip with real serrated bottom tear edge!
+                Canvas(modifier = Modifier.fillMaxSize()) {
+                    val teeth = 18
+                    val tw = size.width / teeth
+                    val toothH = 7.dp.toPx()
+                    val r = 20.dp.toPx()
+
+                    fun buildTopStripPath(dx: Float, dy: Float): Path = Path().apply {
+                        moveTo(dx, r + dy)
+                        quadraticTo(dx, dy, r + dx, dy)
+                        lineTo(size.width - r + dx, dy)
+                        quadraticTo(size.width + dx, dy, size.width + dx, r + dy)
+                        lineTo(size.width + dx, size.height - toothH + dy)
+                        for (i in (teeth - 1) downTo 0) {
+                            val x1 = (i + 1) * tw
+                            val xMid = i * tw + tw * 0.5f
+                            val x0 = i * tw
+                            lineTo(xMid + dx, size.height + dy)
+                            lineTo(x0 + dx, size.height - toothH + dy)
+                        }
+                        close()
+                    }
+
+                    // Offset shadow
+                    drawPath(buildTopStripPath(6.dp.toPx(), 5.dp.toPx()), Color(0xFF111111).copy(alpha = 0.85f))
+                    // Foil black top strip
+                    drawPath(buildTopStripPath(0f, 0f), Color(0xFF111111))
+                    // Diagonal metallic foil sheen stripes
+                    for (st in 0..5) {
+                        val sx = size.width * (0.12f + st * 0.16f)
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.14f),
+                            start = Offset(sx, 6.dp.toPx()),
+                            end = Offset(sx - 18.dp.toPx(), size.height - 10.dp.toPx()),
+                            strokeWidth = 5.dp.toPx()
+                        )
+                    }
+                    // Active glowing rip-seam indicator along the serrated bottom!
+                    val ripW = size.width * tear.coerceAtLeast(0.14f)
+                    drawLine(
+                        color = periodSpec.headerPillInk,
+                        start = Offset(6.dp.toPx(), size.height - 6.dp.toPx()),
+                        end = Offset(ripW.coerceAtMost(size.width - 6.dp.toPx()), size.height - 6.dp.toPx()),
+                        strokeWidth = 3.8.dp.toPx(),
+                        cap = StrokeCap.Round
+                    )
+                    // Bright metallic pull-tab notch on the left!
+                    drawCircle(periodSpec.headerPillInk, radius = 5.5.dp.toPx(), center = Offset(14.dp.toPx(), size.height * 0.45f))
+                }
+
+                Text(
+                    text = when {
+                        isRipping -> "RIPPING OPEN…"
+                        tear > 0.12f -> "KEEP SLIDING → ${(tear * 100).toInt()}%"
+                        else -> "SLIDE TO TEAR OPEN →"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 1.sp
+                    ),
+                    color = periodSpec.headerPillInk,
+                    maxLines = 1,
+                    modifier = Modifier.padding(bottom = 6.dp, start = 14.dp)
+                )
             }
         }
 

@@ -136,7 +136,10 @@ import androidx.media3.datasource.DataSource
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.HttpDataSource
+import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.audio.AudioSink
+import androidx.media3.exoplayer.audio.DefaultAudioSink
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.source.ProgressiveMediaSource
@@ -147,6 +150,7 @@ import androidx.media3.exoplayer.upstream.LoadErrorHandlingPolicy
 import coil.compose.AsyncImage
 import com.example.orng.audio.StreamPlaybackModeController
 import com.example.orng.audio.StreamRecoveryAction
+import com.example.orng.audio.VideoAudioTelemetryProcessor
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -2419,7 +2423,22 @@ fun AdFreeYouTubeVideoStage(
     }
 
     val exoPlayer = remember(context) {
-        ExoPlayer.Builder(context)
+        val videoTelemetryTap = VideoAudioTelemetryProcessor()
+        val videoRenderersFactory = object : DefaultRenderersFactory(context) {
+            override fun buildAudioSink(
+                context: Context,
+                enableFloatOutput: Boolean,
+                enableAudioTrackPlaybackParams: Boolean
+            ): AudioSink {
+                return DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(enableFloatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessors(arrayOf(videoTelemetryTap))
+                    .build()
+            }
+        }.setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+
+        ExoPlayer.Builder(context, videoRenderersFactory)
             .setTrackSelector(highResTrackSelector)
             .setLoadControl(StreamPlaybackModeController.buildSmoothVideoLoadControl())
             .setAudioAttributes(
@@ -3118,7 +3137,7 @@ fun AdFreeYouTubeVideoStage(
             bufferedMs = exoPlayer.bufferedPosition.coerceAtLeast(0L)
             val dur = exoPlayer.duration
             if (dur > 0L) durationMs = dur
-            delay(80L)
+            delay(24L)
         }
     }
 

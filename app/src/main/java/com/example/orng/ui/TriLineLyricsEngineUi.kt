@@ -1371,7 +1371,7 @@ fun RadioTriLineLyricsCard(
     var radioSyncAnchorSongMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
     var radioSyncAnchorWallMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(System.currentTimeMillis()) }
     var radioAutoScrollOn by remember(songTitle, songArtist, lrcText) { mutableStateOf(bundle.parsed.isSynced) }
-    var radioDriftOffsetMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(220L) }
+    var radioDriftOffsetMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
     var radioClockMs by remember(songTitle, songArtist, lrcText) { mutableLongStateOf(0L) }
 
     fun triggerRadioPositionRescan() {
@@ -1398,7 +1398,7 @@ fun RadioTriLineLyricsCard(
                         (radioSyncAnchorSongMs + (nowWall - radioSyncAnchorWallMs)).coerceAtLeast(0L)
                     } else -1L
                     // Continuously apply verified lock updates & smooth drift refinements instead of freezing!
-                    if (!hasAutoLockedRadio || kotlin.math.abs(lock.estimatedSongMs - currentProjected) >= 240L) {
+                    if (!hasAutoLockedRadio || kotlin.math.abs(lock.estimatedSongMs - currentProjected) >= 180L) {
                         hasAutoLockedRadio = true
                         radioSyncAnchorSongMs = lock.estimatedSongMs
                         radioSyncAnchorWallMs = nowWall
@@ -1420,7 +1420,7 @@ fun RadioTriLineLyricsCard(
                 val elapsed = (System.currentTimeMillis() - radioSyncAnchorWallMs).coerceAtLeast(0L)
                 radioClockMs = (radioSyncAnchorSongMs + elapsed + radioDriftOffsetMs).coerceAtLeast(0L)
             }
-            delay(45L)
+            delay(25L)
         }
     }
 

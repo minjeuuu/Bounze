@@ -412,6 +412,7 @@ fun PlayerTabScreen(
     onSetAppWideVisualizer: (Boolean) -> Unit = {},
     onSetAppWideVisualizerOpacity: (Float) -> Unit = {},
     isInPipMode: Boolean = false,
+    onSwitchToOfficialAudio: (Long) -> Unit = {},
     onShowToast: (String) -> Unit
 ) {
     val tokens = LocalOrngTokens.current
@@ -638,19 +639,13 @@ fun PlayerTabScreen(
     val playerRadioDetector = remember(safeTrackId, safeLrcText) { com.example.orng.lyrics.RadioSongPositionDetector() }
     var radioAnchorSongMs by remember(safeTrackId, safeLrcText) {
         val busAnchor = if (isRadioStream && liveRadioLyrics.anchorSongMs > 0L) liveRadioLyrics.anchorSongMs else 0L
-        mutableLongStateOf(
-            when {
-                busAnchor > 0L -> busAnchor
-                isRadioStream && playback.positionMs in 1L..240_000L -> playback.positionMs
-                else -> 1L
-            }
-        )
+        mutableLongStateOf(busAnchor)
     }
     var radioAnchorWallMs by remember(safeTrackId, safeLrcText) {
         mutableLongStateOf(if (isRadioStream && liveRadioLyrics.anchorWallMs > 0L) liveRadioLyrics.anchorWallMs else System.currentTimeMillis())
     }
     var radioAutoSyncOn by remember(safeTrackId, safeLrcText) { mutableStateOf(isRadioStream && triLineBundle.parsed.isSynced) }
-    var radioDriftMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(180L) }
+    var radioDriftMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
     var radioLiveClockMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
     var radioLockedByAudio by remember(safeTrackId, safeLrcText) { mutableStateOf(isRadioStream && liveRadioLyrics.isAudioLocked) }
 
@@ -658,16 +653,15 @@ fun PlayerTabScreen(
         if (mode == "VIDEO") {
             videoSessionActive = true
         } else if (mode == "DECK") {
+            val wasVideo = videoSessionActive
             videoSessionActive = false
+            if (wasVideo) {
+                onSwitchToOfficialAudio(videoLivePosMs)
+            }
         }
     }
 
     LaunchedEffect(isRadioStream, radioAutoSyncOn, triLineBundle, playback.isPlaying) {
-        if (isRadioStream && triLineBundle.parsed.isSynced && radioAnchorSongMs <= 1L) {
-            val firstLineTs = triLineBundle.parsed.lines.firstOrNull()?.timestampMs
-            radioAnchorSongMs = if (firstLineTs != null) firstLineTs.coerceAtMost(12_000L) else 1L
-            radioAnchorWallMs = System.currentTimeMillis()
-        }
         while (isActive && isRadioStream && radioAutoSyncOn && playback.isPlaying) {
             if (triLineBundle.parsed.isSynced) {
                 val lock = playerRadioDetector.feedAndDetect(
@@ -678,16 +672,18 @@ fun PlayerTabScreen(
                 if (lock.isLocked && lock.estimatedSongMs > 0L) {
                     val nowWall = System.currentTimeMillis()
                     val proj = if (radioLockedByAudio) (radioAnchorSongMs + (nowWall - radioAnchorWallMs)) else -1L
-                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 240L) {
+                    if (!radioLockedByAudio || kotlin.math.abs(lock.estimatedSongMs - proj) >= 180L) {
                         radioLockedByAudio = true
                         radioAnchorSongMs = lock.estimatedSongMs
                         radioAnchorWallMs = nowWall
                     }
                 }
             }
-            val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
-            radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
-            delay(40L)
+            if (radioLockedByAudio && radioAnchorSongMs > 0L) {
+                val elapsed = (System.currentTimeMillis() - radioAnchorWallMs).coerceAtLeast(0L)
+                radioLiveClockMs = (radioAnchorSongMs + elapsed + radioDriftMs).coerceAtLeast(0L)
+            }
+            delay(25L)
         }
     }
 
@@ -752,11 +748,10 @@ fun PlayerTabScreen(
             }
             liveSmoothLyricPosMs = smoothPosMs
             val embeddedOff = triLineBundle.parsed.embeddedOffsetMs
-            val appliedAutoOff = if (isRadioStream || videoNow) 0L else playerAutoVocalOffsetMs
-            val appliedLeadMs = if (isRadioStream || videoNow) 0L else lyricsLatencyPreset.leadMs
+            val appliedAutoOff = if (isRadioStream) 0L else playerAutoVocalOffsetMs
+            val appliedLeadMs = if (isRadioStream) 0L else lyricsLatencyPreset.leadMs
             val basePos = when {
                 isRadioStream -> smoothPosMs.coerceAtLeast(0L)
-                videoNow -> (smoothPosMs + offsetMs + embeddedOff).coerceAtLeast(0L)
                 else -> (smoothPosMs + appliedLeadMs + offsetMs + embeddedOff).coerceAtLeast(0L)
             }
             val curIdx = LrcParser.activeLineIndex(
@@ -788,7 +783,6 @@ fun PlayerTabScreen(
             }
             val rawTrackPosMs = when {
                 isRadioStream -> basePos
-                videoNow -> (smoothPosMs + offsetMs + embeddedOff).coerceAtLeast(0L)
                 else -> (smoothPosMs + embeddedOff + offsetMs).coerceAtLeast(0L)
             }
             val snap = playerVocalTracker.step(
@@ -796,15 +790,15 @@ fun PlayerTabScreen(
                 positionMs = basePos,
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
-                voiceSyncEnabled = !videoNow,
+                voiceSyncEnabled = true,
                 parsedLyrics = triLineBundle.parsed,
                 isRadioMode = isRadioStream,
                 rawPositionMs = rawTrackPosMs
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            if (!isRadioStream && !videoNow) {
-                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 20_000L)
+            if (!isRadioStream) {
+                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-25_000L, 45_000L)
                 val deltaOff = targetOff - playerAutoVocalOffsetMs
                 val nextOff = when {
                     kotlin.math.abs(deltaOff) >= 900L -> targetOff
@@ -860,8 +854,7 @@ fun PlayerTabScreen(
     }
 
     val effectiveLyricsPosMs = when {
-        isRadioStream -> if (radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L)) radioLiveClockMs else -1L
-        videoSessionActive -> (liveSmoothLyricPosMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
+        isRadioStream -> if (radioAutoSyncOn && radioLockedByAudio && radioAnchorSongMs > 0L) radioLiveClockMs else -1L
         else -> (liveSmoothLyricPosMs + lyricsLatencyPreset.leadMs + offsetMs + triLineBundle.parsed.embeddedOffsetMs + playerAutoVocalOffsetMs).coerceAtLeast(0L)
     }
 
@@ -881,13 +874,13 @@ fun PlayerTabScreen(
     ) {
         when {
             isRadioStream -> {
-                if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || (!radioLockedByAudio && radioAnchorSongMs <= 0L)) -1
+                if (!radioAutoSyncOn || !triLineBundle.parsed.isSynced || !radioLockedByAudio || radioAnchorSongMs <= 0L) -1
                 else LrcParser.activeLineIndex(triLineBundle.parsed, radioLiveClockMs, 0L)
             }
             videoSessionActive -> {
                 if (!triLineBundle.parsed.isSynced) 0
                 else playerActiveLinePlan?.lineIndex
-                    ?: LrcParser.activeLineIndex(triLineBundle.parsed, liveSmoothLyricPosMs, offsetMs, 0L)
+                    ?: LrcParser.activeLineIndex(triLineBundle.parsed, liveSmoothLyricPosMs, offsetMs, playerAutoVocalOffsetMs)
             }
             else -> {
                 playerActiveLinePlan?.lineIndex ?: TriLineLyricsResolver.resolveActiveIndex(
@@ -1335,6 +1328,7 @@ fun PlayerTabScreen(
                         onCloseVideo = {
                             videoSessionActive = false
                             mode = "DECK"
+                            onSwitchToOfficialAudio(videoLivePosMs)
                         },
                         onDownloadVideoById = { vid ->
                             onDownloadVideoById(vid)
@@ -1366,8 +1360,9 @@ fun PlayerTabScreen(
                                     telemetry = telemetry,
                                     triLineBundle = triLineBundle,
                                     healedTranslations = healedTranslations,
-                                    videoLivePosMs = videoLivePosMs,
+                                    videoLivePosMs = liveSmoothLyricPosMs,
                                     offsetMs = offsetMs,
+                                    autoVocalOffsetMs = playerAutoVocalOffsetMs,
                                     showVideoLyricsPanel = showVideoLyricsPanel,
                                     onOpenFullLyrics = {
                                         if (triLineBundle.items.isEmpty() && track != null) {
@@ -1380,6 +1375,7 @@ fun PlayerTabScreen(
                                     onSwitchToAudio = {
                                         videoSessionActive = false
                                         mode = "DECK"
+                                        onSwitchToOfficialAudio(videoLivePosMs)
                                     },
                                     onNext = onNext,
                                     onFetchLyrics = { t -> onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, t.title, t.artist) },
@@ -2774,6 +2770,7 @@ private fun PlayerVideoModePanel(
     healedTranslations: Map<Int, String>,
     videoLivePosMs: Long,
     offsetMs: Long,
+    autoVocalOffsetMs: Long = 0L,
     showVideoLyricsPanel: Boolean,
     onOpenFullLyrics: () -> Unit,
     onFireReaction: (ImageVector, Color) -> Unit,
@@ -2890,9 +2887,9 @@ private fun PlayerVideoModePanel(
                 }
 
                 if (showVideoLyricsPanel) {
-                    val videoLyricIdx = remember(triLineBundle, videoLivePosMs, offsetMs) {
+                    val videoLyricIdx = remember(triLineBundle, videoLivePosMs, offsetMs, autoVocalOffsetMs) {
                         if (!triLineBundle.parsed.isSynced || triLineBundle.items.isEmpty()) 0
-                        else LrcParser.activeLineIndex(parsed = triLineBundle.parsed, positionMs = videoLivePosMs, userOffsetMs = offsetMs, autoOffsetMs = 0L).coerceAtLeast(0)
+                        else LrcParser.activeLineIndex(parsed = triLineBundle.parsed, positionMs = videoLivePosMs, userOffsetMs = offsetMs, autoOffsetMs = autoVocalOffsetMs).coerceAtLeast(0)
                     }
                     Column(
                         modifier = Modifier
@@ -4448,18 +4445,20 @@ private fun PlayerPersistentVideoSlot(
     LaunchedEffect(trackId, keepVideoAlive) {
         val t = track ?: return@LaunchedEffect
         if (!keepVideoAlive) return@LaunchedEffect
-        val isUserChosenVideo = !baseAudioVid.isNullOrBlank() && (
-            com.example.orng.online.ExactVideoSelectionLock.isLocked(baseAudioVid) ||
-            t.album.contains("Video", ignoreCase = true) ||
-            t.genre.contains("Video", ignoreCase = true)
-        )
-        if (isUserChosenVideo) {
+        val isUnofficialLocked = !baseAudioVid.isNullOrBlank() &&
+            com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(baseAudioVid)
+        val alreadyOfficialMv = !baseAudioVid.isNullOrBlank() &&
+            t.codec.equals("NATIVE HD", ignoreCase = true) &&
+            t.genre.equals("Music Video", ignoreCase = true)
+        if (isUnofficialLocked || alreadyOfficialMv) {
             resolvedOfficialVideoId = baseAudioVid
             return@LaunchedEffect
         }
         if (!resolvedOfficialVideoId.isNullOrBlank()) return@LaunchedEffect
         resolvingOfficialMv = true
-        val foundMvId = kotlinx.coroutines.withTimeoutOrNull(5000L) {
+        // Smart Audio -> Official MV resolution: always pass isVideo = false so router EXCLUDES
+        // the static Topic audio videoId and switches to the genuine Official Music Video!
+        val foundMvId = kotlinx.coroutines.withTimeoutOrNull(6500L) {
             val seed = com.example.orng.online.YtMusicItem(
                 videoId = baseAudioVid.orEmpty(),
                 title = t.title,

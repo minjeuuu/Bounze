@@ -549,13 +549,24 @@ private object TranslationQualityValidator {
 
         // Catch untranslated Latin copy-through when translating to English
         if (!hasNonLatinCheck(orig) && targetLang.equals("en", ignoreCase = true)) {
-            val origWords = orig.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
-            val candWords = cand.lowercase(Locale.US).split(Regex("\\s+")).filter { it.length >= 4 }.toSet()
+            val origWords = orig.lowercase(Locale.US)
+                .replace(Regex("""[^\p{L}\d'\s-]"""), " ")
+                .split(Regex("\\s+"))
+                .filter { it.length >= 3 }
+                .toSet()
+            val candWords = cand.lowercase(Locale.US)
+                .replace(Regex("""[^\p{L}\d'\s-]"""), " ")
+                .split(Regex("\\s+"))
+                .filter { it.length >= 3 }
+                .toSet()
             if (origWords.size >= 2 && candWords.isNotEmpty()) {
                 val overlap = origWords.count { candWords.contains(it) && !strongEnglishWords.contains(it) }
-                if (overlap.toFloat() / origWords.size >= 0.65f) return true
+                if (overlap.toFloat() / origWords.size >= 0.60f) return true
             }
         }
+        // Catch leaked anchor tags or garbled vocalization babble across ALL languages
+        if (Regex("""[\[\(【]\s*#\s*\d+\s*#?\s*[\]\)】]""").containsMatchIn(cand)) return true
+        if (LyricsTranslatorProEngine.hasGarbledMelismaBabble(cand)) return true
         return false
     }
 }
@@ -4319,7 +4330,7 @@ object LyricsTranslator {
         }
 
         val metaSig = if (enrichedContext.isEmpty) 0 else enrichedContext.hashCode()
-        val cacheKey = "v33_armenian_zero_skip|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
+        val cacheKey = "v34_universal_context_aware|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -4433,7 +4444,11 @@ object LyricsTranslator {
             }.awaitAll()
         }
 
-        val grouped = linePlans.groupBy { it.rule to it.detectedLang }
+        // Preserve exact chronological song order inside every language group so verse/chorus
+        // pronouns, metaphors, and idioms translate with full narrative context!
+        val origOrderIndex = uniqueNonBlank.withIndex().associate { (i, line) -> line to i }
+        val orderedLinePlans = linePlans.sortedBy { origOrderIndex[it.originalLine] ?: Int.MAX_VALUE }
+        val grouped = orderedLinePlans.groupBy { it.rule to it.detectedLang }
         coroutineScope {
             grouped.map { (key, plans) ->
                 val (rule, lang) = key
@@ -4520,12 +4535,19 @@ object LyricsTranslator {
             }.awaitAll()
         }
 
-        // Guaranteed zero-skip final pass: any non-English line missing a translation gets a multi-tier rescue!
-        // CRITICAL FIX: For NON_LATIN_TRILINE (e.g. Armenian script), ALWAYS translate `plan.originalLine` (native script),
-        // NEVER send romanized Line 2 pronunciation (`line2Map`) with `sl=hy`!
-        val missingTransPlans = linePlans.filter { plan ->
-            !plan.detectedLang.equals(effectiveTarget, ignoreCase = true) &&
-                line3Map[plan.originalLine].isNullOrBlank()
+        // Guaranteed zero-skip final pass across ALL languages: any non-target line missing or weak
+        // gets a 3-line verse-context rescue + multi-tier explicit/auto/ProEngine fallback!
+        val missingTransPlans = orderedLinePlans.filter { plan ->
+            !plan.detectedLang.equals(effectiveTarget, ignoreCase = true) && (
+                line3Map[plan.originalLine].isNullOrBlank() ||
+                    TranslationQualityValidator.isSuspicious(
+                        plan.originalLine,
+                        line3Map[plan.originalLine].orEmpty(),
+                        effectiveTarget,
+                        strongEnglishWords,
+                        ::hasNonLatinScript
+                    )
+                )
         }
         if (missingTransPlans.isNotEmpty()) {
             val sem = Semaphore(6)
@@ -4538,11 +4560,30 @@ object LyricsTranslator {
                             } else {
                                 plan.originalLine
                             }
-                            val explicitSrc = plan.detectedLang.takeIf { it.isNotBlank() && !it.equals(effectiveTarget, true) } ?: "auto"
-                            var rescue = decodeHtmlEntities(
-                                translateChunkFastRace(primaryInput, explicitSrc, effectiveTarget, expectedLineCount = 1)
-                                    ?.lines()?.firstOrNull()?.trim().orEmpty()
-                            )
+                            val explicitSrc = normalizeApiSourceLang(plan.detectedLang, effectiveTarget)
+                            // Try contextual 3-line verse window FIRST so short/idiomatic lines keep song context!
+                            val posIdx = origOrderIndex[plan.originalLine] ?: -1
+                            val prevCtx = if (posIdx > 0) uniqueNonBlank.getOrNull(posIdx - 1).orEmpty() else ""
+                            val nextCtx = if (posIdx >= 0) uniqueNonBlank.getOrNull(posIdx + 1).orEmpty() else ""
+                            var rescue = if (prevCtx.isNotBlank() || nextCtx.isNotBlank()) {
+                                val ctxPayload = buildString {
+                                    if (prevCtx.isNotBlank()) append("[#0#] ").append(prevCtx).append('\n')
+                                    append("[#1#] ").append(primaryInput)
+                                    if (nextCtx.isNotBlank()) append('\n').append("[#2#] ").append(nextCtx)
+                                }
+                                val rawCtx = translateChunkFastRace(ctxPayload, explicitSrc, effectiveTarget, expectedLineCount = -1)
+                                extractAnchoredSlot(rawCtx.orEmpty(), targetSlot = 1)
+                            } else ""
+
+                            if (rescue.isBlank() || TranslationQualityValidator.isSuspicious(
+                                    plan.originalLine, rescue, effectiveTarget, strongEnglishWords, ::hasNonLatinScript
+                                )
+                            ) {
+                                rescue = decodeHtmlEntities(
+                                    translateChunkFastRace(primaryInput, explicitSrc, effectiveTarget, expectedLineCount = 1)
+                                        ?.lines()?.firstOrNull()?.trim().orEmpty()
+                                )
+                            }
                             if (rescue.isBlank() || TranslationQualityValidator.isSuspicious(
                                     plan.originalLine, rescue, effectiveTarget, strongEnglishWords, ::hasNonLatinScript
                                 )
@@ -4942,6 +4983,42 @@ object LyricsTranslator {
         if (flattened.any { it.isNotBlank() }) flattened else emptyList()
     }
 
+    private fun normalizeApiSourceLang(sourceLang: String, targetLang: String): String {
+        val raw = sourceLang.trim().lowercase(Locale.US)
+        if (raw.isBlank() || raw == "auto" || raw.equals(targetLang.trim(), ignoreCase = true)) return "auto"
+        return when (raw) {
+            "fil" -> "tl"
+            "hyw" -> "hy"
+            "he" -> "iw"
+            "cnr" -> "sr"
+            "arz" -> "ar"
+            "zh" -> "zh-CN"
+            "nb", "nn" -> "no"
+            else -> if (raw.matches(Regex("^[a-z]{2,3}(-[a-z]{2,4})?$"))) raw else "auto"
+        }
+    }
+
+    private fun extractAnchoredSlot(raw: String, targetSlot: Int): String {
+        if (raw.isBlank()) return ""
+        val markerRegex = Regex("""[\[\(【]\s*#?\s*(\d+)\s*#?\s*[\]\)】]\s*""")
+        val matches = markerRegex.findAll(raw).toList()
+        for (i in matches.indices) {
+            val slot = matches[i].groupValues[1].toIntOrNull() ?: continue
+            if (slot == targetSlot) {
+                val start = matches[i].range.last + 1
+                val end = if (i + 1 < matches.size) matches[i + 1].range.first else raw.length
+                if (start <= end) {
+                    return decodeHtmlEntities(raw.substring(start, end))
+                        .replace('\n', ' ')
+                        .replace(Regex("""[\[\(【]\s*#?\s*\d+\s*#?\s*[\]\)】]"""), "")
+                        .replace(Regex("\\s+"), " ")
+                        .trim()
+                }
+            }
+        }
+        return ""
+    }
+
     private suspend fun translateSliceAnchored(
         slice: List<String>,
         origSlice: List<String>,
@@ -4949,28 +5026,32 @@ object LyricsTranslator {
         targetLang: String
     ): List<String> {
         if (slice.isEmpty()) return emptyList()
+        // Preserve exact ISO source language across ALL languages (European, Asian, Middle-Eastern, Slavic,
+        // Filipino, Armenian, Georgian, etc.) so Google Neural MT NEVER guesses the wrong language on short lines!
+        val effectiveApiSource = normalizeApiSourceLang(sourceLang, targetLang)
         if (slice.size == 1) {
-            val single = translateChunkFastRace(slice[0], sourceLang, targetLang, expectedLineCount = 1)
-                ?: translateChunkFastRace(origSlice[0], sourceLang, targetLang, expectedLineCount = 1)
+            val single = translateChunkFastRace(slice[0], effectiveApiSource, targetLang, expectedLineCount = 1)
+                ?: translateChunkFastRace(origSlice[0], effectiveApiSource, targetLang, expectedLineCount = 1)
                 ?: translateChunkFastRace(origSlice[0], "auto", targetLang, expectedLineCount = 1)
             return listOf(decodeHtmlEntities(single?.lines()?.firstOrNull()?.trim().orEmpty()))
         }
 
         val anchoredPayload = slice.mapIndexed { idx, s -> "[#$idx#] $s" }.joinToString("\n")
-        // For Latin-script / mixed-language songs, let Google Neural MT auto-detect each sentence cleanly
-        // (hard non-Latin scripts keep explicit ISO code for maximum precision!)
-        val effectiveApiSource = if (sourceLang in setOf("ko", "ja", "zh-CN", "zh", "ru", "uk", "th", "ar", "hi", "el", "iw", "hy", "ka")) {
-            sourceLang
-        } else {
-            "auto"
-        }
         val rawResp = translateChunkFastRace(anchoredPayload, effectiveApiSource, targetLang, expectedLineCount = -1)
             ?: translateChunkFastRace(
                 origSlice.mapIndexed { idx, s -> "[#$idx#] $s" }.joinToString("\n"),
-                "auto",
+                effectiveApiSource,
                 targetLang,
                 expectedLineCount = -1
             )
+            ?: if (effectiveApiSource != "auto") {
+                translateChunkFastRace(
+                    origSlice.mapIndexed { idx, s -> "[#$idx#] $s" }.joinToString("\n"),
+                    "auto",
+                    targetLang,
+                    expectedLineCount = -1
+                )
+            } else null
 
         if (!rawResp.isNullOrBlank()) {
             val parsedSlots = parseAnchoredResponse(rawResp, slice.size)
@@ -4987,10 +5068,29 @@ object LyricsTranslator {
                     ) {
                         candidate
                     } else {
-                        // Retry with explicit language code (e.g. "hy" for Armenian!) FIRST, then "auto", then ProEngine!
-                        val rescueExplicit = translateChunkFastRace(slice[idx], effectiveApiSource, targetLang, expectedLineCount = 1)
-                            ?.lines()?.firstOrNull()?.trim().orEmpty()
-                        val rescue = rescueExplicit.ifBlank {
+                        // Context-aware 3-line verse rescue first (preserves pronouns/metaphors!), then explicit/auto/ProEngine
+                        val prevL = slice.getOrNull(idx - 1).orEmpty()
+                        val nextL = slice.getOrNull(idx + 1).orEmpty()
+                        val ctxRescue = if (prevL.isNotBlank() || nextL.isNotBlank()) {
+                            val ctxPayload = buildString {
+                                if (prevL.isNotBlank()) append("[#0#] ").append(prevL).append('\n')
+                                append("[#1#] ").append(slice[idx])
+                                if (nextL.isNotBlank()) append('\n').append("[#2#] ").append(nextL)
+                            }
+                            extractAnchoredSlot(
+                                translateChunkFastRace(ctxPayload, effectiveApiSource, targetLang, expectedLineCount = -1).orEmpty(),
+                                targetSlot = 1
+                            ).takeUnless {
+                                TranslationQualityValidator.isSuspicious(
+                                    origSlice[idx], it, targetLang, strongEnglishWords, ::hasNonLatinScript
+                                )
+                            }.orEmpty()
+                        } else ""
+
+                        val rescue = ctxRescue.ifBlank {
+                            translateChunkFastRace(slice[idx], effectiveApiSource, targetLang, expectedLineCount = 1)
+                                ?.lines()?.firstOrNull()?.trim().orEmpty()
+                        }.ifBlank {
                             translateChunkFastRace(origSlice[idx], effectiveApiSource, targetLang, expectedLineCount = 1)
                                 ?.lines()?.firstOrNull()?.trim().orEmpty()
                         }.ifBlank {
@@ -5048,7 +5148,7 @@ object LyricsTranslator {
             if (candidate.isNullOrBlank()) return false
             if (expectedLineCount > 1 && candidate.split('\n').size != expectedLineCount) return false
             if (expectedLineCount == -1) {
-                return candidate.contains("[#0#]") || candidate.contains("[# 0 #]")
+                return Regex("""[\[\(【]\s*#?\s*[01]\s*#?\s*[\]\)】]""").containsMatchIn(candidate)
             }
             return !TranslationQualityValidator.isSuspicious(text, candidate, targetLang, strongEnglishWords, ::hasNonLatinScript)
         }

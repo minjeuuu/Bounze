@@ -2117,7 +2117,10 @@ private fun RetroMuseRootApp(
                                 onSetAppWideVisualizerOpacity = { op ->
                                     vm.updateSettings { it.copy(appWideVisualizerOpacity = op) }
                                 },
-                                isInPipMode = isInPipMode
+                                isInPipMode = isInPipMode,
+                                onSwitchToOfficialAudio = { posMs ->
+                                    vm.switchCurrentTrackToOfficialAudio(posMs)
+                                }
                             )
                         }
                     }

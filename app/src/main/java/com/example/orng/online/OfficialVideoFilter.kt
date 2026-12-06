@@ -207,6 +207,28 @@ object OfficialVideoFilter {
         return score
     }
 
+    /**
+     * Identifies whether a YouTube video item is an unofficial / user-uploaded video
+     * (fan lyric video, cover, remix, fancam, reaction, sped up/slowed, karaoke, non-official upload)
+     * as opposed to a studio Official Music Video or Topic Art Track.
+     * Used so unofficial user-chosen YouTube uploads stay locked in BOTH Audio & Video modes,
+     * while Official MVs smartly switch to Official Audio when the user toggles to Audio mode!
+     */
+    fun isLikelyUnofficialUpload(item: YtMusicItem): Boolean {
+        if (item.videoId.length != 11) return false
+        if (isTopicStaticAudio(item)) return false
+        val lowTitle = item.title.lowercase(Locale.US)
+        val lowArtist = item.artist.lowercase(Locale.US)
+        if (unofficialTitleRx.containsMatchIn(lowTitle)) return true
+        if (unofficialChannelRx.containsMatchIn(lowArtist)) return true
+        val looksOfficialMv = officialMvTitleRx.containsMatchIn(lowTitle) ||
+            lowArtist.contains("vevo") ||
+            trustedChannelKeywords.any { lowArtist.contains(it) }
+        if (looksOfficialMv) return false
+        // Non-official channel with no official MV tag -> treat as custom/unofficial upload
+        return item.isVideo && scoreOfficialVideo(item) < 40
+    }
+
     fun isOfficialVideo(
         item: YtMusicItem,
         expectedArtist: String = "",

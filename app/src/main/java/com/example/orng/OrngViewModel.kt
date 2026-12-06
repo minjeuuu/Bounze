@@ -667,13 +667,18 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             stopBackgroundPlaybackForVideo()
 
             if (currentItem != null) {
-                val alreadyLockedVideo = com.example.orng.online.ExactVideoSelectionLock.isLocked(currentItem.videoId)
-                if (currentItem.isVideo && currentItem.videoId.length == 11) {
+                val isUnofficialLocked = com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(currentItem.videoId)
+                val alreadyOfficialMv = currentItem.isVideo &&
+                    currentItem.videoId.length == 11 &&
+                    !currentItem.artist.lowercase(Locale.US).endsWith("- topic") &&
+                    !com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(currentItem)
+                if (isUnofficialLocked && currentItem.videoId.length == 11) {
                     com.example.orng.online.ExactVideoSelectionLock.lock(
                         videoId = currentItem.videoId,
                         title = currentItem.title,
                         artist = currentItem.artist,
-                        thumbnailUrl = currentItem.thumbnailUrl
+                        thumbnailUrl = currentItem.thumbnailUrl,
+                        isUnofficialUpload = true
                     )
                 }
                 _nativeStreamSession.value = _nativeStreamSession.value.copy(
@@ -683,27 +688,31 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     activeItem = currentItem.copy(isVideo = true)
                 )
                 viewModelScope.launch(safeCoroutineHandler) {
-                    if (alreadyLockedVideo || (currentItem.isVideo && currentItem.videoId.length == 11)) {
+                    if (isUnofficialLocked || alreadyOfficialMv) {
                         playYouTubeMusicItem(currentItem.copy(isVideo = true), openVideo = true)
                         return@launch
                     }
+                    // Switching from Official Audio -> Official Music Video: force isVideo=false seed so
+                    // router EXCLUDES the static Topic audio videoId and switches to the real Official MV!
+                    val audioSeed = currentItem.copy(isVideo = false)
                     val officialMeta = withTimeoutOrNull(2500L) {
                         YouTubeOfficialMetadataResolver.resolve(
-                            videoId = currentItem.videoId,
-                            rawTitle = currentItem.title,
-                            rawChannel = currentItem.artist,
-                            fallbackThumbnailUrl = currentItem.thumbnailUrl
+                            videoId = audioSeed.videoId,
+                            rawTitle = audioSeed.title,
+                            rawChannel = audioSeed.artist,
+                            fallbackThumbnailUrl = audioSeed.thumbnailUrl
                         )
                     }
-                    val officialVideoItem = withTimeoutOrNull(4500L) {
-                        YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(currentItem, officialMeta)
-                    } ?: currentItem.copy(isVideo = true)
-                    playYouTubeMusicItem(officialVideoItem, openVideo = true)
+                    val officialVideoItem = withTimeoutOrNull(5000L) {
+                        YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(audioSeed, officialMeta)
+                    } ?: audioSeed.copy(isVideo = true)
+                    playYouTubeMusicItem(officialVideoItem.copy(isVideo = true), openVideo = true)
                 }
                 return
             }
         } else {
-            StreamPlaybackModeController.lockAudioOnly(mediaController)
+            switchCurrentTrackToOfficialAudio()
+            return
         }
 
         _nativeStreamSession.value = _nativeStreamSession.value.copy(
@@ -712,14 +721,67 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         )
     }
 
-    fun closeNativeStreamTheater() {
+    /**
+     * Smart Video -> Audio switch:
+     * - If the user was watching an explicitly chosen UNOFFICIAL YouTube upload (cover, fancam, remix, etc.),
+     *   keeps that exact upload's audio playing smoothly.
+     * - If the user was watching an OFFICIAL Music Video, switches cleanly to the OFFICIAL AUDIO / Topic
+     *   track (different videoId — no MV intro skits or crowd SFX!).
+     * - If the current track is already official audio or local audio, simply resumes audio playback.
+     */
+    fun switchCurrentTrackToOfficialAudio(resumePositionMs: Long = -1L) {
         ActiveNativePlayerCoordinator.stopActiveVideoPlayer()
         StreamPlaybackModeController.lockAudioOnly(mediaController)
-        _nativeStreamSession.value = _nativeStreamSession.value.copy(
+        val curTrack = _playback.value.currentTrack
+        val curSession = _nativeStreamSession.value
+        _nativeStreamSession.value = curSession.copy(
             isTheaterOpen = false,
             isVideoMode = false,
             isFullscreenRequested = false
         )
+        if (curTrack == null) return
+
+        // Local file or non-YouTube track: simply resume audio playback at the matching position
+        if (!curTrack.id.startsWith("yt_")) {
+            if (resumePositionMs > 0L) seekTo(resumePositionMs)
+            if (!_playback.value.isPlaying) togglePlayPause()
+            return
+        }
+
+        val currentVid = curTrack.id.removePrefix("yt_")
+        val isUnofficialLocked = com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(currentVid)
+        val wasPlayingVideoTrack = curTrack.genre.equals("Music Video", ignoreCase = true) ||
+            curTrack.codec.equals("NATIVE HD", ignoreCase = true) ||
+            curSession.activeItem?.isVideo == true
+
+        if (!wasPlayingVideoTrack) {
+            // Current track is ALREADY the Official Audio track — just resume it!
+            if (resumePositionMs > 0L && curTrack.durationMs > 0L && resumePositionMs < curTrack.durationMs - 1500L) {
+                seekTo(resumePositionMs)
+            }
+            if (!_playback.value.isPlaying) togglePlayPause()
+            return
+        }
+
+        val baseItem = curSession.activeItem ?: YtMusicItem(
+            videoId = currentVid,
+            title = curTrack.title,
+            artist = curTrack.artist,
+            album = curTrack.album,
+            durationSec = (curTrack.durationMs / 1000L).coerceAtLeast(180L),
+            thumbnailUrl = curTrack.artUri.orEmpty(),
+            isVideo = true
+        )
+
+        // If unofficial upload, keep exact videoId in audio mode; if Official MV, switch to Official Audio!
+        playYouTubeMusicItem(
+            item = baseItem.copy(isVideo = !isUnofficialLocked),
+            openVideo = false
+        )
+    }
+
+    fun closeNativeStreamTheater() {
+        switchCurrentTrackToOfficialAudio()
     }
 
     fun setNativeStreamFullscreen(enabled: Boolean) {
@@ -2054,57 +2116,108 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             onReadyOpenPlayer(openVideo)
 
-            // Resolve Official Studio Metadata first so we have clean Title/Artist/Square Art for both modes
-            val officialMeta = withTimeoutOrNull(3500L) {
-                YouTubeOfficialMetadataResolver.resolve(
-                    videoId = initialVideoId.orEmpty(),
-                    rawTitle = cleanTitle,
-                    rawChannel = cleanArtist,
-                    fallbackThumbnailUrl = item.thumbnailUrl
-                )
+            val isSpecificAlbumTrack = !openVideo && !item.isVideo && item.album.isNotBlank() &&
+                !item.album.equals("YouTube Music", ignoreCase = true) &&
+                !item.album.equals("Official Audio", ignoreCase = true) &&
+                !item.album.equals("Music Video", ignoreCase = true) &&
+                !item.album.equals("Single", ignoreCase = true)
+
+            // Resolve Official Studio Metadata (skipped/non-destructive for Album View tracks so album & version tags stay intact!)
+            val officialMeta = if (isSpecificAlbumTrack) {
+                null
+            } else {
+                withTimeoutOrNull(3500L) {
+                    YouTubeOfficialMetadataResolver.resolve(
+                        videoId = initialVideoId.orEmpty(),
+                        rawTitle = item.title.ifBlank { cleanTitle },
+                        rawChannel = cleanArtist,
+                        fallbackThumbnailUrl = item.thumbnailUrl
+                    )
+                }
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
             val baseItem = if (initialVideoId == null) {
-                withTimeoutOrNull(4500L) {
+                // Album / Deezer track without a YouTube ID yet: search YouTube Music SONGS catalog first
+                // with exact artist + title + album + version compatibility (NEVER a random artist or MV!)
+                val targetTitle = item.title.ifBlank { cleanTitle }
+                val targetArtist = cleanArtist.ifBlank { item.artist }
+                val targetAlbum = item.album.takeIf { isSpecificAlbumTrack }.orEmpty()
+                val versionSpec = listOf(targetTitle, targetAlbum).filter { it.isNotBlank() }.joinToString(" ")
+                val albumSongHit = withTimeoutOrNull(5000L) {
+                    val primaryQuery = listOf(targetArtist, targetTitle, targetAlbum)
+                        .filter { it.isNotBlank() }
+                        .joinToString(" ")
+                    val songs = (com.example.orng.online.YouTubeCatalogService.searchOfficialSongs(primaryQuery, maxItems = 14) +
+                        if (targetAlbum.isNotBlank()) {
+                            com.example.orng.online.YouTubeCatalogService.searchOfficialSongs("$targetArtist $targetTitle".trim(), maxItems = 12)
+                        } else emptyList())
+                        .distinctBy { it.videoId }
+                        .filter { !it.isVideo && it.videoId.length == 11 }
+                    val normArt = YouTubeOfficialMetadataResolver.normalizeText(targetArtist)
+                    val sameArtistSongs = songs.filter { c ->
+                        val ca = YouTubeOfficialMetadataResolver.normalizeText(c.artist.replace(" - Topic", "", ignoreCase = true))
+                        val ct = YouTubeOfficialMetadataResolver.normalizeText(c.title)
+                        normArt.length < 2 || ca.contains(normArt) || normArt.contains(ca) || ct.contains(normArt)
+                    }
+                    val compatible = sameArtistSongs.filter { c ->
+                        val cVer = listOf(c.title, c.album).filter { it.isNotBlank() }.joinToString(" ")
+                        com.example.orng.online.TrackVersionGuard.isVersionCompatible(versionSpec, cVer)
+                    }
+                    val pool = compatible.ifEmpty { sameArtistSongs }.ifEmpty { songs }
+                    com.example.orng.online.TrackVersionGuard.pickBestVersionMatch(versionSpec, targetArtist, pool)
+                        ?.let { hit ->
+                            hit.copy(
+                                title = targetTitle,
+                                artist = targetArtist,
+                                album = targetAlbum.ifBlank { item.album },
+                                thumbnailUrl = item.thumbnailUrl.ifBlank { hit.thumbnailUrl },
+                                isVideo = false
+                            )
+                        }
+                }
+                albumSongHit ?: withTimeoutOrNull(4500L) {
                     YouTubeMusicService.findVideoIdForTrack(
-                        officialMeta?.title ?: cleanTitle,
-                        officialMeta?.artist ?: cleanArtist
+                        officialMeta?.title ?: targetTitle,
+                        officialMeta?.artist ?: targetArtist
                     )
                 } ?: cleanedItem
             } else {
-                cleanedItem
+                // Keep exact raw title & album for Album View tracks so (Live)/(Acoustic)/(Remastered) aren't stripped!
+                if (isSpecificAlbumTrack) item.copy(artist = cleanArtist.ifBlank { item.artist }, isVideo = false)
+                else cleanedItem
             }
             if (myToken != playbackRequestToken.get()) return@launch
 
-            // Strict Audio vs Video Routing & Explicit Video Selection Lock:
-            // 1. If user explicitly clicked or queued a specific YouTube video (official OR unofficial — cover, fancam, live, etc.),
-            //    lock its videoId and play THAT EXACT videoId without auto-switching!
-            // 2. If switching from Audio -> Video (item.isVideo == false && openVideo == true), resolve the Official Music Video
-            //    from the artist's Official Channel (never static album-cover audio!).
-            // 3. If playing Audio (openVideo == false), resolve the Official Studio Audio / Topic Art Track (never MV skits!)
-            //    while strictly preserving language & edition variants via TrackVersionGuard.
-            val userExplicitlyLockedVideo = initialVideoId != null && (
-                item.isVideo ||
-                    com.example.orng.online.ExactVideoSelectionLock.isLocked(initialVideoId)
+            // Smart Audio vs Official MV Routing & Unofficial Upload Lock:
+            // 1. ONLY explicitly chosen UNOFFICIAL YouTube uploads (covers, fancams, lyric videos, fan remixes, etc.)
+            //    are locked across BOTH Audio & Video modes so users can listen & watch them freely.
+            // 2. Official Music Videos stay Official MVs in Video mode, and AUTOMATICALLY switch to Official Audio
+            //    (Topic / Album track) when openVideo == false!
+            // 3. Official Audio / Album tracks stay pure Audio in Audio mode (never MVs, never wrong album/artist/version!),
+            //    and AUTOMATICALLY switch to Official Music Video when openVideo == true!
+            val isUnofficialUserUpload = initialVideoId != null && (
+                com.example.orng.online.ExactVideoSelectionLock.isUnofficialLocked(initialVideoId) ||
+                    (item.isVideo && com.example.orng.online.OfficialVideoFilter.isLikelyUnofficialUpload(item))
                 )
-            if (userExplicitlyLockedVideo && initialVideoId != null) {
+            if (isUnofficialUserUpload && initialVideoId != null) {
                 com.example.orng.online.ExactVideoSelectionLock.lock(
                     videoId = initialVideoId,
                     title = item.title,
                     artist = item.artist,
-                    thumbnailUrl = item.thumbnailUrl
+                    thumbnailUrl = item.thumbnailUrl,
+                    isUnofficialUpload = true
                 )
             }
             val routedItem = when {
-                userExplicitlyLockedVideo -> baseItem.copy(isVideo = true)
+                isUnofficialUserUpload -> baseItem.copy(isVideo = openVideo)
                 openVideo -> {
-                    withTimeoutOrNull(4500L) {
+                    withTimeoutOrNull(5000L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
                     } ?: baseItem.copy(isVideo = true)
                 }
                 else -> {
-                    withTimeoutOrNull(4500L) {
+                    withTimeoutOrNull(5000L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
                     } ?: baseItem.copy(isVideo = false)
                 }
@@ -2140,44 +2253,49 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             val metaTitleCompatible = officialMeta?.title?.takeIf {
                 it.isNotBlank() &&
-                    !userExplicitlyLockedVideo &&
+                    !isUnofficialUserUpload &&
+                    !isSpecificAlbumTrack &&
                     com.example.orng.online.TrackVersionGuard.isVersionCompatible(item.title, it)
             }
-            val finalTitle = metaTitleCompatible
-                ?: if (userExplicitlyLockedVideo) item.title.ifBlank { cleanTitle.ifBlank { resolved?.title.orEmpty() } }
-                else cleanTitle.ifBlank { resolved?.title.orEmpty() }
-            val finalArtist = if (userExplicitlyLockedVideo) {
-                item.artist.ifBlank { cleanArtist.ifBlank { resolved?.artist.orEmpty() } }
-            } else {
-                officialMeta?.artist?.takeIf { it.isNotBlank() }
+            val finalTitle = when {
+                isUnofficialUserUpload -> item.title.ifBlank { cleanTitle.ifBlank { resolved?.title.orEmpty() } }
+                isSpecificAlbumTrack -> item.title.ifBlank { cleanTitle }
+                metaTitleCompatible != null -> metaTitleCompatible
+                else -> cleanTitle.ifBlank { resolved?.title.orEmpty() }
+            }
+            val finalArtist = when {
+                isUnofficialUserUpload -> item.artist.ifBlank { cleanArtist.ifBlank { resolved?.artist.orEmpty() } }
+                isSpecificAlbumTrack -> cleanArtist.ifBlank { item.artist }
+                else -> officialMeta?.artist?.takeIf { it.isNotBlank() }
                     ?: cleanArtist.ifBlank { resolved?.artist.orEmpty() }
             }
-            val finalAlbum = if (userExplicitlyLockedVideo) {
-                item.album.ifBlank { "Music Video" }
-            } else {
-                officialMeta?.album?.takeIf { it.isNotBlank() }
+            val finalAlbum = when {
+                isUnofficialUserUpload -> item.album.ifBlank { "YouTube Video" }
+                isSpecificAlbumTrack -> item.album
+                else -> officialMeta?.album?.takeIf { it.isNotBlank() }
                     ?: item.album.ifBlank { "YouTube Music" }
             }
-            val finalGenre = if (userExplicitlyLockedVideo || openVideo) {
+            val finalGenre = if (openVideo) {
                 "Music Video"
             } else {
                 officialMeta?.genre?.takeIf { it.isNotBlank() } ?: "YouTube Music"
             }
-            val finalArtUrl = if (userExplicitlyLockedVideo) {
-                item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
-            } else {
-                officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
+            val finalArtUrl = when {
+                isUnofficialUserUpload -> item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
+                isSpecificAlbumTrack && item.thumbnailUrl.isNotBlank() -> item.thumbnailUrl
+                else -> officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
                     ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }
                     ?: routedItem.thumbnailUrl
             }
 
             val effectiveVideoId = resolved?.videoId?.takeIf { it.isNotBlank() } ?: routedItem.videoId
-            if (userExplicitlyLockedVideo && effectiveVideoId.length == 11) {
+            if (isUnofficialUserUpload && effectiveVideoId.length == 11) {
                 com.example.orng.online.ExactVideoSelectionLock.lock(
                     videoId = effectiveVideoId,
                     title = finalTitle,
                     artist = finalArtist,
-                    thumbnailUrl = finalArtUrl
+                    thumbnailUrl = finalArtUrl,
+                    isUnofficialUpload = true
                 )
             }
             val enrichedItem = routedItem.copy(
@@ -2186,7 +2304,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 artist = finalArtist,
                 album = finalAlbum,
                 thumbnailUrl = finalArtUrl,
-                isVideo = openVideo || userExplicitlyLockedVideo
+                isVideo = openVideo
             )
 
             val audioUrl = resolved?.audioStreamUrl
@@ -2206,7 +2324,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 bitDepth = 24,
                 bitrateKbps = 256,
                 artUri = finalArtUrl,
-                folderLabel = if (userExplicitlyLockedVideo || openVideo) "YouTube Video" else "YouTube Stream"
+                folderLabel = if (isUnofficialUserUpload || openVideo) "YouTube Video" else "YouTube Stream"
             )
 
             _nativeStreamSession.value = _nativeStreamSession.value.copy(

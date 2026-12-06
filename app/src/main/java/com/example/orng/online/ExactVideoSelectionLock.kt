@@ -13,7 +13,8 @@ data class LockedVideoOrigin(
     val videoId: String,
     val title: String = "",
     val artist: String = "",
-    val thumbnailUrl: String = ""
+    val thumbnailUrl: String = "",
+    val isUnofficialUpload: Boolean = true
 )
 
 object ExactVideoSelectionLock {
@@ -31,7 +32,8 @@ object ExactVideoSelectionLock {
         videoId: String?,
         title: String = "",
         artist: String = "",
-        thumbnailUrl: String = ""
+        thumbnailUrl: String = "",
+        isUnofficialUpload: Boolean = true
     ) {
         val clean = videoId?.trim().orEmpty()
         if (clean.length == 11) {
@@ -40,14 +42,32 @@ object ExactVideoSelectionLock {
                 videoId = clean,
                 title = title.ifBlank { prev?.title.orEmpty() },
                 artist = artist.ifBlank { prev?.artist.orEmpty() },
-                thumbnailUrl = thumbnailUrl.ifBlank { prev?.thumbnailUrl.orEmpty() }
+                thumbnailUrl = thumbnailUrl.ifBlank { prev?.thumbnailUrl.orEmpty() },
+                isUnofficialUpload = isUnofficialUpload
             )
         }
+    }
+
+    fun unlock(videoId: String?) {
+        val clean = videoId?.trim().orEmpty()
+        if (clean.length == 11) lockedOrigins.remove(clean)
     }
 
     fun isLocked(videoId: String?): Boolean {
         val clean = videoId?.trim().orEmpty()
         return clean.length == 11 && lockedOrigins.containsKey(clean)
+    }
+
+    /**
+     * Returns true ONLY when the user explicitly chose an unofficial/custom YouTube upload
+     * (cover, fancam, lyric video, vlog, remix, non-official video) so BOTH Audio & Video modes
+     * stay locked onto that exact videoId. Official MVs return false so Audio↔Video switching
+     * smartly pairs Official Audio <-> Official Music Video!
+     */
+    fun isUnofficialLocked(videoId: String?): Boolean {
+        val clean = videoId?.trim().orEmpty()
+        if (clean.length != 11) return false
+        return lockedOrigins[clean]?.isUnofficialUpload == true
     }
 
     fun getOrigin(videoId: String?): LockedVideoOrigin? {

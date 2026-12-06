@@ -532,6 +532,42 @@ object YouTubeCatalogService {
             )
     }
 
+    private fun fetchDeezerAlbumTracks(dzAlbumId: String, album: YtAlbumItem): List<YtMusicItem> = runCatching {
+        val cleanId = dzAlbumId.removePrefix("dz_alb_").trim()
+        if (cleanId.isBlank() || !cleanId.all { it.isDigit() }) return@runCatching emptyList()
+        val req = Request.Builder()
+            .url("https://api.deezer.com/album/$cleanId/tracks?limit=100")
+            .header("User-Agent", "BOUNZE/3.2 (Android)")
+            .get()
+            .build()
+        val body = httpClient.newCall(req).execute().use { if (it.isSuccessful) it.body?.string() else null }
+            ?: return@runCatching emptyList()
+        val data = JSONObject(body).optJSONArray("data") ?: return@runCatching emptyList()
+        val art = upgradeArtworkUrl(album.thumbnailUrl, 800)
+        buildList {
+            for (i in 0 until data.length()) {
+                val t = data.optJSONObject(i) ?: continue
+                val title = t.optString("title").trim()
+                if (title.isBlank()) continue
+                val artist = t.optJSONObject("artist")?.optString("name")?.trim().orEmpty()
+                    .ifBlank { album.artist }
+                val dur = t.optLong("duration", 0L).coerceAtLeast(0L)
+                val dzTrackId = t.optLong("id", i.toLong())
+                add(
+                    YtMusicItem(
+                        videoId = "search_dz_${cleanId}_$dzTrackId",
+                        title = title,
+                        artist = artist,
+                        album = album.title,
+                        durationSec = dur,
+                        thumbnailUrl = art,
+                        isVideo = false
+                    )
+                )
+            }
+        }
+    }.getOrDefault(emptyList())
+
     /**
      * Loads ALL official tracks, release metadata, and matching Music Videos inside an Album.
      */
@@ -543,14 +579,26 @@ object YouTubeCatalogService {
             }
         }
 
+        val normTargetAlbum = normalizeText(album.title)
+        val normTargetArtist = normalizeText(album.artist)
+
         coroutineScope {
             val browseDef = async {
                 if (album.browseId.startsWith("MPREb_") || album.browseId.startsWith("VL")) {
                     val body = postWebRemix("browse", JSONObject().put("browseId", album.browseId))
                     if (body != null) parseRemixAlbumPage(body, album) else null
                 } else if (album.browseId.startsWith("dz_alb_")) {
-                    val matched = searchAlbums("${album.artist} ${album.title}", maxItems = 8)
-                        .firstOrNull { it.browseId.startsWith("MPREb_") && normalizeText(it.title).contains(normalizeText(album.title)) }
+                    // STRICT artist + album matching so a Deezer album NEVER resolves to a namesake album by another artist!
+                    val matched = searchAlbums("${album.artist} ${album.title}", maxItems = 10)
+                        .firstOrNull { cand ->
+                            cand.browseId.startsWith("MPREb_") &&
+                                normalizeText(cand.title).let { ct ->
+                                    ct == normTargetAlbum || (normTargetAlbum.length >= 4 && (ct.contains(normTargetAlbum) || normTargetAlbum.contains(ct)))
+                                } &&
+                                (normTargetArtist.isBlank() ||
+                                    normalizeText(cand.artist).contains(normTargetArtist) ||
+                                    normTargetArtist.contains(normalizeText(cand.artist)))
+                        }
                     if (matched != null) {
                         val body = postWebRemix("browse", JSONObject().put("browseId", matched.browseId))
                         if (body != null) parseRemixAlbumPage(body, album.copy(browseId = matched.browseId)) else null
@@ -558,30 +606,60 @@ object YouTubeCatalogService {
                 } else null
             }
 
+            val deezerTracksDef = async {
+                if (album.browseId.startsWith("dz_alb_")) {
+                    fetchDeezerAlbumTracks(album.browseId, album)
+                } else emptyList()
+            }
+
             val videosDef = async {
                 searchOfficialVideos("${album.artist} ${album.title}", maxItems = 10)
                     .filter { v ->
-                        val normArt = normalizeText(album.artist)
-                        normArt.isBlank() ||
-                            normalizeText(v.artist).contains(normArt) ||
-                            normalizeText(v.title).contains(normArt) ||
-                            normalizeText(v.title).contains(normalizeText(album.title))
+                        normTargetArtist.isBlank() ||
+                            normalizeText(v.artist).contains(normTargetArtist) ||
+                            normalizeText(v.title).contains(normTargetArtist) ||
+                            normalizeText(v.title).contains(normTargetAlbum)
                     }
                     .take(10)
             }
 
             val browseParsed = browseDef.await()
-            val tracks = when {
+            val dzTracks = deezerTracksDef.await()
+            val rawTracks = when {
                 browseParsed != null && browseParsed.tracks.isNotEmpty() -> browseParsed.tracks
+                dzTracks.isNotEmpty() -> dzTracks
                 album.playlistId.isNotBlank() -> YouTubeMusicService.fetchYouTubePlaylistItems(album.playlistId).second
-                else -> searchOfficialSongs("${album.artist} ${album.title}", maxItems = 30)
-                    .filter { !it.isVideo }
+                else -> {
+                    val hits = searchOfficialSongs("${album.artist} ${album.title}", maxItems = 30)
+                        .filter { !it.isVideo }
+                    // Strictly keep tracks by THIS artist (and matching this album when present)
+                    val sameArtist = if (normTargetArtist.length >= 2) {
+                        hits.filter { h ->
+                            val ha = normalizeText(h.artist.replace(" - Topic", "", ignoreCase = true))
+                            ha.contains(normTargetArtist) || normTargetArtist.contains(ha)
+                        }
+                    } else hits
+                    val sameAlbum = sameArtist.filter { h ->
+                        val hal = normalizeText(h.album)
+                        hal.isNotBlank() && (hal == normTargetAlbum || hal.contains(normTargetAlbum) || normTargetAlbum.contains(hal))
+                    }
+                    sameAlbum.ifEmpty { sameArtist }.ifEmpty { hits }
+                }
             }
 
             val resolvedAlbum = (browseParsed?.album ?: album).copy(
                 thumbnailUrl = upgradeArtworkUrl((browseParsed?.album?.thumbnailUrl ?: album.thumbnailUrl), 800),
-                trackCountHint = tracks.size
+                trackCountHint = rawTracks.size
             )
+            // Guarantee every album track carries exact album identity & audio-only flag
+            val tracks = rawTracks.map { t ->
+                t.copy(
+                    album = resolvedAlbum.title.ifBlank { t.album },
+                    artist = t.artist.ifBlank { resolvedAlbum.artist },
+                    thumbnailUrl = resolvedAlbum.thumbnailUrl.ifBlank { t.thumbnailUrl },
+                    isVideo = false
+                )
+            }
 
             val details = YtAlbumDetails(
                 album = resolvedAlbum,

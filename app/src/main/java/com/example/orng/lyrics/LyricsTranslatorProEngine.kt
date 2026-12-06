@@ -913,8 +913,11 @@ object LyricsTranslatorProEngine {
             return if (isLikelyFilipino(cleanSource)) fallbackSmartFilipinoTranslate(cleanSource) else cleanSource
         }
 
-        // Universal punctuation & spacing cleanup
+        // Universal punctuation, stray anchor-tag & English lyric fluency cleanup across ALL languages
         fixed = fixed
+            .replace(Regex("""[\[\(【]\s*#?\s*\d+\s*#?\s*[\]\)】]"""), "")
+            .replace(Regex("""\b(i)\b"""), "I")
+            .replace(Regex("""\bi'"""), "I'")
             .replace(Regex("""\s+([,!?.;:])"""), "$1")
             .replace(Regex("""\s{2,}"""), " ")
             .trim()
