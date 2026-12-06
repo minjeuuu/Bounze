@@ -3,219 +3,482 @@
 <head>
   <meta charset="utf-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>BOUNZE! - Android Music Player & Studio DSP</title>
-  <meta name="description" content="Native Android music player with studio karaoke DSP, monotonic synced lyrics, zero-IP Party and file throw, and 36 live home widgets." />
-  <meta property="og:title" content="BOUNZE! - Android Music Player & Studio DSP" />
-  <meta property="og:description" content="Native Android music player, karaoke DSP workstation, monotonic synced lyrics, and zero-IP Wi-Fi listening companion." />
+  <title>BOUNZE! by Matthew Corpuz - Neo-Brutalist Android Music Deck</title>
+  <meta name="description" content="Tactile Neo-Brutalist Android music workstation by Matthew Corpuz with studio karaoke DSP, monotonic vocal-synced lyrics, background video audio, zero-IP Party and Drop, 3D shelves, and 16 unique app icons." />
+  <meta property="og:title" content="BOUNZE! by Matthew Corpuz" />
+  <meta property="og:description" content="Neo-Brutalist Android music player with studio karaoke DSP, vocal-locked lyrics, background video audio, zero-IP Wi-Fi rooms, and animated Bounzy companions." />
   <meta property="og:type" content="website" />
   <meta property="og:image" content="https://minjeuuu.github.io/Bounze/assets/bounze-icon.svg" />
-  <link rel="icon" type="image/svg+xml" href="assets/bounze-icon.svg" />
+  <link id="siteFavicon" rel="icon" type="image/svg+xml" href="assets/bounze-icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;700&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@500;700;800&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="wrap topbar-inner">
-      <a href="#top" class="brand">
-        <img id="brandIcon" src="assets/bounze-icon.svg" alt="BOUNZE icon" class="brand-icon" />
-        <span class="brand-name">BOUNZE!</span>
+  <div class="bg-grid" aria-hidden="true"></div>
+
+  <!-- Floating Tactile Studio Navigation (no top logo+APK banner clutter) -->
+  <header class="dock-wrap">
+    <nav class="dock-bar" aria-label="Primary Navigation">
+      <a href="#top" class="dock-status" aria-label="Scroll to top">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span id="navVersionTag">v3.8.0</span>
       </a>
-      <nav class="nav" aria-label="Primary">
-        <a href="#preview">Preview</a>
+      <div class="dock-links">
         <a href="#features">Features</a>
-        <a href="#icons">Icons</a>
-        <a href="#download">Download</a>
-      </nav>
-      <a id="topApkBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="btn btn-dark btn-sm">Download APK</a>
-    </div>
+        <a href="#playground">Mascot</a>
+        <a href="#icons">16 Icons</a>
+        <a href="#release">Get App</a>
+        <a href="#creator">Links</a>
+      </div>
+      <button type="button" id="themeToggleBtn" class="theme-toggle" aria-label="Toggle dark or light mode" title="Switch Paper / Obsidian theme">
+        <svg class="icon-sun" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="4"/>
+          <path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M4.93 19.07l1.41-1.41M17.66 6.34l1.41-1.41"/>
+        </svg>
+        <svg class="icon-moon" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/>
+        </svg>
+      </button>
+    </nav>
   </header>
 
   <main id="top">
-    <!-- Hero & Interactive Screenshot Showcase -->
-    <section id="preview" class="hero">
+    <!-- Kinetic Neo-Brutalist Hero Poster -->
+    <section class="hero">
       <div class="wrap hero-grid">
-        <div class="hero-copy">
-          <div class="meta-row">
-            <span id="versionBadge" class="tag tag-lime">v3.8.0</span>
-            <span class="tag">Android 8.0 - 15</span>
-            <span id="apkSizeBadge" class="tag">Signed APK</span>
+        <div class="hero-copy reveal">
+          <div class="sticker-row">
+            <span class="sticker sticker-ink">CRAFTED BY MATTHEW CORPUZ</span>
+            <span class="sticker sticker-pink">NEO-BRUTALIST DECK</span>
+            <span class="sticker sticker-cyan">ANDROID 8 - 15</span>
           </div>
 
-          <h1>A tactile music player and studio deck for Android.</h1>
-          <p class="lead">
-            Play local hi-res FLAC and YouTube streams with real-time karaoke DSP, monotonic vocal-locked lyrics,
-            background video audio, zero-IP Wi-Fi sharing, and adaptive phone and tablet layouts.
+          <h1 class="kinetic-title" aria-label="Music built to bounce, sing, and move.">
+            <span class="k-line"><span class="k-word" style="--d:0">MUSIC</span> <span class="k-word" style="--d:1">BUILT</span> <span class="k-word" style="--d:2">TO</span></span>
+            <span class="k-line">
+              <span class="k-highlight-wrap">
+                <span id="kineticFlipWord" class="k-flip">BOUNZE!</span>
+                <span class="k-underline" aria-hidden="true"></span>
+              </span>
+            </span>
+          </h1>
+
+          <p class="hero-lead">
+            A hyper-tactile Android music workstation with 2048-pt STFT studio karaoke, monotonic vocal-locked lyrics,
+            background video audio, zero-IP Wi-Fi rooms, 3D book shelves, and a mascot that dances or cries to every song.
           </p>
 
-          <div class="cta-row">
-            <a id="heroApkBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="btn btn-lime">
-              Download Signed APK
+          <div class="hero-actions">
+            <a href="#playground" class="nb-btn nb-btn-lime">
+              <span>Play With Bounzy</span>
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M5 12h14M13 5l7 7-7 7"/>
+              </svg>
             </a>
-            <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="btn btn-outline">
-              GitHub Source
+            <a href="#release" class="nb-btn nb-btn-paper">
+              <span>Jump to Release</span>
+            </a>
+            <a href="#creator" class="nb-btn nb-btn-ghost">
+              <span>Matthew's Links</span>
             </a>
           </div>
 
-          <div class="mascot-strip" id="mascotCard">
-            <canvas id="heroBounzy" width="128" height="128" aria-label="Animated Bounzy mascot"></canvas>
-            <div class="mascot-info">
-              <div class="mascot-head">
-                <span class="mascot-title">Bounzy Companion</span>
-                <span id="mascotMoodLabel" class="mono-muted">DANCING GROOVE</span>
-              </div>
-              <p class="mascot-sub">Reacts live to song tempo, rock energy, sad ballads, and karaoke vocals. Tap Bounzy or choose a mood.</p>
-              <div class="mood-pills" id="moodPills"></div>
+          <div class="metric-strip">
+            <div class="metric-chip">
+              <strong class="counter" data-target="36">36</strong>
+              <span>Live Widgets</span>
+            </div>
+            <div class="metric-chip">
+              <strong class="counter" data-target="16">16</strong>
+              <span>Unique Icons</span>
+            </div>
+            <div class="metric-chip">
+              <strong class="counter" data-target="14">14</strong>
+              <span>Karaoke Presets</span>
+            </div>
+            <div class="metric-chip">
+              <strong>1080p</strong>
+              <span>Story Export</span>
             </div>
           </div>
         </div>
 
-        <div class="showcase-col">
-          <div class="showcase-toolbar">
-            <div class="seg" role="tablist" aria-label="Layout preview">
-              <button type="button" class="seg-btn active" data-device="phone" role="tab" aria-selected="true">Phone</button>
-              <button type="button" class="seg-btn" data-device="tablet" role="tab" aria-selected="false">Tablet</button>
-            </div>
-            <div class="screen-tabs" id="screenTabs" role="tablist" aria-label="App module"></div>
-          </div>
-
-          <div class="stage-frame-wrap">
-            <div id="phoneFrame" class="card card-dark" style="width:100%;max-width:440px;padding:24px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
-                <span id="stageBadge" class="tag tag-lime">NOW PLAYING</span>
-                <span class="mono-muted" id="stageDeviceLabel">ADAPTIVE PHONE</span>
+        <!-- Interactive Live Turntable & Reactive Bounzy Stage -->
+        <div class="stage-col reveal" style="--reveal-delay:120ms">
+          <div class="brutal-deck" id="liveDeck">
+            <div class="deck-topbar">
+              <div class="deck-brand-pill">
+                <img id="deckBrandIcon" src="assets/bounze-icon.svg" alt="BOUNZE app icon" class="deck-mini-icon" />
+                <span>LIVE DECK PREVIEW</span>
               </div>
-              <h2 id="stageTitle" style="margin:0 0 10px;font-size:1.35rem;color:#FFFBF0;">Borderless Vinyl &amp; Waveform Stage</h2>
-              <p id="phoneCaption" class="dark-lead" style="margin:0 0 16px;">Borderless vinyl stage, waveform seekbar, background video audio, and reactive Bounzy companion.</p>
-              <ul id="stageBullets" class="release-list" style="margin:0;"></ul>
+              <button type="button" id="deckSpinBtn" class="spin-toggle" aria-pressed="true">
+                <span class="spin-led" aria-hidden="true"></span>
+                <span id="deckSpinLabel">SPINNING</span>
+              </button>
             </div>
 
-            <div id="tabletFrame" class="card card-dark hidden" style="width:100%;max-width:560px;padding:24px;">
-              <div style="display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:14px;">
-                <span class="tag tag-lime">TABLET WORKSPACE</span>
-                <span class="mono-muted">FULL-WIDTH + OPTIONAL SPLIT</span>
+            <div class="deck-stage-body">
+              <div class="vinyl-bay">
+                <div class="vinyl-disc spinning" id="vinylDisc">
+                  <div class="vinyl-grooves"></div>
+                  <div class="vinyl-label" id="vinylLabel">
+                    <span class="vinyl-code" id="vinylCode">POP</span>
+                    <span class="vinyl-hole"></span>
+                  </div>
+                </div>
+                <div class="tonearm playing" id="tonearm" aria-hidden="true">
+                  <div class="tonearm-pivot"></div>
+                  <div class="tonearm-rod"></div>
+                  <div class="tonearm-head"></div>
+                </div>
               </div>
-              <h2 style="margin:0 0 10px;font-size:1.35rem;color:#FFFBF0;">Adaptive Large-Screen Studio Layout</h2>
-              <p class="dark-lead" style="margin:0 0 16px;">Icon-only left dock rail, full-width Library/Explore/DSP canvas up to 1520dp, and 1-tap Split or Full toggle in Now Playing.</p>
-              <ul class="release-list" style="margin:0;">
-                <li>Full-bleed edge-to-edge Artist Profiles and Album Catalog views</li>
-                <li>Centered floating Neo-Brutalist modals sized cleanly for tablets</li>
-                <li>Multi-column 3D physical book shelves with spring pull-out physics</li>
-                <li>Real-time synced lyrics alongside full-width video and karaoke controls</li>
-              </ul>
+
+              <div class="deck-bounzy-bay">
+                <div class="speech-bubble" id="heroQuip">GROOVIN!</div>
+                <canvas id="heroBounzy" width="150" height="150" aria-label="Interactive animated Bounzy mascot"></canvas>
+                <span class="tap-hint">TAP BOUNZY</span>
+              </div>
             </div>
+
+            <div class="deck-lyric-bar">
+              <span class="lyric-tag">SYNCED</span>
+              <span id="deckLyricLine" class="deck-lyric-text">Feel the bass kick right through the floor</span>
+            </div>
+
+            <div class="eq-bars" id="deckEqBars" aria-hidden="true"></div>
+
+            <div class="vibe-pads" id="vibePads" role="tablist" aria-label="Demo music mood"></div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- Concise Feature Breakdown -->
+    <!-- Tilted Kinetic Neo-Brutalist Ticker Tape -->
+    <div class="ticker-band" aria-hidden="true">
+      <div class="ticker-track">
+        <span>STUDIO KARAOKE DSP</span><i>*</i>
+        <span>VOCAL-LOCKED LYRICS</span><i>*</i>
+        <span>BACKGROUND VIDEO AUDIO</span><i>*</i>
+        <span>ZERO-IP PARTY &amp; DROP</span><i>*</i>
+        <span>3D BOOK SHELVES</span><i>*</i>
+        <span>1080P REPLAY STORIES</span><i>*</i>
+        <span>36 REAL-TIME WIDGETS</span><i>*</i>
+        <span>16 UNIQUE APP ICONS</span><i>*</i>
+        <span>STUDIO KARAOKE DSP</span><i>*</i>
+        <span>VOCAL-LOCKED LYRICS</span><i>*</i>
+        <span>BACKGROUND VIDEO AUDIO</span><i>*</i>
+        <span>ZERO-IP PARTY &amp; DROP</span><i>*</i>
+        <span>3D BOOK SHELVES</span><i>*</i>
+        <span>1080P REPLAY STORIES</span><i>*</i>
+        <span>36 REAL-TIME WIDGETS</span><i>*</i>
+        <span>16 UNIQUE APP ICONS</span><i>*</i>
+      </div>
+    </div>
+
+    <!-- Feature Bento Grid (6 Distinct Custom SVG Icons, Zero Duplicates) -->
     <section id="features" class="section">
       <div class="wrap">
-        <div class="section-head">
-          <h2>Built for listening without compromise.</h2>
-          <p>Focused engineering across audio DSP, lyric timing, local network sync, and everyday speed.</p>
+        <div class="section-head reveal">
+          <span class="sticker sticker-lime">CORE ENGINE</span>
+          <h2>Six studio engines. Zero filler.</h2>
+          <p>Built from scratch in Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, and Glance.</p>
         </div>
 
-        <div class="feature-grid">
-          <article class="card">
-            <span class="num">01</span>
-            <h3>Studio Karaoke & 32-Bit DSP</h3>
-            <p>
-              2048-pt STFT center-vocal isolation with 14 genre presets, Full Instrumental, Guide Vocal, Duet, and Acapella modes,
-              plus +/-12 semitone key transpose, 10-band EQ, 8 reverb rooms, and stereo ping-pong echo.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="num">02</span>
-            <h3>Precision Synced Lyrics</h3>
-            <p>
-              Monotonic synced .lrc playback with auto-alignment for badly timed files, SponsorBlock music video alignment,
-              and 3-line translation and pronunciation across 800+ languages.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="num">03</span>
-            <h3>Zero-IP BOUNZE! Party & BOUNZE! It</h3>
-            <p>
-              Host local Wi-Fi listening rooms with 4-character room codes, QR invites, and shared queues, or send complete
-              audio tracks with embedded tags, HD cover art, and .lrc files over automatic NSD radar.
-            </p>
-          </article>
-
-          <article class="card">
-            <span class="num">04</span>
-            <h3>Replay Stories, Full Credits & 36 Widgets</h3>
-            <p>
-              Weekly, monthly, quarterly, and yearly Replay stories with PNG and MP4 export, multi-source producer/writer/key
-              credits, cover-safe streaming, and 36 real-time audio-reactive Glance home screen widgets.
-            </p>
-          </article>
-        </div>
-      </div>
-    </section>
-
-    <!-- Compact Official App Icons Strip -->
-    <section id="icons" class="section section-tight">
-      <div class="wrap">
-        <div class="icons-card">
-          <div class="icons-head">
-            <div>
-              <h2>16 Built-In App Icons</h2>
-              <p>Switch launcher icons anytime inside Settings. Click any icon to preview it in the header.</p>
+        <div class="bento-grid">
+          <article class="nb-card tilt-card reveal" style="--card-accent:#CCFF00">
+            <div class="card-head-row">
+              <div class="feat-badge feat-lime" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M8 6v20M16 6v20M24 6v20"/>
+                  <rect x="4.5" y="10" width="7" height="5" rx="1.5" fill="#FFFBF0"/>
+                  <rect x="12.5" y="18" width="7" height="5" rx="1.5" fill="#FF4D9E"/>
+                  <rect x="20.5" y="12" width="7" height="5" rx="1.5" fill="#7CD4FF"/>
+                </svg>
+              </div>
+              <span class="card-num">01 / DSP</span>
             </div>
-            <span id="activeIconLabel" class="tag tag-lime">Acid Wink</span>
-          </div>
-          <div class="icons-strip" id="iconsStrip"></div>
+            <h3>Zero-Voice Studio Karaoke</h3>
+            <p>
+              2048-pt STFT M/S Wiener center-vocal nulling with 14 genre presets, Full Instrumental, Guide Vocal, Duet,
+              and Acapella modes, plus +/-12 semitone transpose and 10-band EQ.
+            </p>
+          </article>
+
+          <article class="nb-card tilt-card reveal" style="--card-accent:#7CD4FF; --reveal-delay:60ms">
+            <div class="card-head-row">
+              <div class="feat-badge feat-cyan" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M5 10h14M5 16h22M5 22h11"/>
+                  <circle cx="24" cy="10" r="3.5" fill="#CCFF00"/>
+                  <path d="M21 22l2.5 2.5L28 20"/>
+                </svg>
+              </div>
+              <span class="card-num">02 / SYNC</span>
+            </div>
+            <h3>Vocal-Locked Synced Lyrics</h3>
+            <p>
+              Monotonic syllable-by-syllable sweep, local LRC auto-alignment, live radio ICY sync, SponsorBlock video
+              timing, and 3-line translation plus pronunciation across 800+ languages.
+            </p>
+          </article>
+
+          <article class="nb-card tilt-card reveal" style="--card-accent:#FF9DE2; --reveal-delay:120ms">
+            <div class="card-head-row">
+              <div class="feat-badge feat-pink" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="7" width="17" height="14" rx="3" fill="#FFFBF0"/>
+                  <path d="M10.5 11.5l5 2.5-5 2.5z" fill="#FF4D9E"/>
+                  <path d="M24 10c2.2 1.8 2.2 6.2 0 8M27 7.5c3.5 3.3 3.5 9.7 0 13"/>
+                  <path d="M8 25h11"/>
+                </svg>
+              </div>
+              <span class="card-num">03 / STREAM</span>
+            </div>
+            <h3>Background Video Audio</h3>
+            <p>
+              Keep listening to the exact video audio when closing Now Playing, browsing other tabs, or locking the screen.
+              Cover-safe metadata protection and exact-title audio matching built in.
+            </p>
+          </article>
+
+          <article class="nb-card tilt-card reveal" style="--card-accent:#FFD84D; --reveal-delay:180ms">
+            <div class="card-head-row">
+              <div class="feat-badge feat-gold" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <circle cx="16" cy="18" r="3" fill="#CCFF00"/>
+                  <path d="M10.5 13.5a8 8 0 0 1 11 0M6.5 9.5a13.5 13.5 0 0 1 19 0"/>
+                  <path d="M16 21v6M11 26h10"/>
+                </svg>
+              </div>
+              <span class="card-num">04 / LAN</span>
+            </div>
+            <h3>Zero-IP Party &amp; BOUNZE! It</h3>
+            <p>
+              Host synchronized Wi-Fi listening rooms with 4-letter codes, QR invites, and shared queues, or throw complete
+              tracks with full tags, HD cover art, and .lrc files over NSD radar.
+            </p>
+          </article>
+
+          <article class="nb-card tilt-card reveal" style="--card-accent:#C7B8FF; --reveal-delay:240ms">
+            <div class="card-head-row">
+              <div class="feat-badge feat-lavender" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="5" y="7" width="6" height="17" rx="1.5" fill="#CCFF00"/>
+                  <rect x="11" y="5" width="6.5" height="19" rx="1.5" fill="#FFFBF0"/>
+                  <path d="M19 8l5.5-1.5 3.5 16.5-5.5 1.5z" fill="#FF785A"/>
+                  <path d="M3 26h26"/>
+                </svg>
+              </div>
+              <span class="card-num">05 / SHELVES</span>
+            </div>
+            <h3>3D Book Shelves &amp; Print Lab</h3>
+            <p>
+              Real hardcover track books with spring pull-out and neighbor-lean physics, individual track covers, plus a
+              unified Track, Artist, and Album Creative Export Studio.
+            </p>
+          </article>
+
+          <article class="nb-card tilt-card reveal" style="--card-accent:#FF785A; --reveal-delay:300ms">
+            <div class="card-head-row">
+              <div class="feat-badge feat-coral" aria-hidden="true">
+                <svg viewBox="0 0 32 32" width="26" height="26" fill="none" stroke="#111111" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
+                  <rect x="4" y="5" width="10" height="10" rx="2.5" fill="#CCFF00"/>
+                  <rect x="18" y="5" width="10" height="10" rx="2.5" fill="#7CD4FF"/>
+                  <rect x="4" y="19" width="24" height="8" rx="2.5" fill="#FFFBF0"/>
+                  <path d="M8 23h8M22 23h2"/>
+                </svg>
+              </div>
+              <span class="card-num">06 / REPLAY</span>
+            </div>
+            <h3>1080p Replay &amp; 36 Widgets</h3>
+            <p>
+              Weekly, monthly, quarterly, and yearly track-matched Replay stories exported to crisp 1080p 30fps MP4,
+              plus 36 live audio-reactive home screen widgets and full TV Cast stages.
+            </p>
+          </article>
         </div>
       </div>
     </section>
 
-    <!-- Release & Creator Card -->
-    <section id="download" class="section">
-      <div class="wrap download-grid">
-        <div class="card card-dark">
-          <span class="tag tag-lime" id="releaseTag">Latest Release</span>
-          <h2>Install BOUNZE! on Android</h2>
-          <p class="dark-lead">
-            Direct signed release APK from GitHub Releases. Supports Android 8.0 through Android 15 on phones, foldables, and tablets.
+    <!-- Interactive Bounzy Mascot Playground -->
+    <section id="playground" class="section">
+      <div class="wrap">
+        <div class="playground-box reveal">
+          <div class="playground-stage" id="playgroundStage">
+            <div class="stage-corner-tag" id="playgroundMoodCode">DANCING GROOVE</div>
+            <div class="playground-bubble" id="playgroundQuip">GROOVIN!</div>
+            <canvas id="playgroundBounzy" width="220" height="220" aria-label="Full-size interactive Bounzy mascot stage"></canvas>
+            <button type="button" id="pokeBounzyBtn" class="nb-btn nb-btn-ink nb-btn-sm">Poke Bounzy!</button>
+          </div>
+
+          <div class="playground-controls">
+            <span class="sticker sticker-pink">LIVE COMPANION ENGINE</span>
+            <h2>Meet Bounzy.</h2>
+            <p>
+              Every song triggers a unique animated choreography inside the app: dancing on hype drops, crying on emotional
+              ballads, rocking drums on metal tracks, scratching vinyl in club sets, and guiding every screen.
+            </p>
+            <div class="mood-grid" id="playgroundMoodGrid"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 16 Completely Unique Built-In App Icons -->
+    <section id="icons" class="section">
+      <div class="wrap">
+        <div class="icons-shell reveal">
+          <div class="icons-top">
+            <div>
+              <span class="sticker sticker-cyan">16 BESPOKE LAUNCHER ICONS</span>
+              <h2>Every app icon is one of one.</h2>
+              <p>Switch your Android home screen icon anytime inside Settings. Tap any stamp below to preview it live.</p>
+            </div>
+            <div class="active-icon-preview">
+              <img id="previewBigIcon" src="assets/icons/acid_wink.svg" alt="Selected BOUNZE app icon preview" />
+              <div>
+                <strong id="activeIconName">Acid Wink</strong>
+                <span id="activeIconDesc">Headphone winking Bounzy</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="icons-grid" id="iconsGrid"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Signed Release Pass & Creator Links (Matthew Corpuz) -->
+    <section id="release" class="section">
+      <div class="wrap release-grid">
+        <div class="ticket-card reveal">
+          <div class="ticket-top">
+            <span class="sticker sticker-lime" id="releaseTag">v3.8.0 RELEASE</span>
+            <span class="mono-pill" id="apkSizeBadge">SIGNED APK</span>
+          </div>
+          <h2>Get BOUNZE! on Android</h2>
+          <p class="ticket-lead">
+            Direct signed release build hosted on GitHub Releases. Adaptive layouts for phones, foldables, and tablets
+            running Android 8.0 through Android 15.
           </p>
-          <ul class="release-list">
-            <li>Native full-resolution local album art and accurate cover matching</li>
-            <li>Zero-IP Wi-Fi NSD discovery for BOUNZE! Party and BOUNZE! It</li>
-            <li>Seamless background audio playback for videos across the app and lock screen</li>
-            <li>Full-screen edge-to-edge Artist Profiles and tablet workspace layouts</li>
+          <ul class="ticket-list">
+            <li>16 unique launcher icons synced natively with Android adaptive mipmaps</li>
+            <li>In-app Google account picker with zero external browser redirect</li>
+            <li>Seamless background audio playback for videos across tabs and lock screen</li>
+            <li>Instant dark-mode typography switch, 3D book shelves, and TV stage casting</li>
           </ul>
-          <div class="cta-row">
-            <a id="footerApkBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="btn btn-lime">Download Latest APK</a>
-            <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener" class="btn btn-dark-outline">All Releases</a>
+          <div class="ticket-perforation" aria-hidden="true"></div>
+          <div class="ticket-actions">
+            <a id="downloadApkBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="nb-btn nb-btn-lime">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M12 3v12M7 10l5 5 5-5M4 19h16"/>
+              </svg>
+              <span>Download Signed APK</span>
+            </a>
+            <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener" class="nb-btn nb-btn-dark-ghost">
+              <span>All Releases</span>
+            </a>
           </div>
         </div>
 
-        <div class="card creator-card">
-          <img id="creatorIcon" src="assets/bounze-icon.svg" alt="BOUNZE icon" class="creator-avatar" />
-          <span class="tag">Creator</span>
-          <h3>Designed & built by Anmnso</h3>
-          <p>
-            Open-source Android music workstation written in Kotlin, Jetpack Compose, Media3 ExoPlayer, Room, and Glance.
-          </p>
-          <div class="creator-links">
-            <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener">Repository</a>
-            <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener">Releases</a>
-            <a href="https://github.com/minjeuuu/Bounze/issues" target="_blank" rel="noopener">Issues</a>
+        <aside id="creator" class="creator-panel reveal" style="--reveal-delay:120ms">
+          <div class="creator-top">
+            <canvas id="creatorBounzy" width="96" height="96" aria-label="Bounzy wearing cool shades"></canvas>
+            <div>
+              <span class="sticker sticker-gold">CREATOR</span>
+              <h3>Matthew Corpuz</h3>
+              <p class="creator-role">Designer &amp; Android Developer</p>
+            </div>
           </div>
-        </div>
+
+          <p class="creator-bio">
+            Independent open-source music workstation crafted with tactile Neo-Brutalist interfaces, custom DSP audio
+            pipelines, and expressive character animation.
+          </p>
+
+          <div class="social-links-grid">
+            <a href="https://github.com/minjeuuu" target="_blank" rel="noopener" class="social-tile tile-ink">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                <path d="M12 2C6.48 2 2 6.58 2 12.24c0 4.52 2.87 8.35 6.84 9.7.5.1.68-.22.68-.49 0-.24-.01-.88-.01-1.73-2.78.62-3.37-1.37-3.37-1.37-.45-1.18-1.11-1.49-1.11-1.49-.91-.64.07-.63.07-.63 1 .07 1.53 1.05 1.53 1.05.9 1.57 2.36 1.12 2.94.86.09-.67.35-1.12.64-1.38-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.3.1-2.71 0 0 .84-.28 2.75 1.05A9.36 9.36 0 0 1 12 6.84c.85 0 1.71.12 2.51.35 1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.45.1 2.71.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.8-4.57 5.05.36.32.68.94.68 1.9 0 1.37-.01 2.48-.01 2.82 0 .27.18.6.69.49A10.22 10.22 0 0 0 22 12.24C22 6.58 17.52 2 12 2z"/>
+              </svg>
+              <div>
+                <strong>GitHub</strong>
+                <span>@minjeuuu</span>
+              </div>
+            </a>
+
+            <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="social-tile tile-lime">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polyline points="16 18 22 12 16 6"/>
+                <polyline points="8 6 2 12 8 18"/>
+              </svg>
+              <div>
+                <strong>Source Code</strong>
+                <span>minjeuuu/Bounze</span>
+              </div>
+            </a>
+
+            <a href="https://www.facebook.com/anmnso" target="_blank" rel="noopener" class="social-tile tile-cyan">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="currentColor" aria-hidden="true">
+                <path d="M13.5 22v-8.2h2.76l.42-3.2H13.5V8.56c0-.93.26-1.56 1.59-1.56h1.7V4.14A22.8 22.8 0 0 0 14.32 4c-2.44 0-4.12 1.49-4.12 4.23v2.37H7.44v3.2h2.76V22h3.3z"/>
+              </svg>
+              <div>
+                <strong>Facebook</strong>
+                <span>Matthew Corpuz</span>
+              </div>
+            </a>
+
+            <a href="https://www.instagram.com/an_mnso" target="_blank" rel="noopener" class="social-tile tile-pink">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <rect x="2.5" y="2.5" width="19" height="19" rx="5"/>
+                <circle cx="12" cy="12" r="4.2"/>
+                <circle cx="17.6" cy="6.4" r="1.1" fill="currentColor" stroke="none"/>
+              </svg>
+              <div>
+                <strong>Instagram</strong>
+                <span>@an_mnso</span>
+              </div>
+            </a>
+
+            <a href="https://github.com/minjeuuu/Bounze/issues" target="_blank" rel="noopener" class="social-tile tile-paper">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9"/>
+                <path d="M12 8v5M12 16.5h.01"/>
+              </svg>
+              <div>
+                <strong>Bug Tracker</strong>
+                <span>Open Issues</span>
+              </div>
+            </a>
+
+            <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener" class="social-tile tile-gold">
+              <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <path d="M20.59 13.41l-7.17 7.17a2 2 0 0 1-2.83 0L2 12V2h10l8.59 8.59a2 2 0 0 1 0 2.82z"/>
+                <circle cx="7" cy="7" r="1.5" fill="currentColor" stroke="none"/>
+              </svg>
+              <div>
+                <strong>Changelog</strong>
+                <span>All Releases</span>
+              </div>
+            </a>
+          </div>
+        </aside>
       </div>
     </section>
   </main>
 
   <footer class="footer">
     <div class="wrap footer-inner">
-      <span>BOUNZE! by Anmnso</span>
-      <span class="mono-muted">Kotlin · Jetpack Compose · Media3 · Glance</span>
+      <div class="footer-brand">
+        <img id="footerIcon" src="assets/bounze-icon.svg" alt="BOUNZE icon" class="footer-icon" />
+        <span>BOUNZE! by Matthew Corpuz</span>
+      </div>
+      <div class="footer-right">
+        <span class="mono-muted">Kotlin * Jetpack Compose * Media3 * Glance</span>
+        <a href="#top" class="top-chip">Top</a>
+      </div>
     </div>
   </footer>
 

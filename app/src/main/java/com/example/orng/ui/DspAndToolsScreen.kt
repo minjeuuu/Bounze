@@ -15,6 +15,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -49,6 +51,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoGraph
@@ -748,7 +751,7 @@ fun DspAndToolsScreen(
                                 ) {
                                     Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                         Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Icon(Icons.Rounded.Mic, contentDescription = null, tint = tokens.palette.accent)
+                                            Icon(Icons.Rounded.SurroundSound, contentDescription = null, tint = tokens.palette.accent)
                                             Spacer(Modifier.width(8.dp))
                                             Text(
                                                 "Spatial, Karaoke & Reverb",
@@ -1488,7 +1491,7 @@ fun DspAndToolsScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                                Icon(Icons.Rounded.GraphicEq, contentDescription = null, tint = tokens.palette.accent)
+                                                Icon(Icons.Rounded.WaterDrop, contentDescription = null, tint = tokens.palette.accent)
                                                 Spacer(Modifier.width(8.dp))
                                                 Text(
                                                     "Offline Ambient Sound Mixer",

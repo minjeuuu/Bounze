@@ -33,6 +33,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.calculateZoom
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
@@ -72,6 +74,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AccountTree
 import androidx.compose.material.icons.rounded.Add
@@ -254,7 +257,7 @@ private val powerampCategoryMeta = listOf(
     PowerampCatMeta(LibraryFilterTab.ALBUMS_BY_ARTIST, Icons.Rounded.LibraryMusic, Color(0xFF9BF6FF)),
     PowerampCatMeta(LibraryFilterTab.GENRES, Icons.Rounded.Category, Color(0xFFFF9F68)),
     PowerampCatMeta(LibraryFilterTab.YEARS, Icons.Rounded.CalendarToday, Color(0xFF8BE28B)),
-    PowerampCatMeta(LibraryFilterTab.COMPOSERS, Icons.Rounded.Label, Color(0xFFFFE548)),
+    PowerampCatMeta(LibraryFilterTab.COMPOSERS, Icons.Rounded.EditNote, Color(0xFFFFE548)),
     PowerampCatMeta(LibraryFilterTab.PLAYLISTS, Icons.Rounded.QueueMusic, Color(0xFFFF7D7D)),
     PowerampCatMeta(LibraryFilterTab.RECENT_PLAYED, Icons.Rounded.History, Color(0xFF75B8FF)),
     PowerampCatMeta(LibraryFilterTab.RECENT_ADDED, Icons.Rounded.NewReleases, Color(0xFFBAE83A)),
@@ -262,7 +265,7 @@ private val powerampCategoryMeta = listOf(
     PowerampCatMeta(LibraryFilterTab.MOST_PLAYED, Icons.Rounded.TrendingUp, Color(0xFF64DFDF)),
     PowerampCatMeta(LibraryFilterTab.LOW_RATED, Icons.Rounded.ThumbDown, Color(0xFFE0A3FF)),
     PowerampCatMeta(LibraryFilterTab.BOOKMARKS, Icons.Rounded.Bookmark, Color(0xFFA0E7E5)),
-    PowerampCatMeta(LibraryFilterTab.SHELVES, Icons.Rounded.Bookmarks, Color(0xFFF6A5C0)),
+    PowerampCatMeta(LibraryFilterTab.SHELVES, Icons.Rounded.ViewCarousel, Color(0xFFF6A5C0)),
     PowerampCatMeta(LibraryFilterTab.FAVORITES, Icons.Rounded.Favorite, Color(0xFFFF4D8D))
 )
 
@@ -1743,19 +1746,19 @@ fun LibraryAndShelvesScreen(
                                     }
                                 }
                                 val smartPresets = listOf(
-                                    "Most Played" to cleanTracks.sortedByDescending { it.playCount }.take(15),
-                                    "Hi-Res Master Only" to cleanTracks.filter { it.isHiRes },
-                                    "Has Synced Lyrics" to cleanTracks.filter { lyricsByTrack[it.id]?.lrcText?.contains("[") == true },
-                                    "Late Night Chill" to cleanTracks.filter { it.bpm <= 96 || it.moodTags.contains("Chill", true) },
-                                    "Never Played" to cleanTracks.filter { it.playCount == 0 }
+                                    Triple("Most Played", cleanTracks.sortedByDescending { it.playCount }.take(15), Icons.Rounded.LocalFireDepartment),
+                                    Triple("Hi-Res Master Only", cleanTracks.filter { it.isHiRes }, Icons.Rounded.HighQuality),
+                                    Triple("Has Synced Lyrics", cleanTracks.filter { lyricsByTrack[it.id]?.lrcText?.contains("[") == true }, Icons.Rounded.Lyrics),
+                                    Triple("Late Night Chill", cleanTracks.filter { it.bpm <= 96 || it.moodTags.contains("Chill", true) }, Icons.Rounded.NightsStay),
+                                    Triple("Never Played", cleanTracks.filter { it.playCount == 0 }, Icons.Rounded.FiberNew)
                                 )
-                                items(smartPresets) { (name, list) ->
+                                items(smartPresets) { (name, list, presetIcon) ->
                                     OrngCard(onClick = { list.firstOrNull()?.let { onPlayTrack(it, list) } }) {
                                         Row(
                                             modifier = Modifier.padding(14.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = tokens.palette.accent)
+                                            Icon(presetIcon, contentDescription = null, tint = tokens.palette.accent)
                                             Spacer(Modifier.width(12.dp))
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(name, style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
@@ -4508,11 +4511,13 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                                             val fallback = matchingShelfItem ?: ShelfItemEntity(
                                                 id = "trk_${trk.id}",
                                                 shelfId = shelf.id,
+                                                albumKey = "${trk.artist.trim().lowercase(Locale.US)}::${trk.album.ifBlank { trk.title }.trim().lowercase(Locale.US)}",
                                                 title = trk.album.ifBlank { trk.title },
                                                 artist = trk.artist,
-                                                releaseYear = trk.year,
-                                                coverColorHex = trk.artSeedColorHex,
-                                                position = idx
+                                                seedHex = trk.artSeedColorHex,
+                                                accentHex = trk.artAccentColorHex,
+                                                year = trk.year,
+                                                sortOrder = idx
                                             )
                                             onInspectItem(fallback)
                                         }
@@ -4699,11 +4704,13 @@ private fun LazyListScope.RenderLazyShelfCabinet(
                                             val fallback = matchingShelfItem ?: ShelfItemEntity(
                                                 id = "trk_${trk.id}",
                                                 shelfId = shelf.id,
+                                                albumKey = "${trk.artist.trim().lowercase(Locale.US)}::${trk.album.ifBlank { trk.title }.trim().lowercase(Locale.US)}",
                                                 title = trk.album.ifBlank { trk.title },
                                                 artist = trk.artist,
-                                                releaseYear = trk.year,
-                                                coverColorHex = trk.artSeedColorHex,
-                                                position = idx
+                                                seedHex = trk.artSeedColorHex,
+                                                accentHex = trk.artAccentColorHex,
+                                                year = trk.year,
+                                                sortOrder = idx
                                             )
                                             onInspectItem(fallback)
                                         }
@@ -5626,7 +5633,7 @@ internal fun TrackRowCard(
                 ) {
                     buildList {
                         if (track.isLocalFile && openBounzeDrop != null) {
-                            add(Triple("BOUNZE! It (Throw / Share + Tags & LRC)", Icons.Rounded.Bolt, Color(0xFFCCFF00)) to {
+                            add(Triple("BOUNZE! It (Throw / Share + Tags & LRC)", Icons.Rounded.SendToMobile, Color(0xFFCCFF00)) to {
                                 menuOpen = false
                                 openBounzeDrop(track)
                             })
@@ -5640,7 +5647,7 @@ internal fun TrackRowCard(
                                 Color(0xFFFF9DE2)
                             ) to { menuOpen = false; onToggleFavorite() }
                         )
-                        add(Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.FolderOpen, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() })
+                        add(Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.Edit, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() })
                         add(Triple("Delete Track from Library", Icons.Rounded.Delete, Color(0xFFFF6B6B)) to {
                             menuOpen = false
                             confirmDelete = true

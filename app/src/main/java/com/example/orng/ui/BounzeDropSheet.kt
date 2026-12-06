@@ -38,6 +38,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.CheckCircle
@@ -237,7 +238,7 @@ fun BounzeDropModalScreen(
                             .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
+                        Icon(Icons.Rounded.SendToMobile, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(22.dp))
                     }
                     Column {
                         Text(
@@ -302,7 +303,7 @@ fun BounzeDropModalScreen(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Icon(
-                                imageVector = if (idx == 0) Icons.Rounded.ArrowUpward else Icons.Rounded.Radar,
+                                imageVector = if (idx == 0) Icons.Rounded.IosShare else Icons.Rounded.Radar,
                                 contentDescription = null,
                                 tint = if (sel) Color(0xFF111111) else tokens.palette.ink,
                                 modifier = Modifier.size(16.dp)
@@ -459,7 +460,7 @@ fun BounzeDropModalScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
-                                Icon(Icons.Rounded.ArrowUpward, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(14.dp))
+                                Icon(Icons.Rounded.SwipeUp, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(14.dp))
                                 Text(
                                     text = if (selectedPeer != null) "FLICK UP TO BOUNZE TO ${selectedPeer!!.name.uppercase()}!" else "FLICK UP TO BOUNZE NOW!",
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -513,11 +514,12 @@ fun BounzeDropModalScreen(
                                     verticalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     listOf(
-                                        Triple(if (isShareable) "LOSSLESS/ORIGINAL AUDIO" else "LOCAL FILE REQUIRED", isShareable, Color(0xFFCCFF00)),
-                                        Triple("COMPLETE TAGS (ID3/FLAC)", isShareable, Color(0xFF7CD4FF)),
-                                        Triple("COVER ART EMBEDDED", isShareable, Color(0xFFFFD84D)),
-                                        Triple(if (lrcText.isNotBlank()) "SYNCED .LRC INCLUDED" else "NO LRC YET", lrcText.isNotBlank(), Color(0xFFFF9DE2))
-                                    ).forEach { (txt, ok, bg) ->
+                                        Triple(if (isShareable) "LOSSLESS/ORIGINAL AUDIO" else "LOCAL FILE REQUIRED", isShareable, Color(0xFFCCFF00) to Icons.Rounded.AudioFile),
+                                        Triple("COMPLETE TAGS (ID3/FLAC)", isShareable, Color(0xFF7CD4FF) to Icons.Rounded.Label),
+                                        Triple("COVER ART EMBEDDED", isShareable, Color(0xFFFFD84D) to Icons.Rounded.Image),
+                                        Triple(if (lrcText.isNotBlank()) "SYNCED .LRC INCLUDED" else "NO LRC YET", lrcText.isNotBlank(), Color(0xFFFF9DE2) to Icons.Rounded.Lyrics)
+                                    ).forEach { (txt, ok, stylePair) ->
+                                        val (bg, payloadIcon) = stylePair
                                         Row(
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(8.dp))
@@ -528,7 +530,7 @@ fun BounzeDropModalScreen(
                                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.CheckCircle,
+                                                imageVector = payloadIcon,
                                                 contentDescription = null,
                                                 tint = if (ok) Color(0xFF111111) else Color(0xFF64748B),
                                                 modifier = Modifier.size(13.dp)
@@ -585,7 +587,7 @@ fun BounzeDropModalScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(Icons.Rounded.Bolt, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                                Icon(Icons.Rounded.RocketLaunch, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
                                 Text(
                                     text = if (selectedPeer != null) "BOUNZE OVER WI-FI TO ${selectedPeer!!.name.uppercase()}" else "SHARE TAGGED AUDIO + SYNCED .LRC",
                                     style = MaterialTheme.typography.labelLarge.copy(

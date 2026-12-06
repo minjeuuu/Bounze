@@ -38,6 +38,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -755,8 +756,8 @@ fun YouTubeMusicHubScreen(
                         Quad("ARTISTS", Icons.Rounded.Groups, "ARTISTS", Color(0xFFFF9DE2)),
                         Quad("ALBUMS", Icons.Rounded.Album, "ALBUMS", Color(0xFFFFD84D)),
                         Quad("PLAYLISTS", Icons.Rounded.QueueMusic, "PLAYLISTS", Color(0xFF7CD4FF)),
-                        Quad("TRENDING", Icons.Rounded.LocalFireDepartment, "VIDEOS", Color(0xFFA8F5D4)),
-                        Quad("FOR_YOU", Icons.Rounded.AutoAwesome, "FOR YOU", Color(0xFFFF9F68)),
+                        Quad("TRENDING", Icons.Rounded.MusicVideo, "VIDEOS", Color(0xFFA8F5D4)),
+                        Quad("FOR_YOU", Icons.Rounded.Recommend, "FOR YOU", Color(0xFFFF9F68)),
                         Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY HUB", Color(0xFF8CFF9B))
                     )
                     LazyRow(

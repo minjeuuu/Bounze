@@ -547,7 +547,7 @@ private class TvStageCanvasView(context: Context) : View(context) {
                 val baseY = frame.bottom - 24f
                 val maxBarH = frame.height() * 0.30f
                 for (b in 0 until barCount) {
-                    val lvl = telemetry.bars.getOrNull(b % telemetry.bars.size.coerceAtLeast(1)) ?: (0.25f + 0.4f * kotlin.math.abs(sin(spinAngle * 0.08f + b)))
+                    val lvl = telemetry.fftBins.getOrNull(b % telemetry.fftBins.size.coerceAtLeast(1)) ?: (0.25f + 0.4f * kotlin.math.abs(sin(spinAngle * 0.08f + b)))
                     val bh = (maxBarH * lvl.coerceIn(0.12f, 1f))
                     val bx = frame.left + 24f + b * (barW + barGap)
                     fillPaint.color = if (b % 3 == 0) AColor.parseColor("#FF4D9E") else if (b % 2 == 0) AColor.parseColor("#7CD4FF") else AColor.parseColor("#CCFF00")

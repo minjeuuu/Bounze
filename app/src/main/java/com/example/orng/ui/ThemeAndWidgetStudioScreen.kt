@@ -70,6 +70,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -296,6 +297,13 @@ fun ThemeAndWidgetStudioScreen(
         }
     }
 
+    val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+    val themeCols = when {
+        screenWidthDp >= 1040 -> 4
+        screenWidthDp >= 680 -> 3
+        else -> 2
+    }
+
     LazyColumn(
         modifier = Modifier.fillMaxSize().brutalElasticOverscroll(),
         contentPadding = PaddingValues(start = 14.dp, end = 14.dp, top = 12.dp, bottom = 164.dp),
@@ -500,11 +508,6 @@ fun ThemeAndWidgetStudioScreen(
                     }
                 }
 
-                val themeCols = when {
-                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 1040 -> 4
-                    androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 680 -> 3
-                    else -> 2
-                }
                 val moodRows = filteredThemes.chunked(themeCols)
                 items(moodRows.size, key = { "mrow_${themeCategory}_${themeSearch}_${themeCols}_$it" }) { rIdx ->
                     val pair = moodRows[rIdx]

@@ -34,6 +34,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.Download
@@ -711,14 +712,13 @@ fun BounzePartyScreen(
                                         .border(2.2.dp, tokens.palette.ink, RoundedCornerShape(12.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    val resolvedPartyArt = remember(partyState.nowPlaying.artUri, partyState.role, partyState.hostIp, partyState.hostPort, partyState.nowPlaying.trackId) {
+                                    val resolvedPartyArt = remember(partyState.nowPlaying.artUri, partyState.role, partyState.hostEndpoint, partyState.nowPlaying.trackId) {
                                         val raw = partyState.nowPlaying.artUri
                                         if (partyState.role == BounzePartyRole.GUEST &&
-                                            partyState.hostIp.isNotBlank() &&
-                                            partyState.hostPort > 0 &&
+                                            partyState.hostEndpoint.isNotBlank() &&
                                             (raw.isBlank() || raw.startsWith("file://") || raw.startsWith("content://") || raw.startsWith("/"))
                                         ) {
-                                            "http://${partyState.hostIp}:${partyState.hostPort}/cover?t=${partyState.nowPlaying.trackId.hashCode()}"
+                                            "http://${partyState.hostEndpoint}/cover?t=${partyState.nowPlaying.trackId.hashCode()}"
                                         } else raw
                                     }
                                     if (resolvedPartyArt.isNotBlank()) {
@@ -921,7 +921,7 @@ fun BounzePartyScreen(
                                         .padding(horizontal = 10.dp, vertical = 5.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Icon(Icons.Rounded.Add, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
+                                        Icon(if (showAddTrackSheet) Icons.Rounded.Check else Icons.Rounded.PlaylistAdd, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(15.dp))
                                         Text(
                                             text = if (showAddTrackSheet) "DONE" else "ADD SONG",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),

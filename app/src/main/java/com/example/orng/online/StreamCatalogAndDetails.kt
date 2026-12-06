@@ -3277,7 +3277,7 @@ fun StreamArtistDetailScreen(
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
                     )
-                    OrngPillBadge(
+                    com.example.orng.ui.OrngPillBadge(
                         text = "ARTIST",
                         bgColor = Color(0xFFCCFF00),
                         contentColor = Color(0xFF111111),

@@ -575,8 +575,8 @@ fun BounzeReplayStoryOverlay(
     val scope = rememberCoroutineScope()
 
     var selectedPeriod by remember { mutableStateOf(initialPeriod) }
-    val availableYears = remember(history, tracks) {
-        BounzeReplayAnalyzer.availableYears(history, tracks).ifEmpty { listOf(initialYear) }
+    val availableYears = remember(history) {
+        BounzeReplayAnalyzer.availableYears(history).ifEmpty { listOf(initialYear) }
     }
     var selectedYear by remember { mutableIntStateOf(initialYear) }
     val periodSpec = remember(selectedPeriod) { buildReplayPeriodThemeSpec(selectedPeriod) }

@@ -63,6 +63,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -1737,7 +1738,7 @@ private fun SettingsLiveQuickSwitchDeck(
             sub = if (settings.eqEnabled) "ON" else "OFF",
             active = settings.eqEnabled,
             activeColor = Color(0xFFCCFF00),
-            icon = Icons.Rounded.Equalizer,
+            icon = Icons.Rounded.Tune,
             onTap = {
                 val next = !settings.eqEnabled
                 onUpdateSettings { it.copy(eqEnabled = next) }
@@ -1750,7 +1751,7 @@ private fun SettingsLiveQuickSwitchDeck(
             sub = if (settings.karaokeStrength > 0.1f) "${(settings.karaokeStrength * 100).toInt()}%" else "OFF",
             active = settings.karaokeStrength > 0.1f,
             activeColor = Color(0xFFFF9DE2),
-            icon = Icons.Rounded.Mic,
+            icon = Icons.Rounded.MicOff,
             onTap = {
                 val next = if (settings.karaokeStrength > 0.1f) 0f else 1.0f
                 onUpdateSettings { it.copy(karaokeStrength = next) }
@@ -1763,7 +1764,7 @@ private fun SettingsLiveQuickSwitchDeck(
             sub = if (settings.appWideVisualizerBg) "ON" else "OFF",
             active = settings.appWideVisualizerBg,
             activeColor = Color(0xFF7CD4FF),
-            icon = Icons.Rounded.AutoAwesome,
+            icon = Icons.Rounded.BlurOn,
             onTap = {
                 val next = !settings.appWideVisualizerBg
                 onUpdateSettings { it.copy(appWideVisualizerBg = next) }
@@ -1776,7 +1777,7 @@ private fun SettingsLiveQuickSwitchDeck(
             sub = if (settings.directVolumeControl) "DIRECT" else "STD",
             active = settings.directVolumeControl,
             activeColor = Color(0xFFFFD84D),
-            icon = Icons.Rounded.GraphicEq,
+            icon = Icons.Rounded.SurroundSound,
             onTap = {
                 val next = !settings.directVolumeControl
                 onUpdateSettings { it.copy(directVolumeControl = next) }
@@ -1801,7 +1802,7 @@ private fun SettingsLiveQuickSwitchDeck(
             sub = "REPLAY",
             active = false,
             activeColor = Color(0xFF8CFF9B),
-            icon = Icons.Rounded.AutoFixHigh,
+            icon = Icons.Rounded.AssistantDirection,
             onTap = {
                 BounzeCoachMarkStore.resetAll(context)
                 onFeedback("ALL SCREEN ARROW GUIDES RESET — READY TO REPLAY!")

@@ -903,7 +903,8 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
                 // Clear stale previous-song lyrics IMMEDIATELY on song change so old lyrics never linger
                 com.example.orng.lyrics.LiveRadioLyricsBus.clearSongLyrics(streamUrl)
-                runCatching { dao.upsertLyrics(LyricsEntity(trackId = curTrack.id, lrcText = "", translationText = "", pronunciationText = "")) }
+                _pronunciationByTrack.value = _pronunciationByTrack.value - curTrack.id
+                runCatching { db.lyricsDao().upsertLyrics(LyricsEntity(trackId = curTrack.id, lrcText = "", translationText = "")) }
 
                 val lyricRes = OnlineLyricsRepository.fetchLyricsForRadioStream(
                     icyRawTitle = rawStreamTitle,
@@ -925,7 +926,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                         songArtist = exactSong.artist,
                         lrcText = lyricRes.lrcText,
                         translationText = savedEntity?.translationText?.ifBlank { lyricRes.translationText } ?: lyricRes.translationText,
-                        pronunciationText = savedEntity?.pronunciationText.orEmpty(),
+                        pronunciationText = _pronunciationByTrack.value[curTrack.id].orEmpty(),
                         initialAnchorSongMs = 0L,
                         initialAnchorWallMs = songAnchorWallMs,
                         isAudioLocked = isExactTransition,
@@ -945,7 +946,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                             artist = ev.artist,
                             title = ev.title,
                             stationName = _nativeStreamSession.value.activeRadioStation?.name.orEmpty(),
-                            bitrateKbps = _nativeStreamSession.value.streamHealth?.bitrateKbps ?: 0
+                            bitrateKbps = _nativeStreamSession.value.streamHealth?.icyBitrateKbps ?: 0
                         )
                     )
                     val startWall = (ev.receivedWallMs - ev.bufferLeadMs).coerceAtLeast(1L)

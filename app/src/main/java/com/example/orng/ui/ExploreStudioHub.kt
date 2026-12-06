@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -62,6 +63,7 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountCircle
@@ -570,7 +572,7 @@ fun ExploreStudioHub(
             val openBounzeDrop = LocalOpenBounzeDrop.current
             val socialFeaturedTiles = listOf(
                 StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Zero-IP live jam room & shared queue", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
-                StudioTile(ExploreDestination.BOUNZE_IT, "BOUNZE! It", "Send audio, full tags, cover & LRC fast", "FAST THROW", Icons.Rounded.Bolt, "tile_bounze_it", Color(0xFFFF9DE2))
+                StudioTile(ExploreDestination.BOUNZE_IT, "BOUNZE! It", "Send audio, full tags, cover & LRC fast", "FAST THROW", Icons.Rounded.SendToMobile, "tile_bounze_it", Color(0xFFFF9DE2))
             )
             val tiles = listOf(
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Music & Video", "Stream audio, MVs, artists & albums", "STREAM", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
@@ -580,7 +582,7 @@ fun ExploreStudioHub(
                 StudioTile(ExploreDestination.THEMES, "Themes & Style", "$paletteName & custom color studio", "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFFFE566)),
                 StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "36 live audio-reactive home decks", "36 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Lyric Blank, Block Blast & rhythm games", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
-                StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio DSP, Fit3 watch, scan & backups", "SETTINGS", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
+                StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio DSP, wearables, scan & backups", "SETTINGS", Icons.Rounded.Tune, "tile_settings", Color(0xFF8CFF9B))
             )
 
             val exploreScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -655,7 +657,7 @@ fun ExploreStudioHub(
                             ) {
                                 val searchBg = if (isDarkTheme) Color(0xFF7CD4FF) else tokens.palette.cardHighlight
                                 val searchTint = com.example.ui.theme.AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), searchBg)
-                                Icon(Icons.Rounded.Search, contentDescription = "Quick Jump", tint = searchTint, modifier = Modifier.size(19.dp))
+                                Icon(Icons.Rounded.TravelExplore, contentDescription = "Quick Jump", tint = searchTint, modifier = Modifier.size(19.dp))
                             }
                             NeoBrutalCircleButton(
                                 onClick = onOpenSettings,

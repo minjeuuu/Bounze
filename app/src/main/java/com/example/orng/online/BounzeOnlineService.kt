@@ -2356,7 +2356,7 @@ object BounzeOnlineService {
         normArtist: String
     ): TrackCreditsInfo = runCatching {
         val q = URLEncoder.encode("$cleanArtist $cleanTitle".trim(), "UTF-8")
-        val searchBody = httpGet("https://genius.com/api/search/multi?q=$q", timeoutMs = 6000) ?: return@runCatching TrackCreditsInfo()
+        val searchBody = httpGet("https://genius.com/api/search/multi?q=$q", readTimeoutMs = 6000) ?: return@runCatching TrackCreditsInfo()
         val sections = JSONObject(searchBody).optJSONObject("response")?.optJSONArray("sections") ?: return@runCatching TrackCreditsInfo()
         var bestSongId = 0L
         var bestScore = -1
@@ -2377,7 +2377,7 @@ object BounzeOnlineService {
             }
         }
         if (bestSongId <= 0L || bestScore < 42) return@runCatching TrackCreditsInfo()
-        val songBody = httpGet("https://genius.com/api/songs/$bestSongId", timeoutMs = 6500) ?: return@runCatching TrackCreditsInfo()
+        val songBody = httpGet("https://genius.com/api/songs/$bestSongId", readTimeoutMs = 6500) ?: return@runCatching TrackCreditsInfo()
         val song = JSONObject(songBody).optJSONObject("response")?.optJSONObject("song") ?: return@runCatching TrackCreditsInfo()
 
         val producers = LinkedHashSet<String>()
@@ -2436,12 +2436,12 @@ object BounzeOnlineService {
         cleanArtist: String
     ): TrackCreditsInfo = runCatching {
         val q = URLEncoder.encode("\"$cleanTitle\" $cleanArtist song", "UTF-8")
-        val searchBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=3&format=json", timeoutMs = 5500)
+        val searchBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=$q&srlimit=3&format=json", readTimeoutMs = 5500)
             ?: return@runCatching TrackCreditsInfo()
         val hits = JSONObject(searchBody).optJSONObject("query")?.optJSONArray("search") ?: return@runCatching TrackCreditsInfo()
         val firstTitle = hits.optJSONObject(0)?.optString("title")?.takeIf { it.isNotBlank() } ?: return@runCatching TrackCreditsInfo()
         val encTitle = URLEncoder.encode(firstTitle, "UTF-8")
-        val pageBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=$encTitle&format=json", timeoutMs = 6000)
+        val pageBody = httpGet("https://en.wikipedia.org/w/api.php?action=query&prop=revisions&rvprop=content&rvslots=main&titles=$encTitle&format=json", readTimeoutMs = 6000)
             ?: return@runCatching TrackCreditsInfo()
         val pages = JSONObject(pageBody).optJSONObject("query")?.optJSONObject("pages") ?: return@runCatching TrackCreditsInfo()
         val firstKey = pages.keys().asSequence().firstOrNull() ?: return@runCatching TrackCreditsInfo()
@@ -2489,7 +2489,7 @@ object BounzeOnlineService {
 
     private fun fetchAcousticBrainzKeyBpmMood(recordingMbid: String): Triple<String, Int, String> = runCatching {
         if (recordingMbid.length < 30) return@runCatching Triple("", 0, "")
-        val body = httpGet("https://acousticbrainz.org/api/v1/$recordingMbid/low-level", timeoutMs = 5000) ?: return@runCatching Triple("", 0, "")
+        val body = httpGet("https://acousticbrainz.org/api/v1/$recordingMbid/low-level", readTimeoutMs = 5000) ?: return@runCatching Triple("", 0, "")
         val json = JSONObject(body)
         val tonal = json.optJSONObject("tonal")
         val k = tonal?.optString("key_key").orEmpty().trim()

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.GraphicEq
@@ -596,7 +597,7 @@ fun ListeningAnalyticsDashboard(
                         value = "$hiResPercent%",
                         sub = "$hiResCount lossless",
                         bg = Color(0xFFFFD84D),
-                        icon = Icons.Rounded.GraphicEq,
+                        icon = Icons.Rounded.HighQuality,
                         modifier = Modifier.weight(1f)
                     )
                 }

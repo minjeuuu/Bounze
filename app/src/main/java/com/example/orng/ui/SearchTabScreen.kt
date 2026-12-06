@@ -51,6 +51,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -2851,7 +2852,7 @@ fun SearchTabScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(
-                                    if (audioSaved) Icons.Rounded.OfflinePin else Icons.Rounded.Download,
+                                    if (audioSaved) Icons.Rounded.CheckCircle else Icons.Rounded.AudioFile,
                                     contentDescription = null,
                                     tint = if (audioSaved) Color(0xFF111111) else tokens.palette.ink,
                                     modifier = Modifier.size(16.dp)
@@ -2875,7 +2876,7 @@ fun SearchTabScreen(
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                 Icon(
-                                    if (videoSaved) Icons.Rounded.OfflinePin else Icons.Rounded.Download,
+                                    if (videoSaved) Icons.Rounded.OfflinePin else Icons.Rounded.VideoFile,
                                     contentDescription = null,
                                     tint = if (videoSaved) Color(0xFF111111) else tokens.palette.ink,
                                     modifier = Modifier.size(16.dp)
@@ -2928,7 +2929,7 @@ fun SearchTabScreen(
                         contentPadding = PaddingValues(vertical = 11.dp)
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Icon(Icons.Rounded.AutoAwesome, null, tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
+                            Icon(Icons.Rounded.Radio, null, tint = tokens.palette.ink, modifier = Modifier.size(15.dp))
                             Text(
                                 "SIMILAR",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),

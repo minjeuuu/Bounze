@@ -71,6 +71,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Album
@@ -141,6 +142,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -1265,7 +1267,7 @@ fun PlayerTabScreen(
                                         contentAlignment = Alignment.Center
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Tune,
+                                            Icons.Rounded.Reorder,
                                             contentDescription = "Manage Queue",
                                             tint = Color(0xFF111111),
                                             modifier = Modifier.size(19.dp)
@@ -2325,7 +2327,7 @@ fun PlayerTabScreen(
                         ) {
                             val dockItems = listOf(
                                 Triple("DECK", Icons.Rounded.Album, "Cover"),
-                                Triple("LYRICS", Icons.Rounded.TextFields, "Lyrics"),
+                                Triple("LYRICS", Icons.Rounded.Lyrics, "Lyrics"),
                                 Triple("QUEUE", Icons.Rounded.QueueMusic, "Queue"),
                                 Triple("EQ", Icons.Rounded.Tune, "Effects"),
                                 Triple("INFO", Icons.Rounded.Info, "Info")
@@ -2886,7 +2888,7 @@ private fun PlayerLyricsModePanel(
                 Box(
                     modifier = Modifier.size(38.dp).clip(RoundedCornerShape(11.dp)).background(if (showLyricsSyncBar || offsetMs != 0L) Color(0xFFCCFF00) else tokens.palette.surface).border(2.dp, tokens.palette.borderColor, RoundedCornerShape(11.dp)).bouncyClick { onToggleSyncBar() },
                     contentAlignment = Alignment.Center
-                ) { Icon(Icons.Rounded.Speed, contentDescription = "Lyrics Sync Timing", tint = if (showLyricsSyncBar || offsetMs != 0L) Color(0xFF111111) else tokens.palette.ink, modifier = Modifier.size(19.dp)) }
+                ) { Icon(Icons.Rounded.Sync, contentDescription = "Lyrics Sync Timing", tint = if (showLyricsSyncBar || offsetMs != 0L) Color(0xFF111111) else tokens.palette.ink, modifier = Modifier.size(19.dp)) }
             }
 
             AnimatedVisibility(visible = showLyricsSyncBar, enter = expandVertically() + fadeIn(), exit = shrinkVertically() + fadeOut()) {
@@ -2927,6 +2929,7 @@ private fun PlayerLyricsModePanel(
                         }
                     }
                     if (!isRadioStream && track != null && parsedLyrics.isSynced) {
+                        val vocalScanCtx = LocalContext.current
                         var isScanningVocalAlign by remember(track.id) { mutableStateOf(false) }
                         val syncScope = rememberCoroutineScope()
                         Box(
@@ -2940,7 +2943,7 @@ private fun PlayerLyricsModePanel(
                                     isScanningVocalAlign = true
                                     syncScope.launch {
                                         val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
-                                            context = context,
+                                            context = vocalScanCtx,
                                             trackId = "${track.id}_force_${System.currentTimeMillis() / 1000L}",
                                             uriString = track.uriString,
                                             parsedLyrics = parsedLyrics
@@ -2974,7 +2977,8 @@ private fun PlayerLyricsModePanel(
                 var activePresetId by remember(settings.karaokePresetId) {
                     mutableStateOf(settings.karaokePresetId.ifBlank { "studio_pop" })
                 }
-                val liveKaraokeTelemetry = remember(telemetry.overallEnergy, settings.karaokeStrength, activeKaraokeMode) {
+                val karaokeAudioTelemetry by com.example.orng.audio.AudioAnalysisBus.telemetry.collectAsState()
+                val liveKaraokeTelemetry = remember(karaokeAudioTelemetry.overallEnergy, settings.karaokeStrength, activeKaraokeMode) {
                     com.example.orng.audio.OrngPlaybackService.karaokeProcessor.getTelemetry()
                 }
                 Column(
@@ -3711,8 +3715,8 @@ private fun PlayerTrackMenuBottomSheet(
 
                 Column(modifier = Modifier.fillMaxWidth().padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(modifier = Modifier.fillMaxWidth().coachAnchor("coach_tools_cast_vis"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        PowerampMenuTile(Icons.Rounded.GraphicEq, "Detect", { onDismiss(); onOpenSongDetector() }, Modifier.weight(1f))
-                        PowerampMenuTile(Icons.Rounded.AutoAwesome, "Visualizer", { onDismiss(); onOpenFullScreenVisualizer() }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.Hearing, "Detect", { onDismiss(); onOpenSongDetector() }, Modifier.weight(1f))
+                        PowerampMenuTile(Icons.Rounded.GraphicEq, "Visualizer", { onDismiss(); onOpenFullScreenVisualizer() }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.Cast, "TV Cast", { onDismiss(); onOpenCastPicker() }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.Headphones, "Output", { onDismiss(); com.example.orng.system.BounzeAudioOutputHelper.openSystemOutputSwitcher(context) }, Modifier.weight(1f))
                     }
@@ -3725,14 +3729,14 @@ private fun PlayerTrackMenuBottomSheet(
                     val rows = buildList {
                         add(
                             Triple(Icons.Rounded.Groups, "BOUNZE! Party") { onDismiss(); onCollapse(); onOpenParty() } to
-                                Triple(Icons.Rounded.Bolt, "BOUNZE! It") { onDismiss(); openBounzeDrop?.invoke(track); Unit }
+                                Triple(Icons.Rounded.SendToMobile, "BOUNZE! It") { onDismiss(); openBounzeDrop?.invoke(track); Unit }
                         )
                         add(
                             Triple(Icons.Rounded.Lyrics, "Lyrics") { onDismiss(); onSetMode("LYRICS") } to
                                 Triple(Icons.Rounded.Edit, "Edit Tags") { onDismiss(); onEditTags(track) }
                         )
                         add(
-                            Triple(Icons.Rounded.OndemandVideo, "Save Video") { onDismiss(); onDownloadCurrentTrack(true) } to
+                            Triple(Icons.Rounded.VideoFile, "Save Video") { onDismiss(); onDownloadCurrentTrack(true) } to
                                 Triple(Icons.Rounded.QueueMusic, "Manage Queue") { onDismiss(); onOpenQueueManage() }
                         )
                         add(
@@ -3740,12 +3744,12 @@ private fun PlayerTrackMenuBottomSheet(
                                 Triple(Icons.Rounded.ContentCut, "Trim WAV") { onDismiss(); onOpenTrimmer() }
                         )
                         add(
-                            Triple(Icons.Rounded.Palette, "Seekbars") { onDismiss(); onOpenSkinPicker() } to
-                                Triple(Icons.Rounded.AutoAwesome, "Export Lab") { onDismiss(); onOpenCreativeStudio() }
+                            Triple(Icons.Rounded.LinearScale, "Seekbars") { onDismiss(); onOpenSkinPicker() } to
+                                Triple(Icons.Rounded.DesignServices, "Export Lab") { onDismiss(); onOpenCreativeStudio() }
                         )
                         add(
-                            Triple(Icons.Rounded.Tune, "10-Band EQ") { onDismiss(); onCollapse(); onOpenFullDsp() } to
-                                Triple(Icons.Rounded.CloudDownload, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) }
+                            Triple(Icons.Rounded.Equalizer, "10-Band EQ") { onDismiss(); onCollapse(); onOpenFullDsp() } to
+                                Triple(Icons.Rounded.AudioFile, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) }
                         )
                     }
                     rows.forEach { (left, right) ->
@@ -3781,7 +3785,7 @@ private fun PlayerTrackMenuBottomSheet(
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         BrutalMechanicalButton(onClick = { onDismiss(); onOpenQuickJump() }, containerColor = Color(0xFFFFD84D), modifier = Modifier.weight(1f), contentPadding = PaddingValues(horizontal = 10.dp, vertical = 10.dp)) {
                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Icon(Icons.Rounded.Search, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                Icon(Icons.Rounded.TravelExplore, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                 Text("Quick Jump", style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black), color = Color(0xFF111111))
                             }
                         }

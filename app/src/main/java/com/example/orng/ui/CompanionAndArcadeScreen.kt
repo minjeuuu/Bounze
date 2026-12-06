@@ -42,6 +42,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.Apps
 import androidx.compose.material.icons.rounded.Casino
 import androidx.compose.material.icons.rounded.CatchingPokemon
@@ -144,16 +145,16 @@ fun CompanionAndArcadeScreen(
     val games = remember {
         listOf(
             CartridgeMeta("block_blast", "BLOCK BLAST", "8×8 block puzzle", Icons.Rounded.Apps, "PUZZLE", Color(0xFFCCFF00), "Block Blast", needsVerticalScroll = false),
-            CartridgeMeta("brick_breaker", "BRICK BREAKER", "Fireball brick smash", Icons.Rounded.Casino, "ACTION", Color(0xFFFF9DE2), "Brick", needsVerticalScroll = false),
+            CartridgeMeta("brick_breaker", "BRICK BREAKER", "Fireball brick smash", Icons.Rounded.LocalFireDepartment, "ACTION", Color(0xFFFF9DE2), "Brick", needsVerticalScroll = false),
             CartridgeMeta("rhythm_tap", "RHYTHM TAP", "Beat chords & holds", Icons.Rounded.MusicNote, "RHYTHM", Color(0xFF7CD4FF), "Rhythm", needsVerticalScroll = false),
-            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe tile merge", Icons.Rounded.Grid4x4, "PUZZLE", Color(0xFFFFD84D), "2048", needsVerticalScroll = false),
+            CartridgeMeta("beat_2048", "BEAT 2048", "Swipe tile merge", Icons.Rounded.Numbers, "PUZZLE", Color(0xFFFFD84D), "2048", needsVerticalScroll = false),
             CartridgeMeta("pastel_tetris", "TETRIS DECK", "10×18 block stack", Icons.Rounded.Extension, "RETRO", Color(0xFFC7B8FF), "Tetris", needsVerticalScroll = false),
             CartridgeMeta("beat_catcher", "BEAT CATCHER", "Drop catch arena", Icons.Rounded.CatchingPokemon, "ACTION", Color(0xFF8CFF9B), "Catcher", needsVerticalScroll = false),
             CartridgeMeta("simon_beats", "SIMON BEATS", "4-pad BPM memory", Icons.Rounded.Memory, "RHYTHM", Color(0xFFFFB58A), "Simon", needsVerticalScroll = false),
             CartridgeMeta("synth_snake", "SYNTH SNAKE", "60FPS neon glide", Icons.Rounded.Timeline, "RETRO", Color(0xFF7AE7DF), "Snake", needsVerticalScroll = false),
             CartridgeMeta("guess_track", "GUESS TRACK", "Mystery vinyl quiz", Icons.Rounded.Quiz, "QUIZ", Color(0xFFFF85B3), "Guess", needsVerticalScroll = true),
-            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Fill the lyric line", Icons.Rounded.TextFields, "QUIZ", Color(0xFFA7C7FF), "Lyric", needsVerticalScroll = true),
-            CartridgeMeta("memory_match", "COVER MATCH", "Flip album pairs", Icons.Rounded.GridView, "PUZZLE", Color(0xFFFFE14D), "Cover", needsVerticalScroll = true),
+            CartridgeMeta("lyric_blank", "LYRIC BLANK", "Fill the lyric line", Icons.Rounded.EditNote, "QUIZ", Color(0xFFA7C7FF), "Lyric", needsVerticalScroll = true),
+            CartridgeMeta("memory_match", "COVER MATCH", "Flip album pairs", Icons.Rounded.Style, "PUZZLE", Color(0xFFFFE14D), "Cover", needsVerticalScroll = true),
             CartridgeMeta("tempo_tapper", "TEMPO TAPPER", "BPM tap reflex lab", Icons.Rounded.Speed, "RHYTHM", Color(0xFFD2F56F), "Tempo", needsVerticalScroll = false)
         )
     }

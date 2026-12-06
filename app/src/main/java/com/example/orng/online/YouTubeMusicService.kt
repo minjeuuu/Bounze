@@ -50,6 +50,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.AspectRatio
 import androidx.compose.material.icons.rounded.Brightness6
 import androidx.compose.material.icons.rounded.Check
@@ -3943,7 +3944,7 @@ fun AdFreeYouTubeVideoStage(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 NativeIconBlockButton(
-                                    icon = Icons.Rounded.Equalizer,
+                                    icon = Icons.Rounded.Analytics,
                                     contentDescription = "Stats",
                                     active = showTelemetry,
                                     onClick = {
@@ -4181,7 +4182,7 @@ fun AdFreeYouTubeVideoStage(
                                             else -> "A-B ON"
                                         }
                                         NativeHudChip(
-                                            icon = Icons.Rounded.Repeat,
+                                            icon = Icons.Rounded.SyncAlt,
                                             label = abLabel,
                                             bgColor = if (abLoopEndMs != null) Color(0xFFCCFF00) else Color(0xFFC7B8FF),
                                             onClick = {
@@ -4189,12 +4190,12 @@ fun AdFreeYouTubeVideoStage(
                                                 when {
                                                     abLoopStartMs == null -> {
                                                         abLoopStartMs = now
-                                                        showGestureFeedback("LOOP A: ${formatNativeClock(now)}", Icons.Rounded.Repeat)
+                                                        showGestureFeedback("LOOP A: ${formatNativeClock(now)}", Icons.Rounded.SyncAlt)
                                                     }
                                                     abLoopEndMs == null -> {
                                                         if (now > (abLoopStartMs ?: 0L) + 500L) {
                                                             abLoopEndMs = now
-                                                            showGestureFeedback("LOOP A-B ACTIVE", Icons.Rounded.RepeatOne)
+                                                            showGestureFeedback("LOOP A-B ACTIVE", Icons.Rounded.SyncAlt)
                                                         } else {
                                                             abLoopStartMs = null
                                                         }
@@ -4202,7 +4203,7 @@ fun AdFreeYouTubeVideoStage(
                                                     else -> {
                                                         abLoopStartMs = null
                                                         abLoopEndMs = null
-                                                        showGestureFeedback("LOOP A-B OFF", Icons.Rounded.Repeat)
+                                                        showGestureFeedback("LOOP A-B OFF", Icons.Rounded.SyncAlt)
                                                     }
                                                 }
                                                 touchHud()

@@ -42,6 +42,7 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
@@ -779,7 +780,7 @@ fun AuthSignInDialog(
                                                     value = confirmPassword,
                                                     onValueChange = { confirmPassword = it },
                                                     placeholder = "Re-enter password",
-                                                    leadingIcon = Icons.Rounded.Lock,
+                                                    leadingIcon = Icons.Rounded.Key,
                                                     keyboardType = KeyboardType.Password,
                                                     isPassword = true,
                                                     passwordVisible = passwordVisible,
@@ -950,7 +951,7 @@ fun AuthSignInDialog(
                                                 verticalAlignment = Alignment.CenterVertically,
                                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                                             ) {
-                                                Icon(Icons.Rounded.AutoAwesome, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(15.dp))
+                                                Icon(Icons.Rounded.Smartphone, contentDescription = null, tint = tokens.palette.accent, modifier = Modifier.size(15.dp))
                                                 Text(
                                                     text = "LOCAL PROFILE",
                                                     style = MaterialTheme.typography.labelSmall.copy(

@@ -80,6 +80,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Casino
@@ -1510,7 +1511,7 @@ private fun RetroMuseRootApp(
                                                 },
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Icon(Icons.Rounded.AutoAwesome, contentDescription = "Creative Studio", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                            Icon(Icons.Rounded.DesignServices, contentDescription = "Creative Studio", tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
                                         }
                                         Box(
                                             modifier = Modifier
@@ -3093,7 +3094,7 @@ private fun NeoBrutalToastBanner(data: SnackbarData) {
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Bolt,
+                    imageVector = Icons.Rounded.NotificationsActive,
                     contentDescription = null,
                     tint = Color(0xFF111111),
                     modifier = Modifier.size(18.dp)
@@ -3186,7 +3187,7 @@ private fun CenteredVolumeHud(
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
-                        imageVector = if (isMuted || pct == 0) Icons.Rounded.VolumeMute else Icons.Rounded.VolumeUp,
+                        imageVector = if (isMuted || pct == 0) Icons.Rounded.VolumeOff else Icons.Rounded.VolumeUp,
                         contentDescription = "Toggle Mute",
                         tint = Color(0xFF111111),
                         modifier = Modifier.size(24.dp)
