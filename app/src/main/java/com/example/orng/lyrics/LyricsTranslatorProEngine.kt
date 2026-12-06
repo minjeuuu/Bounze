@@ -83,7 +83,7 @@ object LyricsTranslatorProEngine {
         }
     }
 
-    private fun hasGarbledMelismaBabble(translation: String): Boolean {
+    fun hasGarbledMelismaBabble(translation: String): Boolean {
         return hyphenBabbleTokenRx.findAll(translation).any { m ->
             val parts = m.value.lowercase(Locale.US).split("-")
             parts.size >= 3 && parts.count { it.length <= 3 } >= 2

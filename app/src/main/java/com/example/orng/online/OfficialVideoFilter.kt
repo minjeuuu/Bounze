@@ -219,12 +219,13 @@ object OfficialVideoFilter {
         if (isTopicStaticAudio(item)) return false
         val lowTitle = item.title.lowercase(Locale.US)
         val lowArtist = item.artist.lowercase(Locale.US)
-        if (unofficialTitleRx.containsMatchIn(lowTitle)) return true
-        if (unofficialChannelRx.containsMatchIn(lowArtist)) return true
-        val looksOfficialMv = officialMvTitleRx.containsMatchIn(lowTitle) ||
+        if (hardUnofficialTitleRx.containsMatchIn(lowTitle) || hardUnofficialCjkRx.containsMatchIn(item.title)) return true
+        if (fanChannelBlockRx.containsMatchIn(lowArtist)) return true
+        val looksOfficialMv = officialMvRx.containsMatchIn(lowTitle) ||
             lowArtist.contains("vevo") ||
-            trustedChannelKeywords.any { lowArtist.contains(it) }
+            trustedLabelBroadcastTokens.any { token -> lowArtist.contains(token) }
         if (looksOfficialMv) return false
+        if (genericCoverOrLyricRx.containsMatchIn(lowTitle)) return true
         // Non-official channel with no official MV tag -> treat as custom/unofficial upload
         return item.isVideo && scoreOfficialVideo(item) < 40
     }
