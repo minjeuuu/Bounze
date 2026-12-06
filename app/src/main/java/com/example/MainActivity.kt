@@ -1116,8 +1116,16 @@ private fun RetroMuseRootApp(
         chromeStyleOverrideId = settings.chromeStyleOverrideId
     ) {
         val tokens = LocalOrngTokens.current
+        val screenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val isCompact = widthSizeClass == WindowWidthSizeClass.Compact
         val isExpandedTablet = widthSizeClass == WindowWidthSizeClass.Expanded
+        val isWideSidebarTablet = !isCompact && screenWidthDp >= 920
+        val showRightStudioDeck = isExpandedTablet && screenWidthDp >= 1280
+        val sidebarTotalWidthDp = when {
+            isCompact || isInPipMode -> 0.dp
+            isWideSidebarTablet -> 224.dp
+            else -> 104.dp
+        }
         val progress = (playback.positionMs.toFloat() / playback.durationMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
 
         OrngBackdrop {
@@ -1135,15 +1143,15 @@ private fun RetroMuseRootApp(
                 } else {
                     Row(modifier = Modifier.fillMaxSize()) {
                         if (!isCompact && !isInPipMode) {
-                            // FLOATING NEO-BRUTALIST TABLET COMMAND CONSOLE (Zero plain Material nav rail!)
+                            // SPOTIFY / APPLE MUSIC STYLE NEO-BRUTALIST LEFT SIDEBAR NAVIGATION (Wide label rows on large tablets, sleek rail on medium tablets!)
                             val railColors = listOf(
                                 Color(0xFFCCFF00),
                                 Color(0xFF7CD4FF),
                                 Color(0xFFFF9DE2),
                                 Color(0xFFFFD84D)
                             )
-                            val railWidth = if (isExpandedTablet) 112.dp else 92.dp
-                            val consoleShape = RoundedCornerShape(24.dp)
+                            val railWidth = if (isWideSidebarTablet) 208.dp else 88.dp
+                            val consoleShape = RoundedCornerShape(22.dp)
                             Box(
                                 modifier = Modifier
                                     .width(railWidth + 16.dp)
@@ -1152,7 +1160,7 @@ private fun RetroMuseRootApp(
                                     .navigationBarsPadding()
                                     .padding(start = 10.dp, top = 10.dp, bottom = 12.dp, end = 6.dp)
                             ) {
-                                // Hard Neo-Brutal Console Drop Shadow
+                                // Hard Neo-Brutal Sidebar Drop Shadow
                                 Box(
                                     modifier = Modifier
                                         .matchParentSize()
@@ -1168,12 +1176,12 @@ private fun RetroMuseRootApp(
                                         .clip(consoleShape)
                                         .background(tokens.palette.surface)
                                         .border(2.8.dp, tokens.palette.ink, consoleShape)
-                                        .padding(vertical = 12.dp, horizontal = 8.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                        .padding(vertical = 12.dp, horizontal = if (isWideSidebarTablet) 12.dp else 8.dp),
+                                    horizontalAlignment = if (isWideSidebarTablet) Alignment.Start else Alignment.CenterHorizontally,
                                     verticalArrangement = Arrangement.spacedBy(9.dp)
                                 ) {
-                                    // Bounzy Studio Emblem Card with hard drop shadow + live VU bars
-                                    Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
+                                    // Bounzy Studio Brand Header Card with hard drop shadow + live VU bars
+                                    Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                                         Box(
                                             modifier = Modifier
                                                 .matchParentSize()
@@ -1181,51 +1189,116 @@ private fun RetroMuseRootApp(
                                                 .clip(RoundedCornerShape(16.dp))
                                                 .background(Color(0xFF111111))
                                         )
-                                        Column(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(16.dp))
-                                                .background(Color(0xFFCCFF00))
-                                                .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
-                                                .bouncyClick {
-                                                    playClickFeedback()
-                                                    showCommandPalette = true
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 6.dp),
-                                            horizontalAlignment = Alignment.CenterHorizontally,
-                                            verticalArrangement = Arrangement.spacedBy(3.dp)
-                                        ) {
-                                            BounzeMascotCanvas(
-                                                mood = com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
-                                                    track = playback.currentTrack,
-                                                    isPlaying = playback.isPlaying,
-                                                    telemetry = telemetry
-                                                ),
-                                                accentColor = Color(0xFFFFD84D),
-                                                secondaryColor = Color(0xFFFF4D9E),
-                                                modifier = Modifier.size(if (isExpandedTablet) 46.dp else 38.dp)
-                                            )
-                                            // Live 5-Bar Beat-Reactive Mini Spectrum
+                                        if (isWideSidebarTablet) {
                                             Row(
-                                                horizontalArrangement = Arrangement.spacedBy(2.5.dp),
-                                                verticalAlignment = Alignment.Bottom,
-                                                modifier = Modifier.height(10.dp)
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color(0xFFCCFF00))
+                                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                                                    .bouncyClick {
+                                                        playClickFeedback()
+                                                        showCommandPalette = true
+                                                    }
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(9.dp)
                                             ) {
-                                                val levels = listOf(
-                                                    telemetry.bassEnergy,
-                                                    (telemetry.bassEnergy + telemetry.midEnergy) * 0.5f,
-                                                    telemetry.midEnergy,
-                                                    (telemetry.midEnergy + telemetry.trebleEnergy) * 0.5f,
-                                                    telemetry.trebleEnergy
+                                                BounzeMascotCanvas(
+                                                    mood = com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
+                                                        track = playback.currentTrack,
+                                                        isPlaying = playback.isPlaying,
+                                                        telemetry = telemetry
+                                                    ),
+                                                    accentColor = Color(0xFFFFD84D),
+                                                    secondaryColor = Color(0xFFFF4D9E),
+                                                    stableBodyColor = true,
+                                                    modifier = Modifier.size(42.dp)
                                                 )
-                                                levels.forEach { lv ->
-                                                    val barH = if (playback.isPlaying) (3f + lv.coerceIn(0f, 1f) * 7f).dp else 3.dp
-                                                    Box(
-                                                        modifier = Modifier
-                                                            .width(4.dp)
-                                                            .height(barH)
-                                                            .clip(RoundedCornerShape(2.dp))
-                                                            .background(Color(0xFF111111))
+                                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                    Text(
+                                                        text = "BOUNZE!",
+                                                        style = MaterialTheme.typography.titleSmall.copy(
+                                                            fontFamily = tokens.displayFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            letterSpacing = 0.8.sp
+                                                        ),
+                                                        color = Color(0xFF111111),
+                                                        maxLines = 1
                                                     )
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                                                        verticalAlignment = Alignment.Bottom,
+                                                        modifier = Modifier.height(9.dp)
+                                                    ) {
+                                                        val levels = listOf(
+                                                            telemetry.bassEnergy,
+                                                            (telemetry.bassEnergy + telemetry.midEnergy) * 0.5f,
+                                                            telemetry.midEnergy,
+                                                            (telemetry.midEnergy + telemetry.trebleEnergy) * 0.5f,
+                                                            telemetry.trebleEnergy
+                                                        )
+                                                        levels.forEach { lv ->
+                                                            val barH = if (playback.isPlaying) (3f + lv.coerceIn(0f, 1f) * 6f).dp else 3.dp
+                                                            Box(
+                                                                modifier = Modifier
+                                                                    .width(4.dp)
+                                                                    .height(barH)
+                                                                    .clip(RoundedCornerShape(2.dp))
+                                                                    .background(Color(0xFF111111))
+                                                            )
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        } else {
+                                            Column(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(16.dp))
+                                                    .background(Color(0xFFCCFF00))
+                                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                                                    .bouncyClick {
+                                                        playClickFeedback()
+                                                        showCommandPalette = true
+                                                    }
+                                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                                horizontalAlignment = Alignment.CenterHorizontally,
+                                                verticalArrangement = Arrangement.spacedBy(3.dp)
+                                            ) {
+                                                BounzeMascotCanvas(
+                                                    mood = com.example.orng.ui.BounzyMusicReactor.resolveMoodForTrack(
+                                                        track = playback.currentTrack,
+                                                        isPlaying = playback.isPlaying,
+                                                        telemetry = telemetry
+                                                    ),
+                                                    accentColor = Color(0xFFFFD84D),
+                                                    secondaryColor = Color(0xFFFF4D9E),
+                                                    stableBodyColor = true,
+                                                    modifier = Modifier.size(38.dp)
+                                                )
+                                                Row(
+                                                    horizontalArrangement = Arrangement.spacedBy(2.5.dp),
+                                                    verticalAlignment = Alignment.Bottom,
+                                                    modifier = Modifier.height(10.dp)
+                                                ) {
+                                                    val levels = listOf(
+                                                        telemetry.bassEnergy,
+                                                        (telemetry.bassEnergy + telemetry.midEnergy) * 0.5f,
+                                                        telemetry.midEnergy,
+                                                        (telemetry.midEnergy + telemetry.trebleEnergy) * 0.5f,
+                                                        telemetry.trebleEnergy
+                                                    )
+                                                    levels.forEach { lv ->
+                                                        val barH = if (playback.isPlaying) (3f + lv.coerceIn(0f, 1f) * 7f).dp else 3.dp
+                                                        Box(
+                                                            modifier = Modifier
+                                                                .width(4.dp)
+                                                                .height(barH)
+                                                                .clip(RoundedCornerShape(2.dp))
+                                                                .background(Color(0xFF111111))
+                                                        )
+                                                    }
                                                 }
                                             }
                                         }
@@ -1233,12 +1306,12 @@ private fun RetroMuseRootApp(
 
                                     Box(
                                         modifier = Modifier
-                                            .fillMaxWidth(0.75f)
+                                            .fillMaxWidth()
                                             .height(2.dp)
-                                            .background(tokens.palette.ink.copy(alpha = 0.25f))
+                                            .background(tokens.palette.ink.copy(alpha = 0.22f))
                                     )
 
-                                    // Color-Coded Neo-Brutalist Navigation Sticker Pads
+                                    // Spotify / Apple Music Style Sidebar Navigation Items (Horizontal pill rows on wide tablets!)
                                     destinations.forEachIndexed { idx, dest ->
                                         val sel = selectedTab == idx
                                         val tabPop = railColors[idx % railColors.size]
@@ -1257,44 +1330,86 @@ private fun RetroMuseRootApp(
                                                         .background(tokens.palette.ink)
                                                 )
                                             }
-                                            Column(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .clip(padShape)
-                                                    .background(if (sel) tabPop else tokens.palette.surface2)
-                                                    .border(
-                                                        width = if (sel) 2.4.dp else 1.8.dp,
-                                                        color = if (sel) Color(0xFF111111) else tokens.palette.borderColor,
-                                                        shape = padShape
+                                            if (isWideSidebarTablet) {
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(padShape)
+                                                        .background(if (sel) tabPop else tokens.palette.surface2)
+                                                        .border(
+                                                            width = if (sel) 2.4.dp else 1.8.dp,
+                                                            color = if (sel) Color(0xFF111111) else tokens.palette.borderColor,
+                                                            shape = padShape
+                                                        )
+                                                        .bouncyClick {
+                                                            isNowPlayingOpen = false
+                                                            vm.closeNativeStreamTheater()
+                                                            switchTab(idx)
+                                                        }
+                                                        .padding(vertical = 11.dp, horizontal = 12.dp)
+                                                        .testTag(dest.testTag),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = dest.icon,
+                                                        contentDescription = dest.label,
+                                                        tint = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                                        modifier = Modifier.size(21.dp)
                                                     )
-                                                    .bouncyClick {
-                                                        isNowPlayingOpen = false
-                                                        vm.closeNativeStreamTheater()
-                                                        switchTab(idx)
-                                                    }
-                                                    .padding(vertical = 10.dp, horizontal = 4.dp)
-                                                    .testTag(dest.testTag),
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                                            ) {
-                                                Icon(
-                                                    imageVector = dest.icon,
-                                                    contentDescription = dest.label,
-                                                    tint = if (sel) Color(0xFF111111) else tokens.palette.ink,
-                                                    modifier = Modifier.size(22.dp)
-                                                )
-                                                Text(
-                                                    text = dest.label.uppercase(Locale.US),
-                                                    style = MaterialTheme.typography.labelSmall.copy(
-                                                        fontFamily = tokens.monoFont,
-                                                        fontWeight = FontWeight.Black,
-                                                        fontSize = if (isExpandedTablet) 9.sp else 7.8.sp
-                                                    ),
-                                                    color = if (sel) Color(0xFF111111) else tokens.palette.inkMuted,
-                                                    maxLines = 1,
-                                                    softWrap = false,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
+                                                    Text(
+                                                        text = dest.label.uppercase(Locale.US),
+                                                        style = MaterialTheme.typography.labelMedium.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            letterSpacing = 0.5.sp
+                                                        ),
+                                                        color = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(padShape)
+                                                        .background(if (sel) tabPop else tokens.palette.surface2)
+                                                        .border(
+                                                            width = if (sel) 2.4.dp else 1.8.dp,
+                                                            color = if (sel) Color(0xFF111111) else tokens.palette.borderColor,
+                                                            shape = padShape
+                                                        )
+                                                        .bouncyClick {
+                                                            isNowPlayingOpen = false
+                                                            vm.closeNativeStreamTheater()
+                                                            switchTab(idx)
+                                                        }
+                                                        .padding(vertical = 10.dp, horizontal = 4.dp)
+                                                        .testTag(dest.testTag),
+                                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = dest.icon,
+                                                        contentDescription = dest.label,
+                                                        tint = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                                        modifier = Modifier.size(22.dp)
+                                                    )
+                                                    Text(
+                                                        text = dest.label.uppercase(Locale.US),
+                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                            fontFamily = tokens.monoFont,
+                                                            fontWeight = FontWeight.Black,
+                                                            fontSize = 7.8.sp
+                                                        ),
+                                                        color = if (sel) Color(0xFF111111) else tokens.palette.inkMuted,
+                                                        maxLines = 1,
+                                                        softWrap = false,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
                                             }
                                         }
                                     }
@@ -1303,10 +1418,11 @@ private fun RetroMuseRootApp(
 
                                     // Bottom Studio Quick-Action Hardware Buttons (Dice Drop + Creative Lab + Settings)
                                     Column(
+                                        modifier = Modifier.fillMaxWidth(),
                                         horizontalAlignment = Alignment.CenterHorizontally,
-                                        verticalArrangement = Arrangement.spacedBy(7.dp)
+                                        verticalArrangement = Arrangement.spacedBy(8.dp)
                                     ) {
-                                        Box(modifier = Modifier.padding(end = 3.dp, bottom = 3.dp)) {
+                                        Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                                             Box(
                                                 modifier = Modifier
                                                     .matchParentSize()
@@ -1314,9 +1430,10 @@ private fun RetroMuseRootApp(
                                                     .clip(RoundedCornerShape(13.dp))
                                                     .background(Color(0xFF111111))
                                             )
-                                            Box(
+                                            Row(
                                                 modifier = Modifier
-                                                    .size(46.dp)
+                                                    .fillMaxWidth()
+                                                    .height(44.dp)
                                                     .clip(RoundedCornerShape(13.dp))
                                                     .background(Color(0xFFFFD84D))
                                                     .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(13.dp))
@@ -1327,15 +1444,28 @@ private fun RetroMuseRootApp(
                                                             triggerSlapStamp("DICE DROP!", Color(0xFFFFD84D))
                                                         }
                                                     },
-                                                contentAlignment = Alignment.Center
+                                                horizontalArrangement = Arrangement.Center,
+                                                verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Icon(Icons.Rounded.Casino, contentDescription = "Dice Roll", tint = Color(0xFF111111), modifier = Modifier.size(21.dp))
+                                                Icon(Icons.Rounded.Casino, contentDescription = "Dice Roll", tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
+                                                if (isWideSidebarTablet) {
+                                                    Spacer(Modifier.width(7.dp))
+                                                    Text(
+                                                        "DICE DROP",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                                        color = Color(0xFF111111)
+                                                    )
+                                                }
                                             }
                                         }
-                                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
+                                                    .weight(1f)
+                                                    .height(36.dp)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(Color(0xFFFF9DE2))
                                                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -1350,7 +1480,8 @@ private fun RetroMuseRootApp(
                                             }
                                             Box(
                                                 modifier = Modifier
-                                                    .size(34.dp)
+                                                    .weight(1f)
+                                                    .height(36.dp)
                                                     .clip(RoundedCornerShape(10.dp))
                                                     .background(Color(0xFFC7B8FF))
                                                     .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
@@ -1420,7 +1551,7 @@ private fun RetroMuseRootApp(
                                 Box(
                                     modifier = Modifier
                                         .fillMaxSize()
-                                        .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1080.dp else 780.dp)
+                                        .widthIn(max = if (isCompact) 780.dp else 1480.dp)
                                 ) {
                                     AnimatedContent(
                                         targetState = selectedTab,
@@ -1761,8 +1892,9 @@ private fun RetroMuseRootApp(
                             }
                         }
 
-                        // Dedicated Floating Neo-Brutal Hardware Studio Deck Pane for Expanded / Tablet Screens!
-                        if (isExpandedTablet && !isInPipMode) {
+                        // Dedicated Floating Neo-Brutal Hardware Studio Deck Pane ONLY on ultra-wide desktop monitors (>= 1280dp)
+                        // so normal & large tablets (600..1279dp) get Spotify/Apple-Music full-width content + sleek bottom player bar!
+                        if (showRightStudioDeck && !isInPipMode) {
                             TabletDockedStudioDeckPane(
                                 track = playback.currentTrack,
                                 queue = playback.queue,
@@ -1805,12 +1937,12 @@ private fun RetroMuseRootApp(
                     }
                 }
 
-                // Bottom MiniPlayer & Capsule Dock (inset cleanly on Medium screens; hidden on Expanded where right deck is docked!)
+                // Bottom MiniPlayer & Capsule Dock (Spotify/Apple-Music full-width bottom bar beside Left Sidebar on tablets!)
                 Column(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .fillMaxWidth()
-                        .padding(start = if (!isCompact && !isExpandedTablet && !isInPipMode) 108.dp else 0.dp)
+                        .padding(start = sidebarTotalWidthDp)
                         .navigationBarsPadding(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
@@ -1818,7 +1950,7 @@ private fun RetroMuseRootApp(
                         visible = settings.walkthroughCompleted &&
                             !showSplash &&
                             !isInPipMode &&
-                            !isExpandedTablet &&
+                            !showRightStudioDeck &&
                             !isVideoTheaterVisible &&
                             !isNowPlayingOpen &&
                             !showSettingsDialog &&
@@ -1925,7 +2057,7 @@ private fun RetroMuseRootApp(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 860.dp else 740.dp)
+                                .widthIn(max = if (isCompact) 740.dp else 1600.dp)
                         ) {
                             PlayerTabScreen(
                                 playback = playback,
@@ -2147,7 +2279,7 @@ private fun RetroMuseRootApp(
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
-                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 960.dp else 740.dp)
+                                .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1240.dp else 740.dp)
                         ) {
                             NativeStreamTheaterOverlay(
                                 session = nativeStreamSession,
@@ -2565,7 +2697,7 @@ private fun TabletDockedStudioDeckPane(
 
     Box(
         modifier = Modifier
-            .width(358.dp)
+            .width(310.dp)
             .fillMaxHeight()
             .statusBarsPadding()
             .navigationBarsPadding()

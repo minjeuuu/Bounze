@@ -130,23 +130,23 @@ fun OrngTheme(
         val baseWithAcc = if (customAcc != null) {
             palette.copy(
                 accent = customAcc,
-                onAccent = if (customAcc.luminance() > 0.44f) Color(0xFF111116) else Color(0xFFFAFAFD)
+                onAccent = AlbumArtPastelExtractor.ensureReadableInk(palette.onAccent, customAcc)
             )
         } else {
             val safeOnAcc = AlbumArtPastelExtractor.ensureReadableInk(palette.onAccent, palette.accent)
             palette.copy(onAccent = safeOnAcc)
         }
         val readableInkOnBg = AlbumArtPastelExtractor.ensureReadableInk(baseWithAcc.ink, baseWithAcc.bg)
-        val readableInk = AlbumArtPastelExtractor.ensureReadableInk(readableInkOnBg, baseWithAcc.surface)
-        // Guarantee muted secondary copy still clears >= 4.2:1 against both bg and surface (zero squinting!)
-        val candidateMuted = baseWithAcc.inkMuted
-        val mutedContrastBg = AlbumArtPastelExtractor.contrastRatio(candidateMuted, baseWithAcc.bg)
-        val mutedContrastSurf = AlbumArtPastelExtractor.contrastRatio(candidateMuted, baseWithAcc.surface)
-        val safeMuted = if (mutedContrastBg >= 4.2f && mutedContrastSurf >= 4.2f) {
-            candidateMuted
-        } else {
-            readableInk.copy(alpha = 0.78f)
-        }
+        val readableInkOnSurf = AlbumArtPastelExtractor.ensureReadableInk(readableInkOnBg, baseWithAcc.surface)
+        val readableInk = AlbumArtPastelExtractor.ensureReadableInk(readableInkOnSurf, baseWithAcc.surface2)
+        // Guarantee muted secondary copy still clears >= 4.3:1 against bg, surface, AND surface2 (zero squinting!)
+        val safeMuted = AlbumArtPastelExtractor.ensureReadableMutedInk(
+            muted = baseWithAcc.inkMuted,
+            baseWithAcc.bg,
+            baseWithAcc.surface,
+            baseWithAcc.surface2,
+            fallbackInk = readableInk
+        )
         val borderCol = when (effectiveChrome) {
             ChromeStyle.NEOBRUTAL_CANDY, ChromeStyle.NEOBRUTAL_WINDOW -> {
                 if (baseWithAcc.id == "electric_neon" || baseWithAcc.id == "game_cyber_arcade") {

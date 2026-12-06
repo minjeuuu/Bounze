@@ -1376,28 +1376,54 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(ink, Offset(pad, pad), Size(innerW, innerH), style = Stroke(beam))
                             }
 
-                            // 25. VINYL PRESSING — Minimalist architectural sleeve + half-pulled spinning LP
+                            // 25. VINYL PRESSING — Clean Museum-Grade Glossy 180g Black Vinyl + Half-Pulled Sleeve
                             24 -> {
-                                val sleeveS = minD * 0.66f
-                                val sleeveLeft = cx - sleeveS * 0.72f
+                                val sleeveS = minD * 0.68f
+                                val sleeveLeft = cx - sleeveS * 0.74f
                                 val sleeveTop = cy - sleeveS * 0.5f
-                                val discC = Offset(sleeveLeft + sleeveS * (0.86f + bass * 0.14f), cy)
-                                val discR = sleeveS * 0.47f
-                                rotate(spinDeg * 0.8f, discC) {
-                                    drawCircle(ink, discR, discC)
-                                    for (g in 1..4) {
-                                        drawCircle(paper.copy(alpha = 0.22f), discR * (0.48f + g * 0.11f), discC, style = Stroke(2f))
+                                val discC = Offset(sleeveLeft + sleeveS * (0.90f + bass * 0.08f), cy)
+                                val discR = sleeveS * 0.48f
+                                // Deep glossy jet-black 180g vinyl body
+                                drawCircle(Color(0xFF090A0D), discR, discC)
+                                rotate(spinDeg * 0.85f, discC) {
+                                    for (g in 1..12) {
+                                        val gf = 0.46f + g * 0.042f
+                                        drawCircle(
+                                            Color.White.copy(alpha = if (g % 4 == 0) 0.14f else 0.06f),
+                                            discR * gf,
+                                            discC,
+                                            style = Stroke(if (g % 4 == 0) 1.7f else 0.9f)
+                                        )
                                     }
-                                    drawCircle(spotA, discR * 0.36f, discC)
-                                    drawLine(paper, discC, Offset(discC.x + discR * 0.32f, discC.y), 4.5f)
-                                    drawCircle(paper, discR * 0.08f, discC)
+                                    drawCircle(Color(0xFF14151C), discR * 0.43f, discC)
+                                    drawCircle(spotA, discR * 0.35f, discC)
+                                    drawCircle(Color(0xFF111111), discR * 0.35f, discC, style = Stroke(2.2f))
+                                    drawLine(Color(0xFF111111), discC, Offset(discC.x + discR * 0.30f, discC.y), 2.5f)
                                 }
-                                // Stark geometric sleeve on left
+                                // Stationary 2-lobe diagonal studio lacquer sheen (authentic vinyl gloss!)
+                                drawCircle(
+                                    brush = Brush.sweepGradient(
+                                        0.0f to Color.Transparent,
+                                        0.10f to Color.White.copy(alpha = 0.24f),
+                                        0.24f to Color.Transparent,
+                                        0.52f to Color.Transparent,
+                                        0.62f to Color.White.copy(alpha = 0.20f),
+                                        0.76f to Color.Transparent,
+                                        1.0f to Color.Transparent,
+                                        center = discC
+                                    ),
+                                    radius = discR * 0.96f,
+                                    center = discC
+                                )
+                                drawCircle(Color(0xFF111111), discR, discC, style = Stroke(2.6f))
+                                drawCircle(paper, discR * 0.09f, discC)
+                                drawCircle(Color(0xFF111111), discR * 0.045f, discC)
+                                // Stark architectural sleeve on left
                                 drawHardShadowRect(Offset(sleeveLeft, sleeveTop), Size(sleeveS, sleeveS), paper, ink, 5.5f, 8f)
                                 drawRect(spotB, Offset(sleeveLeft + 14f, sleeveTop + 14f), Size(sleeveS - 28f, sleeveS * 0.34f))
                                 drawRect(ink, Offset(sleeveLeft + 14f, sleeveTop + 14f), Size(sleeveS - 28f, sleeveS * 0.34f), style = Stroke(3.5f))
-                                drawCircle(spotC, sleeveS * 0.16f * (1f + beat * 0.12f), Offset(sleeveLeft + sleeveS * 0.30f, sleeveTop + sleeveS * 0.72f))
-                                drawCircle(ink, sleeveS * 0.16f * (1f + beat * 0.12f), Offset(sleeveLeft + sleeveS * 0.30f, sleeveTop + sleeveS * 0.72f), style = Stroke(4f))
+                                drawCircle(spotC, sleeveS * 0.16f * (1f + beat * 0.10f), Offset(sleeveLeft + sleeveS * 0.30f, sleeveTop + sleeveS * 0.72f))
+                                drawCircle(ink, sleeveS * 0.16f * (1f + beat * 0.10f), Offset(sleeveLeft + sleeveS * 0.30f, sleeveTop + sleeveS * 0.72f), style = Stroke(4f))
                             }
 
                             // 26. TAPE LOOP REEL — Minimalist brutalist studio schematic with live tape strand

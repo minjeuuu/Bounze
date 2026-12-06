@@ -4975,7 +4975,7 @@ private fun PastelBentoCard(
                         .background(tokens.palette.surface2)
                         .border(
                             width = if (dense) 1.6.dp else 2.2.dp,
-                            color = Color(0xFF111111),
+                            color = tokens.palette.borderColor,
                             shape = RoundedCornerShape(if (isArtistMode) 999.dp else if (dense) 10.dp else 14.dp)
                         ),
                     contentAlignment = Alignment.Center

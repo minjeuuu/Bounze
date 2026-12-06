@@ -1397,7 +1397,20 @@ object AlbumArtPastelExtractor {
 
     fun ensureReadableInk(ink: Color, bg: Color): Color {
         if (contrastRatio(ink, bg) >= 4.5f) return ink
-        return if (bg.luminance() > 0.5f) Color(0xFF1F1C2A) else Color(0xFFF6F2FF)
+        val darkInk = Color(0xFF111118)
+        val lightInk = Color(0xFFFDFBFF)
+        return if (contrastRatio(darkInk, bg) >= contrastRatio(lightInk, bg)) darkInk else lightInk
+    }
+
+    fun ensureReadableMutedInk(muted: Color, vararg backgrounds: Color, fallbackInk: Color): Color {
+        if (backgrounds.all { contrastRatio(muted, it) >= 4.3f }) return muted
+        val softened = fallbackInk.copy(alpha = 0.80f)
+        if (backgrounds.all { contrastRatio(fallbackInk, it) >= 4.5f }) return softened
+        val darkMuted = Color(0xFF2B2938)
+        val lightMuted = Color(0xFFD6DAE8)
+        val darkMin = backgrounds.minOfOrNull { contrastRatio(darkMuted, it) } ?: 0f
+        val lightMin = backgrounds.minOfOrNull { contrastRatio(lightMuted, it) } ?: 0f
+        return if (darkMin >= lightMin) darkMuted else lightMuted
     }
 
     fun colorToHex(color: Color): String {

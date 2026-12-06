@@ -518,7 +518,7 @@ fun ExploreStudioHub(
 
                     ExploreDestination.SETTINGS -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
-                            modifier = Modifier.fillMaxSize().widthIn(max = 960.dp),
+                            modifier = Modifier.fillMaxSize().widthIn(max = 1440.dp),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBarBottom + 140.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -570,7 +570,7 @@ fun ExploreStudioHub(
             LazyColumn(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 1120.dp)
+                    .widthIn(max = 1440.dp)
                     .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(
                     start = if (exploreIsTablet) 24.dp else 14.dp,
@@ -1542,7 +1542,7 @@ private fun LiveWebRadioScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 1120.dp)
+            .widthIn(max = 1440.dp)
             .brutalElasticOverscroll(),
         contentPadding = PaddingValues(
             start = if (radioIsTablet) 24.dp else 14.dp,
@@ -2622,7 +2622,7 @@ private fun AestheticLiveTvScreen(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 1120.dp)
+            .widthIn(max = 1440.dp)
             .brutalElasticOverscroll(),
         contentPadding = PaddingValues(
             start = if (tvIsTablet) 24.dp else 14.dp,

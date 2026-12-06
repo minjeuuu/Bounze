@@ -590,7 +590,7 @@ fun BounzeReplayStoryOverlay(
     var slideIndex by remember { mutableIntStateOf(0) }
     var isPaused by remember { mutableStateOf(false) }
     var slideProgress by remember { mutableFloatStateOf(0f) }
-    var selectedShareLayout by remember { mutableStateOf(ReplayShareLayout.HOLO_CARD) }
+    var selectedShareLayout by remember { mutableStateOf(ReplayShareLayout.VINYL_MAGAZINE) }
     var isExporting by remember { mutableStateOf(false) }
 
     val slideThemes = periodSpec.slideThemes
@@ -733,6 +733,9 @@ fun BounzeReplayStoryOverlay(
     ) {
         val statusTop = rememberSafeEdgeTopPadding()
         val navBottom = WindowInsets.navigationBars.asPaddingValues().calculateBottomPadding()
+        val replayScreenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val replayIsTablet = replayScreenW >= 700
+        val replayMaxW = if (replayIsTablet) 680.dp else 540.dp
         val posterBg = if (packState != "STORY_OPEN") periodSpec.packBackdrop else activeTheme.bgTop
 
         Box(
@@ -797,7 +800,7 @@ fun BounzeReplayStoryOverlay(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .widthIn(max = 560.dp),
+                            .widthIn(max = replayMaxW),
                         horizontalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         for (i in 0 until totalSlides) {
@@ -834,7 +837,7 @@ fun BounzeReplayStoryOverlay(
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .widthIn(max = 560.dp),
+                        .widthIn(max = replayMaxW),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
@@ -959,7 +962,7 @@ fun BounzeReplayStoryOverlay(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .widthIn(max = 540.dp)
+                        .widthIn(max = replayMaxW)
                         .then(
                             if (packState == "STORY_OPEN" && slideIndex < totalSlides - 1) {
                                 Modifier.pointerInput(slideIndex) {
@@ -1056,21 +1059,32 @@ private fun WrappedBoosterPackIntro(
     val tokens = LocalOrngTokens.current
     val tear = tearProgress.coerceIn(0f, 1f)
     val burst = burstProgress.coerceIn(0f, 1f)
-    // Tactile horizontal micro-vibration while foil seam is actively tearing
-    val tearShakeDp = if (tear in 0.04f..0.98f) sin(tear * 42f) * 3.2f else 0f
-    // Lower foil pouch drops & fades gently once the inner story card shoots upward
-    val pouchDropDp = burst * 54f
-    val pouchAlpha = (1f - (burst - 0.35f).coerceAtLeast(0f) * 1.45f).coerceIn(0f, 1f)
-    // Inner glowing Replay Story Card peeks out during tearing and rises triumphantly on burst!
-    val innerCardRiseDp = if (tear > 0.15f) {
-        val peek = ((tear - 0.15f) / 0.85f).coerceIn(0f, 1f) * 26f
-        peek + burst * 92f
+    val topTrack = data.topTracks.firstOrNull()?.first
+
+    // Pokémon TCG Pocket (PTCGP) 3D Booster Tilt + Dynamic Foil Shimmer + Horizontal Laser Slice!
+    val idleTiltY = sin(wavePhase * 0.85f) * 5.5f
+    val dragTiltY = if (tear > 0.01f) (-10f + tear * 22f) else idleTiltY
+    val dragTiltX = if (tear > 0.01f) (5f - tear * 9f) else cos(wavePhase * 0.7f) * 2.5f
+    val tearShakeDp = if (tear in 0.04f..0.98f) sin(tear * 46f) * 2.6f else 0f
+
+    // Lower foil pouch smoothly drops & opens downward once sliced through
+    val pouchDropDp = burst * 78f
+    val pouchAlpha = (1f - (burst - 0.30f).coerceAtLeast(0f) * 1.55f).coerceIn(0f, 1f)
+
+    // PTCGP 3-Card Collector Stack peeking through the laser-cut seam, then fanning & soaring upward!
+    val innerCardRiseDp = if (tear > 0.08f) {
+        val peek = ((tear - 0.08f) / 0.92f).coerceIn(0f, 1f) * 34f
+        peek + burst * 108f
     } else 0f
-    val innerCardScale = 0.92f + tear * 0.06f + burst * 0.08f
-    // Detached top foil tear-strip peels back around right hinge while tearing, then flings & spins away!
-    val lidRotateDeg = -(tear * 24f) - (burst * 46f)
-    val lidOffsetY = -(tear * 18f) - (burst * 175f)
-    val lidOffsetX = (tear * 8f) + (burst * 62f)
+    val innerCardScale = 0.90f + tear * 0.07f + burst * 0.11f
+    val fanSpreadDeg = (tear * 3.5f + burst * 13.5f).coerceIn(0f, 16f)
+    val fanShiftDp = (tear * 6f + burst * 28f)
+
+    // Crimped Top Foil Cap physically curls open along the slice, then flips & rockets off right!
+    val lidRotateZ = -(tear * 18f) - (burst * 56f)
+    val lidRotateX = (tear * 16f) + (burst * 58f)
+    val lidOffsetY = -(tear * 16f) - (burst * 196f)
+    val lidOffsetX = (tear * 10f) + (burst * 84f)
     val lidAlpha = (1f - (burst * 1.25f)).coerceIn(0f, 1f)
 
     Column(
@@ -1078,11 +1092,11 @@ private fun WrappedBoosterPackIntro(
             .fillMaxWidth()
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(18.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             OrngPillBadge(
-                text = "${periodSpec.editionName} · ${data.yearLabel}",
+                text = "★ ${periodSpec.editionName} · ${data.yearLabel}",
                 bgColor = Color(0xFF111111),
                 contentColor = periodSpec.headerPillInk,
                 useMono = true
@@ -1098,31 +1112,36 @@ private fun WrappedBoosterPackIntro(
             )
         }
 
-        // UNCLIPPED PHYSICAL BOOSTER PACK STAGE (Allows top foil strip to peel/fly & inner card + confetti to burst out!)
+        // UNCLIPPED POKÉMON TCG POCKET (PTCGP) BOOSTER PACK STAGE — Swipe ANYWHERE horizontally to slice open!
         Box(
             modifier = Modifier
-                .widthIn(max = 324.dp)
-                .fillMaxWidth(0.88f)
-                .height(424.dp)
+                .widthIn(max = 336.dp)
+                .fillMaxWidth(0.90f)
+                .height(452.dp)
                 .offset(x = tearShakeDp.dp, y = (if (isRipping) 0f else floatBob).dp)
+                .pointerInput(isRipping) {
+                    detectHorizontalDragGestures { _, dragAmount ->
+                        if (!isRipping && dragAmount > 0f) onDragTear(dragAmount / 250f)
+                    }
+                }
                 .clickable(enabled = !isRipping, onClick = onTapOpen),
             contentAlignment = Alignment.Center
         ) {
-            // LAYER 0: Explosive Golden Sunburst Light Rays & Neo-Brutalist Confetti Bursting from the Tear Gap!
-            if (tear > 0.08f || burst > 0f) {
+            // LAYER 0: PTCGP Radiant God-Ray Light Spill + Slicing Energy Sparks + Confetti Burst!
+            if (tear > 0.04f || burst > 0f) {
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val seamY = 74.dp.toPx()
-                    val ripTipX = size.width * (0.08f + tear * 0.84f)
-                    val rayEnergy = (tear * 0.45f + burst * 0.95f).coerceIn(0f, 1f)
+                    val seamY = 82.dp.toPx()
+                    val ripTipX = size.width * (0.06f + tear * 0.88f)
+                    val rayEnergy = (tear * 0.52f + burst * 1.0f).coerceIn(0f, 1f)
 
-                    // Radiant upward fan rays shooting from torn seam
-                    val rayCount = 11
-                    val rayColors = listOf(Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFFFFFBF0), Color(0xFFFF9DE2), Color(0xFF7CD4FF))
+                    // Radiant upward prism rays erupting straight from the cut foil seam
+                    val rayCount = 13
+                    val rayColors = listOf(Color(0xFFFFFFFF), Color(0xFFCCFF00), Color(0xFFFFD84D), Color(0xFF7CD4FF), Color(0xFFFF9DE2))
                     for (r in 0 until rayCount) {
                         val frac = (r.toFloat() / (rayCount - 1)) - 0.5f
-                        val angleRad = (-PI * 0.5) + frac * PI * 0.88
-                        val len = (56.dp.toPx() + burst * 180.dp.toPx()) * (0.75f + (r % 3) * 0.14f) * rayEnergy
-                        val spread = 0.065 + burst * 0.045
+                        val angleRad = (-PI * 0.5) + frac * PI * 0.92
+                        val len = (64.dp.toPx() + burst * 204.dp.toPx()) * (0.72f + (r % 3) * 0.16f) * rayEnergy
+                        val spread = 0.055 + burst * 0.05
                         val originX = if (burst > 0.02f) size.width * 0.5f else ripTipX
                         val p = Path().apply {
                             moveTo(originX, seamY)
@@ -1130,31 +1149,47 @@ private fun WrappedBoosterPackIntro(
                             lineTo(originX + (cos(angleRad + spread) * len).toFloat(), seamY + (sin(angleRad + spread) * len).toFloat())
                             close()
                         }
-                        drawPath(p, color = rayColors[r % rayColors.size].copy(alpha = (0.85f * (1f - burst * 0.55f)).coerceIn(0f, 0.9f)))
+                        drawPath(p, color = rayColors[r % rayColors.size].copy(alpha = (0.88f * (1f - burst * 0.50f)).coerceIn(0f, 0.92f)))
                     }
 
-                    // Active tearing spark & flying foil shreds right at the tearing tip!
-                    if (tear in 0.05f..0.99f && burst < 0.25f) {
-                        for (sp in 0..5) {
-                            val spAng = -PI * (0.15 + sp * 0.14) + sin(tear * 24f + sp) * 0.2f
-                            val dist = (10.dp.toPx() + ((tear * 90f + sp * 17f) % 28f).dp.toPx())
+                    // PTCGP Electric Laser-Cut Glow Trail + Flying Sparks right at your finger slice point!
+                    if (tear in 0.03f..0.99f && burst < 0.25f) {
+                        drawLine(
+                            color = Color.White,
+                            start = Offset(size.width * 0.06f, seamY),
+                            end = Offset(ripTipX, seamY),
+                            strokeWidth = 7.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawLine(
+                            color = Color(0xFFCCFF00),
+                            start = Offset(size.width * 0.06f, seamY),
+                            end = Offset(ripTipX, seamY),
+                            strokeWidth = 3.2.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(Color.White, radius = 9.dp.toPx(), center = Offset(ripTipX, seamY))
+                        drawCircle(Color(0xFF111111), radius = 9.dp.toPx(), center = Offset(ripTipX, seamY), style = Stroke(2.2.dp.toPx()))
+                        for (sp in 0..7) {
+                            val spAng = -PI * (0.10 + sp * 0.12) + sin(tear * 28f + sp) * 0.25f
+                            val dist = (12.dp.toPx() + ((tear * 110f + sp * 19f) % 34f).dp.toPx())
                             val sx = ripTipX + (cos(spAng) * dist).toFloat()
                             val sy = seamY + (sin(spAng) * dist).toFloat()
-                            drawCircle(Color(0xFF111111), radius = 4.2.dp.toPx(), center = Offset(sx, sy))
-                            drawCircle(if (sp % 2 == 0) Color(0xFFFFD84D) else Color(0xFFCCFF00), radius = 2.8.dp.toPx(), center = Offset(sx, sy))
+                            drawCircle(Color(0xFF111111), radius = 4.4.dp.toPx(), center = Offset(sx, sy))
+                            drawCircle(if (sp % 2 == 0) Color(0xFFFFD84D) else Color(0xFF7CD4FF), radius = 2.9.dp.toPx(), center = Offset(sx, sy))
                         }
                     }
 
-                    // 18 Neo-Brutalist Confetti Stars, Diamonds & Paper Shreds erupting on full rip!
+                    // 22 Neo-Brutalist Holo Stars, Diamonds & Foil Confetti erupting on full PTCGP rip!
                     if (burst > 0.01f) {
                         val confettiCols = listOf(Color(0xFFCCFF00), Color(0xFFFF4D9E), Color(0xFF7CD4FF), Color(0xFFFFD84D), Color(0xFFC7B8FF), Color(0xFFFFFBF0))
-                        for (i in 0 until 18) {
-                            val seedAngle = -PI * (0.08 + (i / 17.0) * 0.84)
-                            val speed = (115f + (i % 5) * 34f).dp.toPx()
-                            val gravity = 140.dp.toPx() * burst * burst
+                        for (i in 0 until 22) {
+                            val seedAngle = -PI * (0.06 + (i / 21.0) * 0.88)
+                            val speed = (124f + (i % 5) * 38f).dp.toPx()
+                            val gravity = 152.dp.toPx() * burst * burst
                             val cx = size.width * 0.5f + (cos(seedAngle) * speed * burst).toFloat()
                             val cy = seamY + (sin(seedAngle) * speed * burst).toFloat() + gravity
-                            val sz = (6.5f + (i % 3) * 2.5f).dp.toPx() * (1f - burst * 0.35f)
+                            val sz = (6.8f + (i % 3) * 2.6f).dp.toPx() * (1f - burst * 0.30f)
                             val col = confettiCols[i % confettiCols.size]
                             val alpha = (1f - (burst - 0.55f).coerceAtLeast(0f) * 2.2f).coerceIn(0f, 1f)
                             if (i % 2 == 0) {
@@ -1187,13 +1222,44 @@ private fun WrappedBoosterPackIntro(
                 }
             }
 
-            // LAYER 1: Inner Holo Collector Story Card sliding UP out of the torn Booster Pack!
-            if (tear > 0.12f || burst > 0f) {
+            // LAYER 1: PTCGP 3-CARD FANNED COLLECTOR STACK SHOOTING OUT OF THE SLICED BOOSTER PACK!
+            if (tear > 0.08f || burst > 0f) {
+                // Back-left foil card fanning out
                 Box(
                     modifier = Modifier
-                        .width(256.dp)
-                        .height(326.dp)
-                        .offset(y = (-innerCardRiseDp + 14f).dp)
+                        .width(236.dp)
+                        .height(322.dp)
+                        .offset(x = (-fanShiftDp).dp, y = (-innerCardRiseDp + 22f).dp)
+                        .graphicsLayer {
+                            rotationZ = -fanSpreadDeg
+                            scaleX = innerCardScale * 0.94f
+                            scaleY = innerCardScale * 0.94f
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFF7CD4FF))
+                        .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                )
+                // Back-right foil card fanning out
+                Box(
+                    modifier = Modifier
+                        .width(236.dp)
+                        .height(322.dp)
+                        .offset(x = fanShiftDp.dp, y = (-innerCardRiseDp + 22f).dp)
+                        .graphicsLayer {
+                            rotationZ = fanSpreadDeg
+                            scaleX = innerCardScale * 0.94f
+                            scaleY = innerCardScale * 0.94f
+                        }
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(Color(0xFFFF9DE2))
+                        .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                )
+                // Center Secret-Rare Holo Replay Card!
+                Box(
+                    modifier = Modifier
+                        .width(254.dp)
+                        .height(338.dp)
+                        .offset(y = (-innerCardRiseDp + 12f).dp)
                         .graphicsLayer {
                             scaleX = innerCardScale
                             scaleY = innerCardScale
@@ -1204,7 +1270,7 @@ private fun WrappedBoosterPackIntro(
                                 listOf(Color(0xFFFFD84D), Color(0xFFCCFF00), Color(0xFF7CD4FF), Color(0xFFFF9DE2))
                             )
                         )
-                        .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
+                        .border(3.4.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
                         .padding(14.dp),
                     contentAlignment = Alignment.TopCenter
                 ) {
@@ -1212,7 +1278,25 @@ private fun WrappedBoosterPackIntro(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        OrngPillBadge(text = "★ ${data.yearLabel} REPLAY UNLOCKED", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OrngPillBadge(text = "★★★ ${data.yearLabel} HOLO", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                            OrngPillBadge(text = "${data.totalMinutes}M", bgColor = Color(0xFFFFFBF0), contentColor = Color(0xFF111111), useMono = true)
+                        }
+                        if (topTrack != null && !topTrack.artUri.isNullOrBlank()) {
+                            AsyncImage(
+                                model = topTrack.artUri,
+                                contentDescription = topTrack.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .size(116.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .border(2.8.dp, Color(0xFF111111), RoundedCornerShape(14.dp))
+                            )
+                        }
                         Text(
                             text = data.personaTitle.uppercase(Locale.US),
                             style = MaterialTheme.typography.titleMedium.copy(
@@ -1225,7 +1309,7 @@ private fun WrappedBoosterPackIntro(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS",
+                            text = "${data.totalPlays} REAL PLAYS · ${data.uniqueArtists} ARTISTS",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                             color = Color(0xFF111111)
                         )
@@ -1233,80 +1317,123 @@ private fun WrappedBoosterPackIntro(
                 }
             }
 
-            // LAYER 2: Lower Booster Pack Pouch Body (Jagged Torn Top Edge + Crimped Foil Bottom!)
+            // LAYER 2: 3D METALLIC CRIMPED BOOSTER PACK BODY (PTCGP Foil Sheen + Bottom Heat-Seal Crimp!)
             Box(
                 modifier = Modifier
-                    .width(292.dp)
-                    .height(332.dp)
+                    .width(296.dp)
+                    .height(352.dp)
                     .align(Alignment.BottomCenter)
-                    .offset(y = (-12f + pouchDropDp).dp)
-                    .graphicsLayer { alpha = pouchAlpha }
+                    .offset(y = (-8f + pouchDropDp).dp)
+                    .graphicsLayer {
+                        alpha = pouchAlpha
+                        rotationY = dragTiltY
+                        rotationX = dragTiltX
+                        cameraDistance = 14f * density
+                    }
             ) {
                 // Hard offset ink drop shadow for lower pouch
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
                         .offset(x = 8.dp, y = 8.dp)
-                        .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
+                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp, topStart = 4.dp, topEnd = 4.dp))
                         .background(Color(0xFF111111))
                 )
 
-                // Pouch body
-                Column(
+                // Pouch metallic Neo-Brutal foil face
+                Box(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
+                        .clip(RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp, topStart = 4.dp, topEnd = 4.dp))
                         .background(Color(0xFFFFFBF0))
-                        .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp, topStart = 4.dp, topEnd = 4.dp))
-                        .padding(horizontal = 18.dp, vertical = 18.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.SpaceBetween
+                        .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(bottomStart = 12.dp, bottomEnd = 12.dp, topStart = 4.dp, topEnd = 4.dp))
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        OrngPillBadge(text = data.yearLabel, bgColor = periodSpec.packBadgeA, contentColor = Color(0xFF111111), useMono = true)
-                        OrngPillBadge(text = data.periodSubtitle, bgColor = periodSpec.packBadgeB, contentColor = Color(0xFF111111), useMono = true)
+                    // Live Moving Prismatic PTCGP Foil Diagonal Sheen + Bottom Vertical Heat-Seal Crimps!
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        val sheenPos = ((sin(wavePhase) * 0.35f) + 0.5f + tear * 0.45f) * size.width
+                        drawRect(
+                            brush = Brush.linearGradient(
+                                colors = listOf(
+                                    Color.Transparent,
+                                    Color(0x38CCFF00),
+                                    Color(0x52FFFFFF),
+                                    Color(0x327CD4FF),
+                                    Color.Transparent
+                                ),
+                                start = Offset(sheenPos - size.width * 0.45f, 0f),
+                                end = Offset(sheenPos + size.width * 0.35f, size.height)
+                            )
+                        )
+                        // Authentic metallic bottom booster heat-seal crimp bar!
+                        val crimpH = 26.dp.toPx()
+                        val crimpTop = size.height - crimpH
+                        drawRect(Color(0xFF111111), Offset(0f, crimpTop), Size(size.width, crimpH))
+                        val ribCount = 26
+                        val ribStep = size.width / ribCount
+                        for (r in 0 until ribCount) {
+                            val rx = r * ribStep + ribStep * 0.5f
+                            drawLine(
+                                color = if (r % 2 == 0) Color.White.copy(alpha = 0.24f) else periodSpec.headerPillInk.copy(alpha = 0.22f),
+                                start = Offset(rx, crimpTop + 4.dp.toPx()),
+                                end = Offset(rx, size.height - 4.dp.toPx()),
+                                strokeWidth = 2.2.dp.toPx()
+                            )
+                        }
                     }
 
-                    Box(
+                    Column(
                         modifier = Modifier
-                            .size(152.dp)
-                            .clip(RoundedCornerShape(32.dp))
-                            .background(periodSpec.packHeroBg)
-                            .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(32.dp)),
-                        contentAlignment = Alignment.Center
+                            .fillMaxSize()
+                            .padding(start = 18.dp, end = 18.dp, top = 16.dp, bottom = 36.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.SpaceBetween
                     ) {
-                        BounzeMascotCanvas(
-                            mood = if (isRipping || tear > 0.2f) periodSpec.packMascotRip else periodSpec.packMascotIdle,
-                            accentColor = periodSpec.packBackdrop,
-                            secondaryColor = periodSpec.packBadgeB,
-                            modifier = Modifier.size(124.dp)
-                        )
-                    }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            OrngPillBadge(text = data.yearLabel, bgColor = periodSpec.packBadgeA, contentColor = Color(0xFF111111), useMono = true)
+                            OrngPillBadge(text = "8 CARDS · HOLO", bgColor = periodSpec.packBadgeB, contentColor = Color(0xFF111111), useMono = true)
+                        }
 
-                    Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Text(
-                            text = "BOUNZE! ${data.periodLabel}",
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontFamily = tokens.displayFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111)
-                        )
-                        Text(
-                            text = "${data.totalMinutes} MIN · ${data.totalPlays} REAL SPINS",
-                            style = MaterialTheme.typography.labelMedium.copy(
-                                fontFamily = tokens.monoFont,
-                                fontWeight = FontWeight.Black
-                            ),
-                            color = Color(0xFF111111)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(156.dp)
+                                .clip(RoundedCornerShape(30.dp))
+                                .background(periodSpec.packHeroBg)
+                                .border(3.2.dp, Color(0xFF111111), RoundedCornerShape(30.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            BounzeMascotCanvas(
+                                mood = if (isRipping || tear > 0.15f) periodSpec.packMascotRip else periodSpec.packMascotIdle,
+                                accentColor = periodSpec.packBackdrop,
+                                secondaryColor = periodSpec.packBadgeB,
+                                modifier = Modifier.size(126.dp)
+                            )
+                        }
+
+                        Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                            Text(
+                                text = "BOUNZE! ${data.periodLabel}",
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                            Text(
+                                text = "${data.totalMinutes} MIN · ${data.totalPlays} REAL SPINS",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF111111)
+                            )
+                        }
                     }
                 }
 
-                // Real jagged torn paper/foil teeth drawn right along the top torn rim of the lower pouch!
+                // Real jagged torn metallic foil teeth revealed dynamically behind your slicing finger!
                 Canvas(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1314,7 +1441,7 @@ private fun WrappedBoosterPackIntro(
                         .align(Alignment.TopCenter)
                         .offset(y = (-6).dp)
                 ) {
-                    val teeth = 18
+                    val teeth = 20
                     val tw = size.width / teeth
                     val toothH = 8.dp.toPx()
                     val tornPath = Path().apply {
@@ -1323,8 +1450,8 @@ private fun WrappedBoosterPackIntro(
                             val x0 = i * tw
                             val xMid = x0 + tw * 0.5f
                             val x1 = x0 + tw
-                            val revealed = (xMid / size.width) <= tear.coerceAtLeast(0.02f)
-                            val peakY = if (revealed) (size.height - toothH) else (size.height - 2.dp.toPx())
+                            val revealed = (xMid / size.width) <= tear.coerceAtLeast(0.01f)
+                            val peakY = if (revealed) (size.height - toothH) else (size.height - 1.5.dp.toPx())
                             lineTo(xMid, peakY)
                             lineTo(x1, size.height)
                         }
@@ -1335,40 +1462,33 @@ private fun WrappedBoosterPackIntro(
                 }
             }
 
-            // LAYER 3: Peeling & Flying Top Foil Tear-Strip (UNCLIPPED! Physically hinges & rips off!)
+            // LAYER 3: PTCGP CRIMPED TOP FOIL CAP (Metallic Heat-Seal Ribs + Dotted Slice Line + 3D Peel & Flip-Off!)
             Box(
                 modifier = Modifier
-                    .width(292.dp)
-                    .height(64.dp)
+                    .width(296.dp)
+                    .height(74.dp)
                     .align(Alignment.TopCenter)
                     .offset(x = lidOffsetX.dp, y = (16f + lidOffsetY).dp)
                     .graphicsLayer {
-                        rotationZ = lidRotateDeg
+                        rotationZ = lidRotateZ
+                        rotationX = lidRotateX
+                        rotationY = dragTiltY
+                        cameraDistance = 14f * density
                         transformOrigin = TransformOrigin(0.95f, 1.0f)
                         alpha = lidAlpha
-                    }
-                    .pointerInput(isRipping) {
-                        detectHorizontalDragGestures { _, dragAmount ->
-                            if (!isRipping && dragAmount > 0f) onDragTear(dragAmount / 240f)
-                        }
                     },
                 contentAlignment = Alignment.Center
             ) {
-                // Hard drop shadow + foil strip with real serrated bottom tear edge!
                 Canvas(modifier = Modifier.fillMaxSize()) {
-                    val teeth = 18
+                    val teeth = 20
                     val tw = size.width / teeth
                     val toothH = 7.dp.toPx()
-                    val r = 20.dp.toPx()
 
-                    fun buildTopStripPath(dx: Float, dy: Float): Path = Path().apply {
-                        moveTo(dx, r + dy)
-                        quadraticTo(dx, dy, r + dx, dy)
-                        lineTo(size.width - r + dx, dy)
-                        quadraticTo(size.width + dx, dy, size.width + dx, r + dy)
+                    fun buildCrimpedCapPath(dx: Float, dy: Float): Path = Path().apply {
+                        moveTo(dx, dy)
+                        lineTo(size.width + dx, dy)
                         lineTo(size.width + dx, size.height - toothH + dy)
                         for (i in (teeth - 1) downTo 0) {
-                            val x1 = (i + 1) * tw
                             val xMid = i * tw + tw * 0.5f
                             val x0 = i * tw
                             lineTo(xMid + dx, size.height + dy)
@@ -1377,38 +1497,65 @@ private fun WrappedBoosterPackIntro(
                         close()
                     }
 
-                    // Offset shadow
-                    drawPath(buildTopStripPath(6.dp.toPx(), 5.dp.toPx()), Color(0xFF111111).copy(alpha = 0.85f))
-                    // Foil black top strip
-                    drawPath(buildTopStripPath(0f, 0f), Color(0xFF111111))
-                    // Diagonal metallic foil sheen stripes
-                    for (st in 0..5) {
-                        val sx = size.width * (0.12f + st * 0.16f)
+                    // Hard ink shadow
+                    drawPath(buildCrimpedCapPath(7.dp.toPx(), 6.dp.toPx()), Color(0xFF111111).copy(alpha = 0.88f))
+                    // Jet-black metallic foil cap
+                    drawPath(buildCrimpedCapPath(0f, 0f), Color(0xFF111111))
+
+                    // Authentic Pokémon TCG vertical heat-seal crimp ribs across upper half!
+                    val crimpH = 22.dp.toPx()
+                    val ribCount = 26
+                    val ribStep = size.width / ribCount
+                    for (r in 0 until ribCount) {
+                        val rx = r * ribStep + ribStep * 0.5f
                         drawLine(
-                            color = Color.White.copy(alpha = 0.14f),
-                            start = Offset(sx, 6.dp.toPx()),
-                            end = Offset(sx - 18.dp.toPx(), size.height - 10.dp.toPx()),
-                            strokeWidth = 5.dp.toPx()
+                            color = if (r % 2 == 0) Color.White.copy(alpha = 0.25f) else periodSpec.headerPillInk.copy(alpha = 0.22f),
+                            start = Offset(rx, 4.dp.toPx()),
+                            end = Offset(rx, crimpH),
+                            strokeWidth = 2.2.dp.toPx()
                         )
                     }
-                    // Active glowing rip-seam indicator along the serrated bottom!
-                    val ripW = size.width * tear.coerceAtLeast(0.14f)
+                    // Diagonal metallic foil sheen glint
+                    val glintX = ((sin(wavePhase) * 0.35f) + 0.5f) * size.width
+                    drawLine(
+                        color = Color.White.copy(alpha = 0.24f),
+                        start = Offset(glintX, 4.dp.toPx()),
+                        end = Offset(glintX - 24.dp.toPx(), size.height - 10.dp.toPx()),
+                        strokeWidth = 10.dp.toPx()
+                    )
+
+                    // PTCGP Dotted Cut Guide Line along the tear seam + Live Laser Slice Progress!
+                    val seamY = size.height - 9.dp.toPx()
+                    val dashStep = 14.dp.toPx()
+                    var dx = 12.dp.toPx()
+                    while (dx < size.width - 12.dp.toPx()) {
+                        drawLine(
+                            color = Color.White.copy(alpha = 0.36f),
+                            start = Offset(dx, seamY),
+                            end = Offset((dx + 6.dp.toPx()).coerceAtMost(size.width - 12.dp.toPx()), seamY),
+                            strokeWidth = 2.4.dp.toPx(),
+                            cap = StrokeCap.Round
+                        )
+                        dx += dashStep
+                    }
+                    val ripW = (size.width * tear.coerceAtLeast(0.12f)).coerceAtMost(size.width - 8.dp.toPx())
                     drawLine(
                         color = periodSpec.headerPillInk,
-                        start = Offset(6.dp.toPx(), size.height - 6.dp.toPx()),
-                        end = Offset(ripW.coerceAtMost(size.width - 6.dp.toPx()), size.height - 6.dp.toPx()),
-                        strokeWidth = 3.8.dp.toPx(),
+                        start = Offset(8.dp.toPx(), seamY),
+                        end = Offset(ripW, seamY),
+                        strokeWidth = 4.5.dp.toPx(),
                         cap = StrokeCap.Round
                     )
-                    // Bright metallic pull-tab notch on the left!
-                    drawCircle(periodSpec.headerPillInk, radius = 5.5.dp.toPx(), center = Offset(14.dp.toPx(), size.height * 0.45f))
+                    // Sliding metallic pull-notch handle!
+                    drawCircle(Color.White, radius = 6.5.dp.toPx(), center = Offset(ripW.coerceAtLeast(16.dp.toPx()), seamY))
+                    drawCircle(Color(0xFF111111), radius = 6.5.dp.toPx(), center = Offset(ripW.coerceAtLeast(16.dp.toPx()), seamY), style = Stroke(2.dp.toPx()))
                 }
 
                 Text(
                     text = when {
-                        isRipping -> "RIPPING OPEN…"
-                        tear > 0.12f -> "KEEP SLIDING → ${(tear * 100).toInt()}%"
-                        else -> "SLIDE TO TEAR OPEN →"
+                        isRipping -> "✦ UNSEALING CARDS…"
+                        tear > 0.10f -> "SLICE ACROSS → ${(tear * 100).toInt()}%"
+                        else -> "✂ SWIPE ACROSS TO SLICE →"
                     },
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
@@ -1417,7 +1564,7 @@ private fun WrappedBoosterPackIntro(
                     ),
                     color = periodSpec.headerPillInk,
                     maxLines = 1,
-                    modifier = Modifier.padding(bottom = 6.dp, start = 14.dp)
+                    modifier = Modifier.padding(top = 12.dp, start = 10.dp)
                 )
             }
         }
@@ -1446,7 +1593,7 @@ private fun WrappedBoosterPackIntro(
                     modifier = Modifier.size(26.dp)
                 )
                 Text(
-                    text = "SWIPE OR TAP PACK TO UNSEAL ${data.periodLabel}",
+                    text = "SWIPE PACK LIKE TCG OR TAP TO RIP ${data.periodLabel}",
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black,
@@ -1635,28 +1782,70 @@ private fun WrappedTopAnthemSlide(
                 verticalArrangement = Arrangement.spacedBy(14.dp),
                 modifier = Modifier.padding(vertical = 8.dp)
             ) {
-                // Hero Album Cover with Crisp Neo-Brutal Spinning Vinyl & Hard Ink Shadow!
-                Box(contentAlignment = Alignment.Center) {
-                    Canvas(modifier = Modifier.size(236.dp)) {
-                        rotate(slowSpin) {
-                            drawCircle(color = Color(0xFF111111), radius = size.minDimension * 0.48f)
-                            drawCircle(color = Color(0xFFCCFF00), radius = size.minDimension * 0.48f, style = Stroke(width = 3.5.dp.toPx()))
-                            for (g in 1..3) {
-                                drawCircle(color = Color(0xFFFFFBF0).copy(alpha = 0.25f), radius = size.minDimension * (0.30f + g * 0.05f), style = Stroke(width = 1.6.dp.toPx()))
+                // Hero Album Sleeve + Peeking Authentic 180g Glossy Black Vinyl (Apple Music × Spotify Editorial!)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(228.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    // Peeking 180g Glossy Black LP on right with stationary diagonal studio lacquer sheen!
+                    Box(
+                        modifier = Modifier
+                            .offset(x = 56.dp)
+                            .size(198.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Canvas(modifier = Modifier.fillMaxSize()) {
+                            val r = size.minDimension * 0.49f
+                            val c = Offset(size.width * 0.5f, size.height * 0.5f)
+                            drawCircle(Color(0xFF0A0B0F), r, c)
+                            rotate(slowSpin, c) {
+                                for (g in 1..10) {
+                                    val frac = 0.42f + g * 0.052f
+                                    drawCircle(
+                                        color = Color.White.copy(alpha = if (g % 3 == 0) 0.16f else 0.07f),
+                                        radius = r * frac,
+                                        center = c,
+                                        style = Stroke(width = if (g % 3 == 0) 1.6.dp.toPx() else 0.9.dp.toPx())
+                                    )
+                                }
+                                drawCircle(Color(0xFFFF4D9E), r * 0.34f, c)
+                                drawCircle(Color(0xFF111111), r * 0.34f, c, style = Stroke(2.dp.toPx()))
                             }
+                            // Stationary 2-lobe studio light reflection across the spinning black vinyl!
+                            drawCircle(
+                                brush = Brush.linearGradient(
+                                    colors = listOf(
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.24f),
+                                        Color.Transparent,
+                                        Color.White.copy(alpha = 0.16f),
+                                        Color.Transparent
+                                    ),
+                                    start = Offset(c.x - r, c.y - r),
+                                    end = Offset(c.x + r, c.y + r)
+                                ),
+                                radius = r * 0.96f,
+                                center = c
+                            )
+                            drawCircle(Color(0xFF111111), r, c, style = Stroke(2.8.dp.toPx()))
+                            drawCircle(Color(0xFFFFFBF0), r * 0.09f, c)
+                            drawCircle(Color(0xFF111111), r * 0.045f, c)
                         }
                     }
-                    Box(modifier = Modifier.padding(end = 6.dp, bottom = 6.dp)) {
+                    // #1 Album Art Sleeve overlapping cleanly on left
+                    Box(modifier = Modifier.offset(x = (-32).dp).padding(end = 6.dp, bottom = 6.dp)) {
                         Box(
                             modifier = Modifier
-                                .size(196.dp)
+                                .size(198.dp)
                                 .offset(x = 6.dp, y = 6.dp)
                                 .clip(RoundedCornerShape(20.dp))
                                 .background(Color(0xFF111111))
                         )
                         Box(
                             modifier = Modifier
-                                .size(196.dp)
+                                .size(198.dp)
                                 .graphicsLayer {
                                     scaleX = 0.98f + (pulseBeat - 0.94f) * 0.25f
                                     scaleY = 0.98f + (pulseBeat - 0.94f) * 0.25f
@@ -1673,7 +1862,14 @@ private fun WrappedTopAnthemSlide(
                                     modifier = Modifier.fillMaxSize()
                                 )
                             } else {
-                                GenerativeAlbumCover(track = track, size = 196.dp, cornerRadius = 20.dp)
+                                GenerativeAlbumCover(track = track, size = 198.dp, cornerRadius = 20.dp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .align(Alignment.TopStart)
+                                    .padding(8.dp)
+                            ) {
+                                OrngPillBadge(text = "#1", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
                             }
                         }
                     }
@@ -2461,42 +2657,53 @@ private fun WrappedShareFinaleSlide(
             }
         }
 
-        // Live 9:16 Rendered Poster Preview + Scannable Metadata Card (adapts cleanly to every screen size)
+        // Live Large Editorial 9:16 Rendered Poster Showcase (Spotify × Apple Music Share Studio!)
         Box(modifier = Modifier.fillMaxWidth().padding(end = 6.dp, bottom = 6.dp)) {
-            Box(modifier = Modifier.matchParentSize().offset(x = 6.dp, y = 6.dp).clip(RoundedCornerShape(20.dp)).background(Color(0xFF111111)))
+            Box(modifier = Modifier.matchParentSize().offset(x = 6.dp, y = 6.dp).clip(RoundedCornerShape(22.dp)).background(Color(0xFF111111)))
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
+                    .clip(RoundedCornerShape(22.dp))
                     .background(Color(0xFFFFFBF0))
-                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(20.dp))
-                    .padding(12.dp),
+                    .border(3.dp, Color(0xFF111111), RoundedCornerShape(22.dp))
+                    .padding(14.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                horizontalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                Box(
-                    modifier = Modifier
-                        .width(104.dp)
-                        .aspectRatio(9f / 16f)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF111111))
-                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    val bmp = previewBitmap
-                    if (bmp != null && !bmp.isRecycled) {
-                        Image(
-                            bitmap = bmp.asImageBitmap(),
-                            contentDescription = "${selectedLayout.label} Preview",
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    } else {
-                        BounzeMascotCanvas(mood = BounzyMood.CELEBRATE, modifier = Modifier.size(44.dp))
+                // Crisp large 9:16 high-res poster preview card with offset shadow
+                Box(modifier = Modifier.padding(end = 4.dp, bottom = 4.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .width(136.dp)
+                            .aspectRatio(9f / 16f)
+                            .offset(x = 4.dp, y = 4.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF111111))
+                    )
+                    Box(
+                        modifier = Modifier
+                            .width(136.dp)
+                            .aspectRatio(9f / 16f)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF111111))
+                            .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(14.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        val bmp = previewBitmap
+                        if (bmp != null && !bmp.isRecycled) {
+                            Image(
+                                bitmap = bmp.asImageBitmap(),
+                                contentDescription = "${selectedLayout.label} Preview",
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier.fillMaxSize()
+                            )
+                        } else {
+                            BounzeMascotCanvas(mood = BounzyMood.CELEBRATE, modifier = Modifier.size(48.dp))
+                        }
                     }
                 }
 
-                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(7.dp)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     OrngPillBadge(text = "${selectedLayout.tag} · 1080×1920", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
                     Text(
                         text = data.personaTitle,
@@ -2506,11 +2713,17 @@ private fun WrappedShareFinaleSlide(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS · ${data.uniqueArtists} ARTISTS",
-                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
+                        text = "${data.totalMinutes} MIN · ${data.totalPlays} PLAYS\n${data.uniqueArtists} ARTISTS · ${data.losslessPercent}% HI-RES",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp, lineHeight = 14.sp),
                         color = Color(0xFF334155),
-                        maxLines = 2,
+                        maxLines = 3,
                         overflow = TextOverflow.Ellipsis
+                    )
+                    OrngPillBadge(
+                        text = "5 COLLECTOR EDITIONS",
+                        bgColor = Color(0xFFFFD84D),
+                        contentColor = Color(0xFF111111),
+                        useMono = true
                     )
                     RealCode128Barcode(
                         payload = "BNZ-REPLAY-${data.yearLabel}",

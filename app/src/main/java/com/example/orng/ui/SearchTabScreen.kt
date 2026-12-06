@@ -908,7 +908,7 @@ fun SearchTabScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 980.dp)
+                .widthIn(max = 1440.dp)
                 .brutalElasticOverscroll(),
             // Generous bottom inset so Music Videos & bottom rows NEVER get covered by Now Playing bar
             contentPadding = PaddingValues(

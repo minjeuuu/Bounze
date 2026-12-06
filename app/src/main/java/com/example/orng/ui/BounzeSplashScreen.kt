@@ -1,6 +1,12 @@
 package com.example.orng.ui
 
+import android.view.HapticFeedbackConstants
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -313,11 +319,42 @@ fun BounzeSplashScreen(
     onFinished: () -> Unit
 ) {
     val tokens = LocalOrngTokens.current
+    val view = LocalView.current
+    val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
     val heroScale = remember { Animatable(0.42f) }
     val heroRotation = remember { Animatable(-14f) }
+    val tapSpin = remember { Animatable(0f) }
+    val tapHop = remember { Animatable(0f) }
+    val tapBurst = remember { Animatable(0f) }
+    val finaleConfetti = remember { Animatable(0f) }
+    var tapCount by remember { mutableIntStateOf(0) }
     var statusLabel by remember { mutableStateOf("BOOTING NATIVE AUDIO ENGINE...") }
     var isWinking by remember { mutableStateOf(false) }
+
+    fun triggerPlayfulBounce() {
+        tapCount++
+        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        scope.launch {
+            launch {
+                tapHop.snapTo(0f)
+                tapHop.animateTo(-42f, spring(dampingRatio = 0.42f, stiffness = 560f))
+                tapHop.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = 360f))
+            }
+            launch {
+                tapSpin.snapTo(0f)
+                tapSpin.animateTo(
+                    targetValue = if (tapCount % 2 == 0) -360f else 360f,
+                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 240f)
+                )
+            }
+            launch {
+                tapBurst.snapTo(0.01f)
+                tapBurst.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+                tapBurst.snapTo(0f)
+            }
+        }
+    }
 
     val letters = remember { listOf("B", "O", "U", "N", "Z", "E", "!") }
     val letterScales = remember { List(letters.size) { Animatable(0f) } }
@@ -402,9 +439,22 @@ fun BounzeSplashScreen(
     val liveBeatPulse = (1f - arc).coerceIn(0.18f, 1f)
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val isCompactPhone = screenW < 385
-    val stageBoxSize = if (isCompactPhone) 244.dp else 284.dp
-    val letterW = if (isCompactPhone) 34.dp else 40.dp
-    val letterH = if (isCompactPhone) 44.dp else 50.dp
+    val isTabletSplash = screenW >= 720
+    val stageBoxSize = when {
+        isTabletSplash -> 346.dp
+        isCompactPhone -> 244.dp
+        else -> 288.dp
+    }
+    val letterW = when {
+        isTabletSplash -> 52.dp
+        isCompactPhone -> 34.dp
+        else -> 40.dp
+    }
+    val letterH = when {
+        isTabletSplash -> 64.dp
+        isCompactPhone -> 44.dp
+        else -> 50.dp
+    }
 
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
@@ -461,7 +511,11 @@ fun BounzeSplashScreen(
         statusLabel = "TUNING 10-BAND STUDIO DSP..."
         progress.animateTo(1f, tween(440, easing = FastOutSlowInEasing))
         statusLabel = "DROP THE BEAT — LET'S BOUNZE!"
-        delay(520L)
+        launch {
+            finaleConfetti.snapTo(0.01f)
+            finaleConfetti.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+        }
+        delay(560L)
         onFinished()
     }
 
@@ -567,6 +621,44 @@ fun BounzeSplashScreen(
                         }
                         drawPath(star, col)
                         drawPath(star, Color(0xFF111111), style = Stroke(2.dp.toPx(), join = StrokeJoin.Round))
+                    }
+                }
+
+                // 1e. Playful Tap-Spark Explosion & 100% Celebratory Confetti Pop!
+                val burstT = maxOf(tapBurst.value, finaleConfetti.value)
+                if (burstT > 0.01f) {
+                    val confettiPalette = listOf(
+                        Color(0xFFFF4D9E),
+                        Color(0xFF7CD4FF),
+                        Color(0xFFFFD84D),
+                        Color(0xFFC7B8FF),
+                        Color(0xFFFFFBF0),
+                        Color(0xFF111111)
+                    )
+                    val count = if (finaleConfetti.value > 0.01f) 24 else 14
+                    for (i in 0 until count) {
+                        val ang = (i.toDouble() / count) * 2.0 * PI + (tapCount * 0.45)
+                        val spd = (118f + (i % 4) * 44f).dp.toPx()
+                        val grav = 110.dp.toPx() * burstT * burstT
+                        val px = cx + (cos(ang) * spd * burstT).toFloat()
+                        val py = cy + (sin(ang) * spd * burstT).toFloat() + grav
+                        val sz = (7.5f + (i % 3) * 3f).dp.toPx() * (1f - burstT * 0.32f)
+                        val alpha = (1f - (burstT - 0.58f).coerceAtLeast(0f) * 2.3f).coerceIn(0f, 1f)
+                        val cCol = confettiPalette[i % confettiPalette.size]
+                        if (i % 2 == 0) {
+                            val dPath = Path().apply {
+                                moveTo(px, py - sz)
+                                lineTo(px + sz * 0.85f, py)
+                                lineTo(px, py + sz)
+                                lineTo(px - sz * 0.85f, py)
+                                close()
+                            }
+                            drawPath(dPath, cCol.copy(alpha = alpha))
+                            drawPath(dPath, Color(0xFF111111).copy(alpha = alpha), style = Stroke(1.8.dp.toPx()))
+                        } else {
+                            drawCircle(cCol.copy(alpha = alpha), radius = sz * 0.72f, center = Offset(px, py))
+                            drawCircle(Color(0xFF111111).copy(alpha = alpha), radius = sz * 0.72f, center = Offset(px, py), style = Stroke(1.8.dp.toPx()))
+                        }
                     }
                 }
             }
@@ -808,16 +900,23 @@ fun BounzeSplashScreen(
                                 .background(Color(0xFF111111).copy(alpha = 0.30f))
                         )
 
-                        // GIANT FREE-BOUNCING HERO BOUNZY
+                        // GIANT FREE-BOUNCING INTERACTIVE HERO BOUNZY (Tap Bounzy for a Spin + Confetti Pop!)
                         Box(
                             modifier = Modifier
-                                .offset(y = (mascotHopDp * 1.15f).dp)
+                                .offset(y = (mascotHopDp * 1.15f + tapHop.value).dp)
                                 .graphicsLayer {
                                     scaleX = squashX
                                     scaleY = squashY
+                                    rotationZ = tapSpin.value
                                 }
+                                .clickable(
+                                    interactionSource = remember { MutableInteractionSource() },
+                                    indication = null,
+                                    onClick = { triggerPlayfulBounce() }
+                                )
                         ) {
                             val splashMood = when {
+                                tapBurst.value > 0.05f -> BounzyMood.CELEBRATE
                                 progress.value < 0.28f -> BounzyMood.WAVE_GREETING
                                 progress.value < 0.56f -> BounzyMood.DANCING_GROOVE
                                 progress.value < 0.84f -> BounzyMood.UPBEAT_PARTY_JUMP
@@ -829,12 +928,22 @@ fun BounzeSplashScreen(
                                 secondaryColor = Color(0xFFFF4D9E),
                                 forceLightRim = false,
                                 stableBodyColor = true,
-                                modifier = Modifier.size(if (isCompactPhone) 198.dp else 226.dp)
+                                modifier = Modifier.size(
+                                    when {
+                                        isTabletSplash -> 262.dp
+                                        isCompactPhone -> 198.dp
+                                        else -> 226.dp
+                                    }
+                                )
                             )
                         }
 
-                        // Vibrant Comic Speech Callout ("HEY!" -> "VIBE!" -> "BOUNZE!")
+                        // Vibrant Comic Speech Callout ("HEY!" -> "VIBE!" -> "BOUNZE!" or playful tap easter eggs!)
                         val popCallout = when {
+                            tapCount >= 4 -> "PARTY!!"
+                            tapCount == 3 -> "WOAH!!"
+                            tapCount == 2 -> "SPIN!!"
+                            tapCount == 1 -> "BOING!"
                             progress.value < 0.34f -> "HEY!"
                             progress.value < 0.72f -> "VIBE!"
                             else -> "BOUNZE!"
@@ -890,6 +999,36 @@ fun BounzeSplashScreen(
                                 primaryColor = Color(0xFF7CD4FF),
                                 rotationDeg = -10f
                             )
+                        }
+
+                        // Playful Bottom-Right Floating Cyan Music Note Medallion (Juggling pair!)
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.BottomEnd)
+                                .offset(x = 6.dp, y = (-16).dp + (cos(beatPhase * 2 * PI + 1.2) * 8f).toFloat().dp)
+                                .graphicsLayer { rotationZ = 12f + stickerTilt * 0.5f }
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .offset(x = 3.dp, y = 3.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF111111))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(0xFF7CD4FF))
+                                    .border(2.4.dp, Color(0xFF111111), CircleShape),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                NeoBrutalVectorMusicNote(
+                                    size = 20.dp,
+                                    fillColor = Color(0xFFFFD84D),
+                                    inkColor = Color(0xFF111111)
+                                )
+                            }
                         }
 
                         // Playful Bottom-Left Bouncing Vector Music Note Medallion

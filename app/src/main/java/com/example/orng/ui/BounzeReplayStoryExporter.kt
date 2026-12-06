@@ -44,9 +44,10 @@ import kotlin.math.pow
 import kotlin.math.sin
 
 enum class ReplayShareLayout(val id: String, val label: String, val tag: String) {
-    HOLO_CARD("HOLO_CARD", "HOLO TCG CARD", "COLLECTOR"),
+    VINYL_MAGAZINE("VINYL_MAGAZINE", "VINYL ZINE", "EDITORIAL"),
+    HOLO_CARD("HOLO_CARD", "HOLO TCG", "COLLECTOR"),
     BENTO_GRID("BENTO_GRID", "BENTO GRID", "STATS"),
-    RECEIPT_STRIP("RECEIPT_STRIP", "TOP 5 RECEIPT", "SCAN"),
+    RECEIPT_STRIP("RECEIPT_STRIP", "RECEIPT", "SCAN"),
     AUDIO_DNA("AUDIO_DNA", "AUDIO DNA", "POSTER")
 }
 
@@ -188,6 +189,12 @@ object BounzeReplayStoryExporter {
         val periodPrimary = runCatching { AColor.parseColor(data.themePackHex) }.getOrDefault(AColor.parseColor("#CCFF00"))
         val periodSecondary = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(AColor.parseColor("#FF4D9E"))
         val (bgTop, bgBottom, isLightBg) = when (layout) {
+            ReplayShareLayout.VINYL_MAGAZINE -> when (data.period) {
+                ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#FFFDF5"), AColor.parseColor("#FFFDF5"), true)
+                ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FFF5E4"), AColor.parseColor("#FFF5E4"), true)
+                ReplayPeriod.QUARTERLY -> Triple(AColor.parseColor("#EDF6FF"), AColor.parseColor("#EDF6FF"), true)
+                ReplayPeriod.YEARLY, ReplayPeriod.ALL_TIME -> Triple(AColor.parseColor("#FFFDF2"), AColor.parseColor("#FFFDF2"), true)
+            }
             ReplayShareLayout.HOLO_CARD -> when (data.period) {
                 ReplayPeriod.WEEKLY -> Triple(AColor.parseColor("#CCFF00"), AColor.parseColor("#CCFF00"), true)
                 ReplayPeriod.MONTHLY -> Triple(AColor.parseColor("#FF8A3D"), AColor.parseColor("#FF8A3D"), true)
@@ -261,6 +268,7 @@ object BounzeReplayStoryExporter {
 
         // 4. Layout Dispatch
         when (layout) {
+            ReplayShareLayout.VINYL_MAGAZINE -> drawVinylMagazineStory(canvas, data, animPhase, w, h, s, fonts, art, isStaticExport)
             ReplayShareLayout.HOLO_CARD -> drawHoloCardStory(canvas, data, cardIndex, animPhase, w, h, s, fonts, art, isStaticExport)
             ReplayShareLayout.BENTO_GRID -> drawBentoGridStory(canvas, data, animPhase, w, h, s, fonts, art, isStaticExport)
             ReplayShareLayout.RECEIPT_STRIP -> drawReceiptStory(canvas, data, animPhase, w, h, s, fonts, art)
@@ -520,6 +528,190 @@ object BounzeReplayStoryExporter {
         canvas.drawArc(
             RectF(cx - bw * 0.16f, y - bh * 0.02f, cx + bw * 0.16f, y + bh * 0.22f),
             16f, 148f, false, inkStroke
+        )
+    }
+
+    // =========================================================================
+    // LAYOUT 0: VINYL MAGAZINE COVER (Spotify Wrapped × Apple Music Replay × Neo-Brutalism)
+    // =========================================================================
+    private fun drawVinylMagazineStory(
+        canvas: Canvas,
+        data: BounzeReplayData,
+        animPhase: Float,
+        w: Float,
+        h: Float,
+        s: Float,
+        fonts: ReplayExportFonts,
+        art: ReplayArtworkBundle,
+        isStaticExport: Boolean
+    ) {
+        val pad = 56f * s
+        val periodPrimary = runCatching { AColor.parseColor(data.themePackHex) }.getOrDefault(LIME)
+        val periodSecondary = runCatching { AColor.parseColor(data.themeSecondaryHex) }.getOrDefault(PINK)
+        val countFrac = if (isStaticExport) 1f else (animPhase * 2.2f).coerceIn(0.18f, 1f)
+        val shownMins = (data.totalMinutes * countFrac).toInt()
+
+        // Bold Magazine Masthead Banner
+        val mastRect = RectF(pad, 78f * s, w - pad, 268f * s)
+        drawBrutalBox(canvas, mastRect, 26f * s, INK, INK, 6f * s, 14f * s, shadowColor = periodPrimary)
+        drawBrutalPill(canvas, mastRect.left + 26f * s, mastRect.top + 22f * s, "ISSUE ${data.yearLabel} // ${data.periodLabel.uppercase(Locale.US)}", periodPrimary, INK, fonts.mono, s, 20f)
+        val volTag = "★ HI-FI PRESS"
+        val volP = TextPaint(Paint.ANTI_ALIAS_FLAG).apply { typeface = fonts.mono; color = GOLD; textSize = 21f * s }
+        canvas.drawText(volTag, mastRect.right - 28f * s - volP.measureText(volTag), mastRect.top + 56f * s, volP)
+        val mastTitle = "BOUNZE! REPLAY"
+        val mastP = fitTextPaint(mastTitle, mastRect.width() - 56f * s, fonts.display, 84f * s, 50f * s, CREAM)
+        canvas.drawText(mastTitle, mastRect.left + 26f * s, mastRect.bottom - 26f * s, mastP)
+
+        // Centerpiece Editorial Stage: Giant #1 Album Sleeve + Glossy 180g Spinning Black Vinyl Peeking Right!
+        val heroCard = RectF(pad, 304f * s, w - pad, 922f * s)
+        drawBrutalBox(canvas, heroCard, 30f * s, periodPrimary, INK, 8f * s, 14f * s)
+
+        val topTrack = data.topTracks.firstOrNull()
+        val topArtist = data.topArtists.firstOrNull()
+        val sleeveSize = 390f * s
+        val sleeveLeft = heroCard.left + 38f * s
+        val sleeveTop = heroCard.top + 42f * s
+        val discCx = sleeveLeft + sleeveSize + 72f * s
+        val discCy = sleeveTop + sleeveSize * 0.5f
+        val discR = sleeveSize * 0.47f
+
+        // Authentic 180g Jet-Black Vinyl Disc with realistic concentric micro-grooves & stationary studio sheen!
+        canvas.drawCircle(discCx + 10f * s, discCy + 10f * s, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.argb(120, 0, 0, 0) })
+        canvas.drawCircle(discCx, discCy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = AColor.parseColor("#0B0C10") })
+        val grooveP = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = AColor.argb(34, 255, 255, 255)
+            style = Paint.Style.STROKE
+            strokeWidth = 2.2f * s
+        }
+        for (g in 1..11) {
+            val gf = 0.44f + g * 0.046f
+            canvas.drawCircle(discCx, discCy, discR * gf, grooveP)
+        }
+        // Stationary diagonal vinyl sheen (like real studio light reflecting across lacquer!)
+        val sheenPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            shader = LinearGradient(
+                discCx - discR, discCy - discR,
+                discCx + discR, discCy + discR,
+                intArrayOf(AColor.TRANSPARENT, AColor.argb(72, 255, 255, 255), AColor.TRANSPARENT, AColor.argb(54, 255, 255, 255), AColor.TRANSPARENT),
+                floatArrayOf(0f, 0.28f, 0.50f, 0.74f, 1f),
+                Shader.TileMode.CLAMP
+            )
+        }
+        canvas.drawCircle(discCx, discCy, discR * 0.96f, sheenPaint)
+        canvas.drawCircle(discCx, discCy, discR, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.STROKE; strokeWidth = 6f * s })
+        // Circular Center Label + Spindle
+        canvas.drawCircle(discCx, discCy, discR * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = periodSecondary })
+        canvas.drawCircle(discCx, discCy, discR * 0.36f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK; style = Paint.Style.STROKE; strokeWidth = 4f * s })
+        canvas.drawCircle(discCx, discCy, discR * 0.10f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CREAM })
+        canvas.drawCircle(discCx, discCy, discR * 0.05f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = INK })
+
+        // Real #1 Album Cover Sleeve on Left (Overlapping the vinyl cleanly)
+        drawFramedAlbumCover(
+            canvas = canvas,
+            bmp = topTrack?.first?.id?.let { art.trackArtById[it] },
+            rect = RectF(sleeveLeft, sleeveTop, sleeveLeft + sleeveSize, sleeveTop + sleeveSize),
+            radius = 22f * s,
+            s = s,
+            fallbackColor = periodSecondary,
+            fallbackInitial = topTrack?.first?.title?.take(1) ?: "B",
+            displayTypeface = fonts.display
+        )
+        // Collector Sticker Stamp on Corner of Sleeve
+        drawBrutalPill(canvas, sleeveLeft + 16f * s, sleeveTop + 16f * s, "#1 ANTHEM", INK, LIME, fonts.mono, s, 20f)
+
+        // Anthem Title & Artist Strip at Bottom of Hero Card
+        val captionTop = sleeveTop + sleeveSize + 34f * s
+        val capRect = RectF(heroCard.left + 28f * s, captionTop, heroCard.right - 28f * s, heroCard.bottom - 26f * s)
+        drawBrutalBox(canvas, capRect, 20f * s, CREAM, INK, 5.5f * s, 8f * s)
+        val songTitle = (topTrack?.first?.title ?: "PLAY SONGS TO UNLOCK").uppercase(Locale.US)
+        val songP = fitTextPaint(songTitle, capRect.width() - 160f * s, fonts.display, 42f * s, 24f * s, INK)
+        drawClippedText(canvas, songTitle, capRect.left + 26f * s, capRect.top + 58f * s, capRect.width() - 160f * s, songP)
+        val artStr = "${topTrack?.first?.artist ?: topArtist?.first ?: "BOUNZE!"}  ·  ${topTrack?.second ?: data.totalPlays} PLAYS"
+        drawClippedText(canvas, artStr.uppercase(Locale.US), capRect.left + 26f * s, capRect.top + 104f * s, capRect.width() - 160f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.mono; color = AColor.parseColor("#334155"); textSize = 22f * s
+        })
+        drawCanvasBounzy(canvas, capRect.right - 72f * s, capRect.centerY() + 2f * s, 96f * s, animPhase, LIME, PINK)
+
+        // Middle Split Editorial Row: Giant Minutes Tile (Left) + Top 4 Album Cover Collage (Right)
+        val midTop = heroCard.bottom + 32f * s
+        val midBot = midTop + 382f * s
+        val leftW = (w - pad * 2f - 24f * s) * 0.54f
+        val leftCard = RectF(pad, midTop, pad + leftW, midBot)
+        drawBrutalBox(canvas, leftCard, 26f * s, INK, INK, 6f * s, 12f * s, shadowColor = SOFT_PINK)
+        canvas.drawText("TOTAL LISTENING", leftCard.left + 28f * s, leftCard.top + 52f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.mono; color = LIME; textSize = 21f * s
+        })
+        val minText = "$shownMins"
+        val minP = fitTextPaint(minText, leftCard.width() - 56f * s, fonts.display, 114f * s, 60f * s, CREAM)
+        canvas.drawText(minText, leftCard.left + 26f * s, leftCard.top + 186f * s, minP)
+        canvas.drawText("MINUTES  ·  ${data.totalPlays} PLAYS", leftCard.left + 28f * s, leftCard.top + 234f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.mono; color = CYAN; textSize = 21f * s
+        })
+        val pText = data.personaTitle.uppercase(Locale.US)
+        drawClippedText(canvas, pText, leftCard.left + 28f * s, leftCard.bottom - 76f * s, leftCard.width() - 56f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.headline; color = GOLD; textSize = 26f * s
+        })
+        drawClippedText(canvas, "TOP ARTIST: ${(topArtist?.first ?: "YOUR LIBRARY").uppercase(Locale.US)}", leftCard.left + 28f * s, leftCard.bottom - 34f * s, leftCard.width() - 56f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.mono; color = SOFT_PINK; textSize = 20f * s
+        })
+
+        // Right: 2×2 Album Cover Collage Card (Apple Music / YouTube Recap style!)
+        val rightCard = RectF(leftCard.right + 24f * s, midTop, w - pad, midBot)
+        drawBrutalBox(canvas, rightCard, 26f * s, CREAM, INK, 7f * s, 12f * s)
+        canvas.drawText("HEAVY ROTATION", rightCard.left + 22f * s, rightCard.top + 42f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            typeface = fonts.mono; color = INK; textSize = 19f * s
+        })
+        val cellGap = 14f * s
+        val gridPad = 20f * s
+        val cellSize = ((rightCard.width() - gridPad * 2f - cellGap) * 0.5f).coerceAtMost((rightCard.height() - 78f * s - cellGap) * 0.5f)
+        val collageColors = listOf(LIME, SOFT_PINK, CYAN, GOLD)
+        for (i in 0 until 4) {
+            val col = i % 2
+            val row = i / 2
+            val cx0 = rightCard.left + gridPad + col * (cellSize + cellGap)
+            val cy0 = rightCard.top + 58f * s + row * (cellSize + cellGap)
+            val tr = data.topTracks.getOrNull(i)?.first
+            drawFramedAlbumCover(
+                canvas = canvas,
+                bmp = tr?.id?.let { art.trackArtById[it] },
+                rect = RectF(cx0, cy0, cx0 + cellSize, cy0 + cellSize),
+                radius = 14f * s,
+                s = s * 0.65f,
+                fallbackColor = collageColors[i],
+                fallbackInitial = tr?.title?.take(1) ?: "${i + 1}",
+                displayTypeface = fonts.display
+            )
+        }
+
+        // Bottom 3-Pill Stats Ribbon + Scannable Barcode & QR Strip
+        val ribbonTop = midBot + 28f * s
+        val pillW = (w - pad * 2f - 28f * s) / 3f
+        val pills = listOf(
+            Triple("${data.uniqueArtists}", "ARTISTS", SOFT_PINK),
+            Triple(if (data.avgBpm > 0) "${data.avgBpm}" else "HI-FI", "AVG BPM", CYAN),
+            Triple("${data.losslessPercent}%", "LOSSLESS", GOLD)
+        )
+        pills.forEachIndexed { idx, (v, lbl, col) ->
+            val pr = RectF(pad + idx * (pillW + 14f * s), ribbonTop, pad + idx * (pillW + 14f * s) + pillW, ribbonTop + 142f * s)
+            drawBrutalBox(canvas, pr, 20f * s, col, INK, 6f * s, 9f * s)
+            val vp = fitTextPaint(v, pr.width() - 28f * s, fonts.display, 50f * s, 28f * s, INK)
+            vp.textAlign = Paint.Align.CENTER
+            canvas.drawText(v, pr.centerX(), pr.top + 78f * s, vp)
+            canvas.drawText(lbl, pr.centerX(), pr.bottom - 24f * s, TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+                typeface = fonts.mono; color = INK; textSize = 19f * s; textAlign = Paint.Align.CENTER
+            })
+        }
+
+        val foot = RectF(pad, ribbonTop + 174f * s, w - pad, h - 104f * s)
+        drawBrutalBox(canvas, foot, 24f * s, AColor.WHITE, INK, 7f * s, 12f * s)
+        RealBarcodeEncoder.drawCode128OnAndroidCanvas(
+            canvas, "BOUNZE-ZINE-${data.yearLabel}-${data.totalMinutes}M",
+            foot.left + 28f * s, foot.top + 36f * s, foot.width() - 242f * s, (foot.height() - 72f * s).coerceAtLeast(80f * s), INK, AColor.WHITE
+        )
+        val qrSize = (foot.height() - 56f * s).coerceIn(110f * s, 174f * s)
+        RealBarcodeEncoder.drawQrOnAndroidCanvas(
+            canvas, "BOUNZE! Replay ${data.yearLabel} | ${data.totalMinutes}m | #1 ${topTrack?.first?.title ?: "Hi-Fi"}",
+            foot.right - qrSize - 24f * s, foot.centerY() - qrSize * 0.5f, qrSize, INK, AColor.WHITE
         )
     }
 
@@ -1299,6 +1491,7 @@ object BounzeReplayStoryExporter {
             val frameUs = 1_000_000L / fps
             var writtenFrameIndex = 0L
             val layouts = listOf(
+                ReplayShareLayout.VINYL_MAGAZINE,
                 ReplayShareLayout.HOLO_CARD,
                 ReplayShareLayout.BENTO_GRID,
                 ReplayShareLayout.AUDIO_DNA,

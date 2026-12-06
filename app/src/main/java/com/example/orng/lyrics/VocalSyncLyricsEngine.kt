@@ -2464,6 +2464,20 @@ class LiveVocalSyncTracker {
     private var xcorrTailPosMs: Long = 0L
     private val xcorrRecentLags = FloatRingBuffer(7)
 
+    // Pre-scanned exact full-track acoustic offset for local/offline audio files (instant lock from 0:00!)
+    private var preScannedLocalOffsetMs: Long = 0L
+    private var hasPreScannedLocalLock: Boolean = false
+
+    fun applyPreScannedLocalOffset(offsetMs: Long, isSignificantLock: Boolean) {
+        preScannedLocalOffsetMs = offsetMs.coerceIn(-30_000L, 45_000L)
+        hasPreScannedLocalLock = isSignificantLock
+        if (isSignificantLock) {
+            calibratedDriftMs = 0f
+            xcorrRecentLags.clear()
+            recentEntryDrifts.clear()
+        }
+    }
+
     fun reset() {
         onsetDetector.reset()
         globalOffsetCalibrator.reset()
@@ -2512,6 +2526,8 @@ class LiveVocalSyncTracker {
         xcorrTailPosMs = 0L
         xcorrRecentLags.clear()
         pendingXcorrCandidateLagMs = Float.NaN
+        preScannedLocalOffsetMs = 0L
+        hasPreScannedLocalLock = false
     }
 
     fun step(
@@ -2625,17 +2641,21 @@ class LiveVocalSyncTracker {
             sustainHoldMs = 0L
         }
 
-        // STAGE 1 + 2: Full-Range Intro & Rolling Per-Phrase Drift Calibrator (-15,000ms..+20,000ms)
-        // Driven strictly by `rawSmoothPosMs` (no feedback loop!) so delayed/drifting LRCs stay locked across the whole song!
-        val macroDriftMs = if (voiceSyncEnabled && !isRadioMode && parsedLyrics != null && parsedLyrics.isSynced) {
-            globalOffsetCalibrator.update(
-                parsed = parsedLyrics,
-                positionMs = rawSmoothPosMs,
-                features = features,
-                isPlaying = isPlaying
-            )
-        } else {
-            0L
+        // STAGE 1 + 2: Full-Range Intro & Rolling Per-Phrase Drift Calibrator (-25,000ms..+45,000ms)
+        // If LocalTrackVocalOffsetScanner already measured an exact full-track acoustic offset from PCM,
+        // lock straight to it immediately from 0:00 so Stage 1/2 real-time guessing never fights it!
+        val macroDriftMs = when {
+            !voiceSyncEnabled || isRadioMode -> 0L
+            hasPreScannedLocalLock -> preScannedLocalOffsetMs
+            parsedLyrics != null && parsedLyrics.isSynced -> {
+                globalOffsetCalibrator.update(
+                    parsed = parsedLyrics,
+                    positionMs = rawSmoothPosMs,
+                    features = features,
+                    isPlaying = isPlaying
+                )
+            }
+            else -> 0L
         }
 
         // STAGE 3: Fine Micro-Alignment Cross-Correlator (±320ms polish centered on macroDriftMs)
@@ -2789,13 +2809,13 @@ class LiveVocalSyncTracker {
             }
         }
 
-        // Combine full-range per-phrase macro drift + ±320ms fine micro-polish (-25_000L..45_000L)
+        // Combine full-range pre-scanned / per-phrase macro drift + ±320ms fine micro-polish (-30_000L..45_000L)
         val totalAutoDriftMs = if (isRadioMode) {
             0L
         } else {
-            (macroDriftMs + calibratedDriftMs.toLong().coerceIn(-320L, 320L)).coerceIn(-25_000L, 45_000L)
+            (macroDriftMs + calibratedDriftMs.toLong().coerceIn(-320L, 320L)).coerceIn(-30_000L, 45_000L)
         }
-        val macroBoost = if (globalOffsetCalibrator.isLocked) 0.55f else 0f
+        val macroBoost = if (hasPreScannedLocalLock) 0.82f else if (globalOffsetCalibrator.isLocked) 0.55f else 0f
         val confidence = (macroBoost + (recentEntryDrifts.size + xcorrRecentLags.size) / 3f).coerceIn(0f, 1f)
 
         if (plan == null || plan.syllables.isEmpty()) {

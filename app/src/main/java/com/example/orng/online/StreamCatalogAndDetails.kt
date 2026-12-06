@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -2534,15 +2535,262 @@ fun StreamAlbumDetailScreen(
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
         val albumScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-        val albumIsTablet = albumScreenWidthDp >= 640
+        val albumIsTablet = albumScreenWidthDp >= 720
+
+        if (albumIsTablet) {
+            // APPLE MUSIC / SPOTIFY 2-PANE SPLIT ALBUM VIEW FOR TABLETS!
+            // Left sticky hero pane (38%) = Giant square album art + title + high-contrast artist pill + Play/Shuffle
+            // Right scrollable pane (62%) = Crisp Tracklist + Official Music Videos!
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .widthIn(max = 1440.dp)
+                        .padding(horizontal = 24.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.spacedBy(24.dp)
+                ) {
+                    // LEFT STICKY ALBUM HERO PANE
+                    Column(
+                        modifier = Modifier
+                            .weight(0.38f)
+                            .fillMaxHeight()
+                            .padding(bottom = navBarBottom + 96.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .padding(end = 6.dp, bottom = 6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .offset(x = 6.dp, y = 6.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(tokens.palette.ink)
+                            )
+                            AsyncImage(
+                                model = albumCover,
+                                contentDescription = resolvedAlbum.title,
+                                contentScale = ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(Color(0xFF14151C))
+                                    .border(2.8.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
+                            )
+                        }
+                        Text(
+                            text = resolvedAlbum.title,
+                            style = MaterialTheme.typography.headlineSmall.copy(
+                                fontFamily = tokens.displayFont,
+                                fontWeight = FontWeight.Black
+                            ),
+                            color = tokens.palette.ink,
+                            maxLines = 3,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF111111))
+                                .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(9.dp))
+                                .clickable {
+                                    onOpenArtist(
+                                        YtArtistItem(
+                                            browseId = "search_artist_${resolvedAlbum.artist.lowercase(Locale.US).hashCode()}",
+                                            name = resolvedAlbum.artist,
+                                            thumbnailUrl = albumCover
+                                        )
+                                    )
+                                }
+                                .padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${resolvedAlbum.artist} ▸",
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF7CD4FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Text(
+                            text = buildString {
+                                if (resolvedAlbum.year.isNotBlank()) append("${resolvedAlbum.year} · ")
+                                append("${tracks.size} TRACKS")
+                                if (videos.isNotEmpty()) append(" · ${videos.size} OFFICIAL VIDEOS")
+                            },
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont),
+                            color = tokens.palette.inkMuted
+                        )
+                        if (tracks.isNotEmpty()) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFFCCFF00))
+                                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                        .clickable { onPlayTrack(tracks.first(), tracks) }
+                                        .padding(vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "PLAY ALL",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color(0xFFFFD84D))
+                                        .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                        .clickable {
+                                            val shuffled = tracks.shuffled()
+                                            onPlayTrack(shuffled.first(), shuffled)
+                                        }
+                                        .padding(vertical = 12.dp),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFF111111))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        "SHUFFLE",
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = Color(0xFF111111)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    // RIGHT SCROLLABLE TRACKLIST & OFFICIAL VIDEOS PANE
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(0.62f)
+                            .fillMaxHeight(),
+                        contentPadding = PaddingValues(bottom = navBarBottom + 104.dp),
+                        verticalArrangement = Arrangement.spacedBy(9.dp)
+                    ) {
+                        if (tracks.isNotEmpty()) {
+                            item {
+                                Text(
+                                    text = "TRACKLIST (${tracks.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                            }
+                            itemsIndexed(tracks, key = { idx, t -> "tab_alb_tr_${idx}_${t.videoId}" }) { idx, track ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(tokens.palette.surface2)
+                                        .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(12.dp))
+                                        .combinedClickable(
+                                            onClick = { onPlayTrack(track, tracks) },
+                                            onLongClick = { onLongPressTrack(track) }
+                                        )
+                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%02d", idx + 1),
+                                        style = MaterialTheme.typography.labelMedium.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.inkMuted
+                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = track.title,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
+                                            color = tokens.palette.ink,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = track.artist,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                            color = tokens.palette.inkMuted,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                    Text(
+                                        text = formatCatalogDuration(track.durationSec),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                        color = tokens.palette.inkMuted
+                                    )
+                                    Icon(
+                                        Icons.Rounded.MoreVert,
+                                        contentDescription = "Options",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier
+                                            .size(20.dp)
+                                            .clickable { onLongPressTrack(track) }
+                                    )
+                                }
+                            }
+                        }
+                        if (videos.isNotEmpty()) {
+                            item {
+                                Spacer(Modifier.height(8.dp))
+                                Text(
+                                    text = "OFFICIAL MUSIC VIDEOS (${videos.size})",
+                                    style = MaterialTheme.typography.labelLarge.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = tokens.palette.ink
+                                )
+                            }
+                            item {
+                                LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                                    itemsIndexed(videos, key = { idx, it -> "tab_alb_vid_${idx}_${it.videoId}" }) { _, video ->
+                                        CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            return@Column
+        }
+
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .widthIn(max = 1060.dp),
             contentPadding = PaddingValues(
-                start = if (albumIsTablet) 24.dp else 16.dp,
-                end = if (albumIsTablet) 24.dp else 16.dp,
+                start = 16.dp,
+                end = 16.dp,
                 top = 10.dp,
                 bottom = navBarBottom + 104.dp
             ),
@@ -2587,22 +2835,33 @@ fun StreamAlbumDetailScreen(
                             maxLines = 3,
                             overflow = TextOverflow.Ellipsis
                         )
-                        Text(
-                            text = resolvedAlbum.artist,
-                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
-                            color = Color(0xFF7CD4FF),
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.clickable {
-                                onOpenArtist(
-                                    YtArtistItem(
-                                        browseId = "search_artist_${resolvedAlbum.artist.lowercase(Locale.US).hashCode()}",
-                                        name = resolvedAlbum.artist,
-                                        thumbnailUrl = albumCover
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(9.dp))
+                                .background(Color(0xFF111111))
+                                .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(9.dp))
+                                .clickable {
+                                    onOpenArtist(
+                                        YtArtistItem(
+                                            browseId = "search_artist_${resolvedAlbum.artist.lowercase(Locale.US).hashCode()}",
+                                            name = resolvedAlbum.artist,
+                                            thumbnailUrl = albumCover
+                                        )
                                     )
-                                )
-                            }
-                        )
+                                }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "${resolvedAlbum.artist} ▸",
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black
+                                ),
+                                color = Color(0xFF7CD4FF),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                         Text(
                             text = buildString {
                                 if (resolvedAlbum.year.isNotBlank()) append("${resolvedAlbum.year} · ")
@@ -2873,9 +3132,11 @@ fun StreamArtistDetailScreen(
         }
 
         val artistScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-        val artistIsTablet = artistScreenWidthDp >= 640
+        val artistIsTablet = artistScreenWidthDp >= 680
+        val artistTwoColSongs = artistScreenWidthDp >= 860
         val discogGridCols = when {
-            artistScreenWidthDp >= 960 -> 4
+            artistScreenWidthDp >= 1100 -> 5
+            artistScreenWidthDp >= 860 -> 4
             artistScreenWidthDp >= 640 -> 3
             else -> 2
         }
@@ -2883,7 +3144,7 @@ fun StreamArtistDetailScreen(
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
-                .widthIn(max = 1080.dp),
+                .widthIn(max = 1440.dp),
             contentPadding = PaddingValues(
                 start = if (artistIsTablet) 24.dp else 16.dp,
                 end = if (artistIsTablet) 24.dp else 16.dp,
@@ -2905,7 +3166,7 @@ fun StreamArtistDetailScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(210.dp)
+                            .height(if (artistIsTablet) 264.dp else 210.dp)
                             .clip(RoundedCornerShape(18.dp))
                             .background(Color(0xFF141620))
                             .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(18.dp))
@@ -3052,12 +3313,20 @@ fun StreamArtistDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                Icon(
-                                    Icons.Rounded.Info,
-                                    contentDescription = null,
-                                    tint = Color(0xFFFF9DE2),
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Box(
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(0xFF111111)),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.Info,
+                                        contentDescription = null,
+                                        tint = Color(0xFFFF9DE2),
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                                 Text(
                                     text = "ABOUT ${resolvedArtist.name.uppercase(Locale.US)}",
                                     style = MaterialTheme.typography.labelSmall.copy(
@@ -3240,7 +3509,7 @@ fun StreamArtistDetailScreen(
                                     color = tokens.palette.ink,
                                     fontWeight = FontWeight.Bold
                                 ),
-                                cursorBrush = SolidColor(Color(0xFFCCFF00)),
+                                cursorBrush = SolidColor(tokens.palette.accent),
                                 modifier = Modifier.fillMaxWidth()
                             )
                         }
@@ -3275,26 +3544,56 @@ fun StreamArtistDetailScreen(
                                     color = tokens.palette.ink
                                 )
                                 if (allSongs.size > 8) {
-                                    Text(
-                                        text = "SEE ALL ▸",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black
-                                        ),
-                                        color = Color(0xFF7CD4FF),
-                                        modifier = Modifier.clickable { activeTab = ArtistProfileTab.ALL_SONGS }
-                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF7CD4FF))
+                                            .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .clickable { activeTab = ArtistProfileTab.ALL_SONGS }
+                                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = "SEE ALL ▸",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black
+                                            ),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
                                 }
                             }
                         }
 
-                        itemsIndexed(topTracks.take(15), key = { idx, t -> "art_ov_tr_${idx}_${t.videoId}" }) { idx, track ->
-                            ArtistTrackListRow(
-                                index = idx + 1,
-                                track = track,
-                                onClick = { onPlayTrack(track, allSongs) },
-                                onLongClick = { onLongPressTrack(track) }
-                            )
+                        if (artistTwoColSongs) {
+                            val topPairs = topTracks.take(16).withIndex().toList().chunked(2)
+                            itemsIndexed(topPairs, key = { rowIdx, pair -> "art_ov_tr2_${rowIdx}_${pair.first().value.videoId}" }) { _, pair ->
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    pair.forEach { indexed ->
+                                        Box(modifier = Modifier.weight(1f)) {
+                                            ArtistTrackListRow(
+                                                index = indexed.index + 1,
+                                                track = indexed.value,
+                                                onClick = { onPlayTrack(indexed.value, allSongs) },
+                                                onLongClick = { onLongPressTrack(indexed.value) }
+                                            )
+                                        }
+                                    }
+                                    if (pair.size == 1) Spacer(Modifier.weight(1f))
+                                }
+                            }
+                        } else {
+                            itemsIndexed(topTracks.take(15), key = { idx, t -> "art_ov_tr_${idx}_${t.videoId}" }) { idx, track ->
+                                ArtistTrackListRow(
+                                    index = idx + 1,
+                                    track = track,
+                                    onClick = { onPlayTrack(track, allSongs) },
+                                    onLongClick = { onLongPressTrack(track) }
+                                )
+                            }
                         }
                     }
 

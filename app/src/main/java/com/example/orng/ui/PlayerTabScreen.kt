@@ -93,6 +93,7 @@ import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.OpenInFull
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.Cast
@@ -704,6 +705,22 @@ fun PlayerTabScreen(
     val latestRadioClockMs by rememberUpdatedState(radioLiveClockMs)
     val latestRadioLocked by rememberUpdatedState(radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L))
 
+    // Pre-playback Full-Track Local Audio Vocal-to-LRC Offset Scanner (instant exact sync at 0:00 even for 25s+ offset local LRCs!)
+    LaunchedEffect(safeTrackId, safeLrcText, isRadioStream) {
+        if (!isRadioStream && triLineBundle.parsed.isSynced && track != null) {
+            val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
+                context = context,
+                trackId = track.id,
+                uriString = track.uriString,
+                parsedLyrics = triLineBundle.parsed
+            )
+            if (scan != null && scan.isSignificantShift) {
+                playerVocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+                playerAutoVocalOffsetMs = scan.offsetMs
+            }
+        }
+    }
+
     LaunchedEffect(safeTrackId, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
         if (!triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
@@ -798,7 +815,7 @@ fun PlayerTabScreen(
             playerActiveLinePlan = plan
             playerVocalSnap = snap
             if (!isRadioStream) {
-                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-25_000L, 45_000L)
+                val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-30_000L, 45_000L)
                 val deltaOff = targetOff - playerAutoVocalOffsetMs
                 val nextOff = when {
                     kotlin.math.abs(deltaOff) >= 900L -> targetOff
@@ -994,11 +1011,13 @@ fun PlayerTabScreen(
 
         val playerScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
         val isTabletPlayer = playerScreenWidthDp >= 680
+        val useTabletSplitDeck = playerScreenWidthDp >= 780 && mode == "DECK" && !isBorderlessVideoPip
         val playerMaxContentWidth = when {
             isBorderlessVideoPip -> Dp.Unspecified
             !isTabletPlayer -> Dp.Unspecified
-            isFullScreenPanel -> 980.dp
-            else -> 680.dp
+            useTabletSplitDeck -> 1480.dp
+            isFullScreenPanel -> 1240.dp
+            else -> 760.dp
         }
 
         Column(
@@ -1017,7 +1036,7 @@ fun PlayerTabScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1080.dp) else Modifier)
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1480.dp) else Modifier)
                             .padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp, vertical = 8.dp)
                             .height(44.dp)
                             .pointerInput(Unit) {
@@ -1189,8 +1208,8 @@ fun PlayerTabScreen(
                 }
             }
 
-            // MAIN CONTENT AREA (Centered Studio Frame on Tablets & Foldables — 100% borderless in PiP!)
-            Column(
+            // MAIN CONTENT AREA (True Spotify/Apple-Music 2-Pane Split Stage on Tablets — 100% borderless in PiP!)
+            Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .then(if (playerMaxContentWidth != Dp.Unspecified) Modifier.widthIn(max = playerMaxContentWidth) else Modifier)
@@ -1199,6 +1218,12 @@ fun PlayerTabScreen(
                         if (mode == "LYRICS" || isBorderlessVideoPip) Modifier
                         else Modifier.padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp).padding(top = 4.dp)
                     ),
+                horizontalArrangement = Arrangement.spacedBy(if (useTabletSplitDeck) 22.dp else 0.dp)
+            ) {
+            Column(
+                modifier = Modifier
+                    .weight(if (useTabletSplitDeck) 0.48f else 1f)
+                    .fillMaxHeight(),
                 verticalArrangement = Arrangement.spacedBy(if (isBorderlessVideoPip) 0.dp else if (isDominantHeroStage) 7.dp else 9.dp)
             ) {
                 if (mode == "DECK" && !isBorderlessVideoPip) {
@@ -2027,12 +2052,51 @@ fun PlayerTabScreen(
                 }
             }
 
+            if (useTabletSplitDeck) {
+                PlayerTabletSidePanel(
+                    track = track,
+                    playback = playback,
+                    settings = settings,
+                    triLineBundle = triLineBundle,
+                    healedTranslations = healedTranslations,
+                    activeLyricIdx = activeLyricIdx,
+                    showTranslation = showTranslation,
+                    showPronunciation = showPronunciation,
+                    onSeekMs = onSeekMs,
+                    onSelectTrack = onSelectTrack,
+                    onOpenFullLyrics = {
+                        if (triLineBundle.items.isEmpty() && track != null) {
+                            onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, track.title, track.artist)
+                        }
+                        mode = "LYRICS"
+                    },
+                    onOpenManageQueue = { showQueueManageOverlay = true },
+                    onToggleTranslation = {
+                        val next = !showTranslation
+                        showTranslation = next
+                        if (next && !hasAnyLine3Translation && track != null) {
+                            lastRequestedTranslationTrackId = track.id
+                            onTranslateLyrics(targetLangCode)
+                        }
+                    },
+                    onKaraokeChange = onKaraokeChange,
+                    onSpeedChange = onSpeedChange,
+                    onFetchLyrics = { t -> onSelectLyricsProviderAndFetch(LyricsProvider.AUTO, t.title, t.artist) },
+                    modifier = Modifier
+                        .weight(0.52f)
+                        .fillMaxHeight()
+                        .padding(vertical = 4.dp)
+                )
+            }
+            }
+
             // 6. SOLID OPAQUE 5-ICON BOTTOM DOCK
             if (mode != "LYRICS") {
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(if (isFullScreenPanel) tokens.palette.surface else Color.Transparent)
+                        .background(if (isFullScreenPanel) tokens.palette.surface else Color.Transparent),
+                    horizontalAlignment = Alignment.CenterHorizontally
                 ) {
                     if (isFullScreenPanel) {
                         Box(
@@ -2045,6 +2109,7 @@ fun PlayerTabScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 560.dp) else Modifier)
                             .navigationBarsPadding()
                             .padding(horizontal = 20.dp, vertical = 8.dp)
                             .padding(end = 3.dp, bottom = 3.dp)
@@ -5132,6 +5197,445 @@ private fun PlayerDeckModePanel(
                 }
             }
         }
+        }
+    }
+}
+
+/**
+ * Apple Music / Spotify Style Live 2-Pane Right Studio Panel for Tablet Now Playing:
+ * Shows synchronized 3-Line Lyrics, Up Next Queue, and Hi-Res Audio & Studio Controls
+ * right beside the giant Album Cover / Spinning Vinyl stage!
+ */
+@Composable
+private fun PlayerTabletSidePanel(
+    track: TrackEntity?,
+    playback: PlaybackUiState,
+    settings: UserSettingsEntity,
+    triLineBundle: TriLineLyricsBundle,
+    healedTranslations: Map<Int, String>,
+    activeLyricIdx: Int,
+    showTranslation: Boolean,
+    showPronunciation: Boolean,
+    onSeekMs: (Long) -> Unit,
+    onSelectTrack: (TrackEntity) -> Unit,
+    onOpenFullLyrics: () -> Unit,
+    onOpenManageQueue: () -> Unit,
+    onToggleTranslation: () -> Unit,
+    onKaraokeChange: (Float) -> Unit,
+    onSpeedChange: (Float) -> Unit,
+    onFetchLyrics: (TrackEntity) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val tokens = LocalOrngTokens.current
+    var sideTab by remember { mutableIntStateOf(0) } // 0=LYRICS, 1=QUEUE, 2=AUDIO & INFO
+    val lyricsListState = rememberLazyListState()
+
+    LaunchedEffect(activeLyricIdx, sideTab, track?.id) {
+        if (sideTab == 0 && activeLyricIdx >= 0 && activeLyricIdx < triLineBundle.items.size) {
+            runCatching {
+                lyricsListState.animateScrollToItem(
+                    index = (activeLyricIdx - 1).coerceAtLeast(0),
+                    scrollOffset = 0
+                )
+            }
+        }
+    }
+
+    val panelShape = RoundedCornerShape(22.dp)
+    Box(modifier = modifier.padding(end = 5.dp, bottom = 5.dp)) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(panelShape)
+                .background(tokens.palette.ink)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .clip(panelShape)
+                .background(tokens.palette.surface)
+                .border(2.6.dp, tokens.palette.borderColor, panelShape)
+                .padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            // Top Apple Music / Spotify Style Split-Pane Tab Header
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(7.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                val tabs = listOf(
+                    Triple(0, "LYRICS", Color(0xFFCCFF00)),
+                    Triple(1, "UP NEXT (${playback.queue.size})", Color(0xFF7CD4FF)),
+                    Triple(2, "STUDIO", Color(0xFFFFD84D))
+                )
+                tabs.forEach { (idx, label, popColor) ->
+                    val sel = sideTab == idx
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) popColor else tokens.palette.surface2)
+                            .border(
+                                width = if (sel) 2.2.dp else 1.6.dp,
+                                color = if (sel) Color(0xFF111111) else tokens.palette.borderColor,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .bouncyClick { sideTab = idx }
+                            .padding(vertical = 8.dp, horizontal = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 9.5.sp
+                            ),
+                            color = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color(0xFFFF9DE2))
+                        .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                        .bouncyClick { onOpenFullLyrics() },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.OpenInFull,
+                        contentDescription = "Full Lyrics Stage",
+                        tint = Color(0xFF111111),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+
+            when (sideTab) {
+                0 -> {
+                    // LIVE 3-LINE SYNCED LYRICS PANE (Apple Music iPad split style!)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (showTranslation) Color(0xFF7CD4FF) else tokens.palette.surface2)
+                                .border(1.8.dp, if (showTranslation) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                .bouncyClick { onToggleTranslation() }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (showTranslation) "TRANSLATION ON" else "TRANSLATE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                color = if (showTranslation) Color(0xFF111111) else tokens.palette.ink
+                            )
+                        }
+                        val karaokeOn = settings.karaokeStrength > 0.1f
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (karaokeOn) Color(0xFFFF9DE2) else tokens.palette.surface2)
+                                .border(1.8.dp, if (karaokeOn) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(8.dp))
+                                .bouncyClick { onKaraokeChange(if (karaokeOn) 0f else 1f) }
+                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                        ) {
+                            Text(
+                                text = if (karaokeOn) "KARAOKE ON" else "KARAOKE",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                color = if (karaokeOn) Color(0xFF111111) else tokens.palette.ink
+                            )
+                        }
+                        Spacer(Modifier.weight(1f))
+                        if (triLineBundle.parsed.isSynced) {
+                            OrngPillBadge(text = "SYNCED", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                        }
+                    }
+
+                    if (triLineBundle.items.isEmpty()) {
+                        Box(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(tokens.palette.surface2)
+                                .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(16.dp))
+                                .padding(20.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                verticalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                BounzeMascotCanvas(
+                                    mood = BounzyMood.HAPPY_BOUNCE,
+                                    accentColor = Color(0xFFCCFF00),
+                                    secondaryColor = Color(0xFFFF9DE2),
+                                    stableBodyColor = true,
+                                    modifier = Modifier.size(72.dp)
+                                )
+                                Text(
+                                    text = "NO LYRICS LOADED YET",
+                                    style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                    color = tokens.palette.ink
+                                )
+                                if (track != null) {
+                                    BrutalMechanicalButton(
+                                        onClick = { onFetchLyrics(track) },
+                                        containerColor = Color(0xFFCCFF00),
+                                        contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = "FETCH SYNCED LYRICS",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    } else {
+                        LazyColumn(
+                            state = lyricsListState,
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            contentPadding = PaddingValues(vertical = 8.dp)
+                        ) {
+                            itemsIndexed(triLineBundle.items, key = { i, item -> "tab_lyr_${i}_${item.timestampMs}" }) { idx, item ->
+                                val isActive = idx == activeLyricIdx
+                                val isPast = activeLyricIdx >= 0 && idx < activeLyricIdx
+                                val line3 = item.line3Translation.ifBlank { healedTranslations[item.index].orEmpty() }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isActive) Color(0xFF111111)
+                                            else tokens.palette.surface2.copy(alpha = if (isPast) 0.55f else 0.90f)
+                                        )
+                                        .border(
+                                            width = if (isActive) 2.4.dp else 1.4.dp,
+                                            color = if (isActive) Color(0xFFCCFF00) else tokens.palette.borderColor.copy(alpha = 0.5f),
+                                            shape = RoundedCornerShape(14.dp)
+                                        )
+                                        .bouncyClick {
+                                            if (triLineBundle.parsed.isSynced && item.timestampMs >= 0L) {
+                                                onSeekMs(item.timestampMs)
+                                            }
+                                        }
+                                        .padding(horizontal = 14.dp, vertical = if (isActive) 13.dp else 9.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
+                                ) {
+                                    Text(
+                                        text = item.line1Original,
+                                        style = (if (isActive) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge).copy(
+                                            fontFamily = if (isActive) tokens.displayFont else tokens.bodyFont,
+                                            fontWeight = FontWeight.Black,
+                                            lineHeight = if (isActive) 25.sp else 21.sp
+                                        ),
+                                        color = when {
+                                            isActive -> Color(0xFFCCFF00)
+                                            isPast -> tokens.palette.inkMuted
+                                            else -> tokens.palette.ink
+                                        }
+                                    )
+                                    if (showPronunciation && item.line2Pronunciation.isNotBlank()) {
+                                        Text(
+                                            text = item.line2Pronunciation,
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.SemiBold),
+                                            color = if (isActive) Color(0xFF7CD4FF) else tokens.palette.inkMuted
+                                        )
+                                    }
+                                    if (showTranslation && line3.isNotBlank()) {
+                                        Text(
+                                            text = line3,
+                                            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = if (isActive) Color(0xFFFFFBF0) else tokens.palette.ink.copy(alpha = 0.80f)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                1 -> {
+                    // UP NEXT INTERACTIVE QUEUE PANE
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "PLAYING QUEUE (${playback.queue.size} TRACKS)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.inkMuted
+                        )
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(Color(0xFFFFD84D))
+                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                .bouncyClick { onOpenManageQueue() }
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(
+                                text = "MANAGE ▸",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                color = Color(0xFF111111)
+                            )
+                        }
+                    }
+                    LazyColumn(
+                        modifier = Modifier.weight(1f).fillMaxWidth(),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        itemsIndexed(playback.queue, key = { i, q -> "tab_q_${i}_${q.id}" }) { idx, qTrack ->
+                            val isNow = qTrack.id == track?.id
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (isNow) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                    .border(
+                                        width = if (isNow) 2.2.dp else 1.6.dp,
+                                        color = if (isNow) Color(0xFF111111) else tokens.palette.borderColor,
+                                        shape = RoundedCornerShape(12.dp)
+                                    )
+                                    .bouncyClick { onSelectTrack(qTrack) }
+                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Text(
+                                    text = String.format(Locale.US, "%02d", idx + 1),
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = if (isNow) Color(0xFF111111) else tokens.palette.inkMuted
+                                )
+                                GenerativeAlbumCover(track = qTrack, size = 40.dp, cornerRadius = 8.dp)
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = qTrack.title,
+                                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                                        color = if (isNow) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = qTrack.artist,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isNow) Color(0xFF282433) else tokens.palette.inkMuted,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isNow) {
+                                    OrngPillBadge(text = "PLAYING", bgColor = Color(0xFF111111), contentColor = Color(0xFFCCFF00), useMono = true)
+                                }
+                            }
+                        }
+                    }
+                }
+
+                else -> {
+                    // STUDIO & HI-RES AUDIO SIGNAL INFO PANE
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF111111))
+                                .border(2.2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = "HI-RES AUDIO SIGNAL PATH",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color(0xFFCCFF00)
+                            )
+                            Text(
+                                text = "${track?.codec?.uppercase(Locale.US) ?: "PCM"} · ${track?.bitDepth ?: 24}-BIT · ${(track?.sampleRateHz ?: 48000) / 1000} kHz · ${track?.bitrateKbps ?: 320} kbps",
+                                style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                color = Color.White
+                            )
+                            Text(
+                                text = "ALBUM: ${track?.album?.ifBlank { "Single" } ?: "—"}  ·  ${track?.bpm ?: 110} BPM",
+                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                color = Color(0xFF7CD4FF)
+                            )
+                        }
+
+                        Text(
+                            text = "QUICK PLAYBACK SPEED",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.inkMuted
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0.8f to "0.8×", 1.0f to "1.0×", 1.15f to "1.15×", 1.3f to "1.3×").forEach { (spd, lbl) ->
+                                val active = kotlin.math.abs(settings.playbackSpeed - spd) < 0.04f
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                        .border(2.dp, if (active) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                        .bouncyClick { onSpeedChange(spd) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = if (active) Color(0xFF111111) else tokens.palette.ink
+                                    )
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "STUDIO VOCAL REMOVER (KARAOKE)",
+                            style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = tokens.palette.inkMuted
+                        )
+                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            listOf(0f to "OFF", 0.55f to "SOFT", 1.0f to "FULL KARAOKE").forEach { (kVal, lbl) ->
+                                val active = kotlin.math.abs(settings.karaokeStrength - kVal) < 0.15f
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) Color(0xFFFF9DE2) else tokens.palette.surface2)
+                                        .border(2.dp, if (active) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                        .bouncyClick { onKaraokeChange(kVal) }
+                                        .padding(vertical = 10.dp),
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Text(
+                                        text = lbl,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = if (active) Color(0xFF111111) else tokens.palette.ink
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }
