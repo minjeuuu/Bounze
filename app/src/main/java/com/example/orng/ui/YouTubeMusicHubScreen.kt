@@ -413,11 +413,10 @@ fun YouTubeMusicHubScreen(
                     }
                     "TRENDING" -> {
                         val rawVids = YouTubeMusicService.fetchNewMusicVideos().distinctBy { it.videoId }
-                        val officialOnly = OfficialVideoFilter.filterAndRankOfficialVideos(
+                        val officialOnly = OfficialVideoFilter.filterOfficialVideos(
                             items = rawVids,
-                            expectedArtist = "",
-                            maxResults = 30
-                        )
+                            expectedArtist = ""
+                        ).take(30)
                         items = (if (officialOnly.isNotEmpty()) officialOnly else rawVids).map { it.copy(isVideo = true) }
                     }
                     "RADIO" -> {
