@@ -23,7 +23,8 @@ data class LocalVocalOffsetScanResult(
     val confidence: Float,
     val zeroScore: Float,
     val peakScore: Float,
-    val isSignificantShift: Boolean
+    val isSignificantShift: Boolean,
+    val isConfirmedZeroLock: Boolean = false
 )
 
 /**
@@ -45,8 +46,8 @@ data class LocalVocalOffsetScanResult(
 object LocalTrackVocalOffsetScanner {
 
     private const val BUCKET_MS = 100L
-    private const val MAX_SCAN_DURATION_MS = 82_000L
-    private const val MIN_SCAN_DURATION_MS = 14_000L
+    private const val MAX_SCAN_DURATION_MS = 115_000L
+    private const val MIN_SCAN_DURATION_MS = 12_000L
     private const val MAX_CACHE_ENTRIES = 128
 
     private val resultCache = ConcurrentHashMap<String, LocalVocalOffsetScanResult>()
@@ -148,12 +149,15 @@ object LocalTrackVocalOffsetScanner {
             val bucketCounts = IntArray(totalBuckets)
 
             // 2nd-order Biquad Bandpass centered on human lead vocal formants (~1150 Hz, Q = 0.72 -> ~340–3200 Hz)
+            // IMPORTANT: Always design biquad at the EXACT decimated sample rate (sampleRate / stride) so the vocal band never shifts 2x!
             var b0 = 0.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
+            var decStride = if (sampleRate >= 40_000) 2 else 1
             fun configureBiquad(sr: Int) {
-                val safeSr = sr.coerceIn(8_000, 192_000).toDouble()
-                val f0 = 1150.0.coerceAtMost(safeSr * 0.35)
+                decStride = if (sr >= 40_000) 2 else 1
+                val effSr = (sr.coerceIn(8_000, 192_000) / decStride).toDouble()
+                val f0 = 1150.0.coerceAtMost(effSr * 0.35)
                 val q = 0.72
-                val w0 = 2.0 * PI * f0 / safeSr
+                val w0 = 2.0 * PI * f0 / effSr
                 val alpha = sin(w0) / (2.0 * q)
                 val a0 = 1.0 + alpha
                 b0 = alpha / a0
@@ -173,7 +177,7 @@ object LocalTrackVocalOffsetScanner {
             var outputDone = false
             var decodedFrameIndex = 0L
             var idleSpins = 0
-            val maxWallDeadline = System.currentTimeMillis() + 2_200L // Hard 2.2s ceiling so it's always ultra-snappy!
+            val maxWallDeadline = System.currentTimeMillis() + 3_600L
 
             while (!outputDone && System.currentTimeMillis() < maxWallDeadline) {
                 if (!inputDone) {
@@ -225,14 +229,25 @@ object LocalTrackVocalOffsetScanner {
                                 (decodedFrameIndex * 1000L) / sampleRate.coerceAtLeast(8_000)
                             }
 
-                            // Decimate by 2 for 2x decoding throughput (~22kHz effective sample rate — way above 3.1kHz vocal band!)
-                            val stride = if (sampleRate >= 32_000) 2 else 1
+                            // Anti-aliased 2x boxcar decimation matched cleanly to decStride's biquad rate!
+                            val stride = decStride
                             var f = 0
                             while (f < frames) {
                                 val pos = f * ch
                                 val mid: Double
                                 val side: Double
-                                if (ch >= 2 && pos + 1 < totalShorts) {
+                                if (stride == 2 && f + 1 < frames) {
+                                    val pos2 = (f + 1) * ch
+                                    if (ch >= 2 && pos2 + 1 < totalShorts) {
+                                        val l = (shortBuf.get(pos) + shortBuf.get(pos2)) / 65536.0
+                                        val r = (shortBuf.get(pos + 1) + shortBuf.get(pos2 + 1)) / 65536.0
+                                        mid = (l + r) * 0.5
+                                        side = (l - r) * 0.5
+                                    } else {
+                                        mid = (shortBuf.get(pos) + shortBuf.get(pos2)) / 65536.0
+                                        side = 0.0
+                                    }
+                                } else if (ch >= 2 && pos + 1 < totalShorts) {
                                     val l = shortBuf.get(pos) / 32768.0
                                     val r = shortBuf.get(pos + 1) / 32768.0
                                     mid = (l + r) * 0.5
@@ -395,11 +410,38 @@ object LocalTrackVocalOffsetScanner {
         }
 
         val totalLags = maxLagBuckets - minLagBuckets + 1
+        // Detect first genuine sustained vocal onset bucket in audio to break repeated-chorus ties cleanly!
+        var firstAudioVocalBucket = -1
+        var runSustained = 0
+        for (i in 0 until audLen) {
+            if (acoustic.vocal[i] >= 0.34f) {
+                runSustained++
+                if (runSustained >= 4) {
+                    firstAudioVocalBucket = (i - 3).coerceAtLeast(0)
+                    break
+                }
+            } else {
+                runSustained = 0
+            }
+        }
+        val firstLyricBucket = parsedLyrics.lines.firstOrNull { line ->
+            val t = line.text.trim()
+            t.isNotEmpty() && t != "♪" && !t.startsWith("[")
+        }?.let { (it.timestampMs / BUCKET_MS).toInt() } ?: -1
+
         val scores = FloatArray(totalLags) { -1f }
         var bestIdx = -1
         var bestScore = -1f
         for (lag in minLagBuckets..maxLagBuckets) {
-            val sc = scoreLag(lag)
+            var sc = scoreLag(lag)
+            // First-vocal-entry alignment tie-breaker rewards lags whose first sung phrase lands right on LRC line 1!
+            if (sc > 0.12f && firstAudioVocalBucket >= 0 && firstLyricBucket >= 0) {
+                val predictedFirstLyric = firstAudioVocalBucket + embeddedBuckets + lag
+                val entryErrBuckets = abs(predictedFirstLyric - firstLyricBucket)
+                if (entryErrBuckets <= 6) {
+                    sc += (1f - entryErrBuckets / 7f) * 0.055f
+                }
+            }
             val idx = lag - minLagBuckets
             scores[idx] = sc
             if (sc > bestScore) {
@@ -407,7 +449,7 @@ object LocalTrackVocalOffsetScanner {
                 bestIdx = idx
             }
         }
-        if (bestIdx < 0 || bestScore < 0.26f) return null
+        if (bestIdx < 0 || bestScore < 0.22f) return null
 
         val zeroIdx = (0 - minLagBuckets).coerceIn(0, scores.lastIndex)
         val zeroScore = scores[zeroIdx]
@@ -436,22 +478,24 @@ object LocalTrackVocalOffsetScanner {
         }
         val exactOffsetMs = (refinedLagBuckets * BUCKET_MS).toLong().coerceIn(-30_000L, 45_000L)
 
-        // Strict acceptance:
-        // - If LRC is already well-synced (within ±220ms and zeroScore is strong), return 0ms lock!
-        // - If LRC is genuinely offset, require unmistakable global dominance over BOTH zero-lag and competing peaks!
-        val isSignificant = abs(exactOffsetMs) >= 240L &&
-            bestScore >= 0.34f &&
-            peakMargin >= 0.055f &&
-            gainOverZero >= 0.075f
+        // Two clean outcomes:
+        // 1. Significant genuine shift: locks instantly at 0:00 (handles repetitive songs cleanly via first-vocal tie-breaker!).
+        // 2. Confirmed 0ms lock: local LRC is already accurate -> lock to 0ms so real-time heuristics NEVER falsely drift it!
+        val isSignificant = abs(exactOffsetMs) >= 220L &&
+            bestScore >= 0.28f &&
+            gainOverZero >= 0.065f &&
+            (peakMargin >= 0.032f || gainOverZero >= 0.14f)
 
+        val isConfirmedZero = !isSignificant && zeroScore >= 0.24f && gainOverZero < 0.065f
         val finalOffsetMs = if (isSignificant) exactOffsetMs else 0L
-        val confidence = ((bestScore - 0.18f) * 1.45f + peakMargin * 1.6f).coerceIn(0f, 1f)
+        val confidence = ((bestScore - 0.16f) * 1.55f + peakMargin * 1.6f).coerceIn(0f, 1f)
         return LocalVocalOffsetScanResult(
             offsetMs = finalOffsetMs,
             confidence = confidence,
             zeroScore = zeroScore,
             peakScore = bestScore,
-            isSignificantShift = isSignificant
+            isSignificantShift = isSignificant,
+            isConfirmedZeroLock = isConfirmedZero
         )
     }
 }

@@ -976,7 +976,8 @@ fun SearchTabScreen(
                                 accentColor = Color(0xFF7CD4FF),
                                 secondaryColor = Color(0xFFFF9DE2),
                                 forceLightRim = tokens.palette.isDark,
-                                modifier = Modifier.size(46.dp)
+                                stableBodyColor = true,
+                                modifier = Modifier.size(48.dp)
                             )
                         }
                         Row(
@@ -1920,7 +1921,14 @@ fun SearchTabScreen(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(14.dp)
                             ) {
-                                NeoBrutalWinkingMascot(size = 68.dp, isWinking = true, beatPulse = 0.25f)
+                                BounzeMascotCanvas(
+                                    mood = BounzyMood.SEARCH_DETECTIVE,
+                                    accentColor = Color(0xFF7CD4FF),
+                                    secondaryColor = Color(0xFFFF9DE2),
+                                    forceLightRim = tokens.palette.isDark,
+                                    stableBodyColor = true,
+                                    modifier = Modifier.size(72.dp)
+                                )
                                 Column(
                                     modifier = Modifier.weight(1f),
                                     verticalArrangement = Arrangement.spacedBy(6.dp)

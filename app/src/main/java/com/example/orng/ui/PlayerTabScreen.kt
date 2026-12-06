@@ -80,6 +80,7 @@ import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDownload
 import androidx.compose.material.icons.rounded.ContentCut
@@ -90,6 +91,7 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.Headphones
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
@@ -113,6 +115,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.RepeatOne
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.SkipPrevious
@@ -410,6 +413,7 @@ fun PlayerTabScreen(
     onToggleDarkMode: (() -> Unit)? = null,
     onOpenSongDetector: () -> Unit = {},
     onOpenFullScreenVisualizer: () -> Unit = {},
+    onOpenParty: () -> Unit = {},
     onSetAppWideVisualizer: (Boolean) -> Unit = {},
     onSetAppWideVisualizerOpacity: (Float) -> Unit = {},
     isInPipMode: Boolean = false,
@@ -705,16 +709,17 @@ fun PlayerTabScreen(
     val latestRadioClockMs by rememberUpdatedState(radioLiveClockMs)
     val latestRadioLocked by rememberUpdatedState(radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L))
 
-    // Pre-playback Full-Track Local Audio Vocal-to-LRC Offset Scanner (instant exact sync at 0:00 even for 25s+ offset local LRCs!)
-    LaunchedEffect(safeTrackId, safeLrcText, isRadioStream) {
-        if (!isRadioStream && triLineBundle.parsed.isSynced && track != null) {
+    // Pre-playback Full-Track Local Audio Vocal-to-LRC Offset Scanner (instant exact sync at 0:00 even for 25s+ offset local LRCs,
+    // AND confirms 0ms lock on already-accurate local LRCs so real-time heuristics never falsely drift them!)
+    LaunchedEffect(safeTrackId, safeLrcText, isRadioStream, videoSessionActive) {
+        if (!isRadioStream && !videoSessionActive && triLineBundle.parsed.isSynced && track != null) {
             val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
                 context = context,
                 trackId = track.id,
                 uriString = track.uriString,
                 parsedLyrics = triLineBundle.parsed
             )
-            if (scan != null && scan.isSignificantShift) {
+            if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
                 playerVocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
                 playerAutoVocalOffsetMs = scan.offsetMs
             }
@@ -2347,6 +2352,7 @@ fun PlayerTabScreen(
             onToggleDislike = onToggleDislike,
             onOpenSongDetector = onOpenSongDetector,
             onOpenFullScreenVisualizer = onOpenFullScreenVisualizer,
+            onOpenParty = onOpenParty,
             onOpenCastPicker = { showCastPickerSheet = true },
             onOpenAddPlaylist = { showAddPlaylistDialog = true },
             onSetMode = { mode = it },
@@ -3218,6 +3224,7 @@ private fun PlayerTrackMenuBottomSheet(
     onToggleDislike: (String) -> Unit,
     onOpenSongDetector: () -> Unit,
     onOpenFullScreenVisualizer: () -> Unit,
+    onOpenParty: () -> Unit,
     onOpenCastPicker: () -> Unit,
     onOpenAddPlaylist: () -> Unit,
     onSetMode: (String) -> Unit,
@@ -3238,6 +3245,7 @@ private fun PlayerTrackMenuBottomSheet(
 ) {
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
+    val shareTrackWithLrc = LocalShareTrackWithLrc.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -3290,13 +3298,38 @@ private fun PlayerTrackMenuBottomSheet(
                         PowerampMenuTile(Icons.Rounded.Radio, "Radio Mix", { onDismiss(); onStartTrackRadio(track) }, Modifier.weight(1f))
                         PowerampMenuTile(Icons.Rounded.DeleteOutline, "Delete", { onDismiss(); onOpenDeleteConfirm() }, Modifier.weight(1f))
                     }
-                    val rows = listOf(
-                        Triple(Icons.Rounded.Lyrics, "Lyrics") { onDismiss(); onSetMode("LYRICS") } to Triple(Icons.Rounded.Edit, "Edit Tags") { onDismiss(); onEditTags(track) },
-                        Triple(Icons.Rounded.Download, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) } to Triple(Icons.Rounded.OndemandVideo, "Save Video") { onDismiss(); onDownloadCurrentTrack(true) },
-                        Triple(Icons.Rounded.QueueMusic, "Manage Queue") { onDismiss(); onOpenQueueManage() } to Triple(Icons.Rounded.BookmarkAdd, "Bookmark ($bookmarksCount)") { onDismiss(); onOpenBookmark() },
-                        Triple(Icons.Rounded.ContentCut, "Trim WAV") { onDismiss(); onOpenTrimmer() } to Triple(Icons.Rounded.Palette, "Seekbars") { onDismiss(); onOpenSkinPicker() },
-                        Triple(Icons.Rounded.AutoAwesome, "Export Lab") { onDismiss(); onOpenCreativeStudio() } to Triple(Icons.Rounded.Tune, "10-Band EQ") { onDismiss(); onCollapse(); onOpenFullDsp() }
-                    )
+                    val rows = buildList {
+                        add(
+                            Triple(Icons.Rounded.Groups, "BOUNZE! Party") { onDismiss(); onCollapse(); onOpenParty() } to
+                                Triple(Icons.Rounded.Lyrics, "Lyrics") { onDismiss(); onSetMode("LYRICS") }
+                        )
+                        if (track.isLocalFile && shareTrackWithLrc != null) {
+                            add(
+                                Triple(Icons.Rounded.Share, "Share File + LRC") { onDismiss(); shareTrackWithLrc(track, false) } to
+                                    Triple(Icons.Rounded.CloudDownload, "Share .bounzepack") { onDismiss(); shareTrackWithLrc(track, true) }
+                            )
+                        }
+                        add(
+                            Triple(Icons.Rounded.Edit, "Edit Tags") { onDismiss(); onEditTags(track) } to
+                                Triple(Icons.Rounded.Download, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) }
+                        )
+                        add(
+                            Triple(Icons.Rounded.OndemandVideo, "Save Video") { onDismiss(); onDownloadCurrentTrack(true) } to
+                                Triple(Icons.Rounded.QueueMusic, "Manage Queue") { onDismiss(); onOpenQueueManage() }
+                        )
+                        add(
+                            Triple(Icons.Rounded.BookmarkAdd, "Bookmark ($bookmarksCount)") { onDismiss(); onOpenBookmark() } to
+                                Triple(Icons.Rounded.ContentCut, "Trim WAV") { onDismiss(); onOpenTrimmer() }
+                        )
+                        add(
+                            Triple(Icons.Rounded.Palette, "Seekbars") { onDismiss(); onOpenSkinPicker() } to
+                                Triple(Icons.Rounded.AutoAwesome, "Export Lab") { onDismiss(); onOpenCreativeStudio() }
+                        )
+                        add(
+                            Triple(Icons.Rounded.Tune, "10-Band EQ") { onDismiss(); onCollapse(); onOpenFullDsp() } to
+                                Triple(Icons.Rounded.Info, "Track Info") { onDismiss(); onSetMode("INFO") }
+                        )
+                    }
                     rows.forEach { (left, right) ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             PowerampMenuRowTile(left.first, left.second, left.third, Modifier.weight(1f))
@@ -5487,11 +5520,22 @@ private fun PlayerTabletSidePanel(
                                 .bouncyClick { onOpenManageQueue() }
                                 .padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
-                            Text(
-                                text = "MANAGE ▸",
-                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
-                                color = Color(0xFF111111)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "MANAGE",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 10.sp),
+                                    color = Color(0xFF111111)
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ChevronRight,
+                                    contentDescription = null,
+                                    tint = Color(0xFF111111),
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
                         }
                     }
                     LazyColumn(

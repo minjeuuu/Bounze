@@ -103,6 +103,26 @@
                     android:pathPrefix="/callback" />
             </intent-filter>
 
+            <!-- BOUNZE! Party Live Jam Deep Link (bounze://party/CODE?host=IP:PORT) -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="bounze"
+                    android:host="party" />
+            </intent-filter>
+
+            <!-- Import shared .bounzepack (Track + Synced LRC Bundle) directly in BOUNZE! -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="file" />
+                <data android:scheme="content" />
+                <data android:mimeType="application/octet-stream" />
+            </intent-filter>
+
             <!-- Legacy & Alternate OAuth Deep Link Callbacks -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />

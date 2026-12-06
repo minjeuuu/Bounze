@@ -42,6 +42,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.ChevronRight
+import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -2878,14 +2881,27 @@ fun BounzeCoachMarkOverlay(
                                 }
                                 .padding(horizontal = 14.dp, vertical = 8.dp)
                         ) {
-                            Text(
-                                text = if (isLast) "GOT IT!" else "NEXT ▸",
-                                style = MaterialTheme.typography.labelMedium.copy(
-                                    fontFamily = tokens.monoFont,
-                                    fontWeight = FontWeight.Black
-                                ),
-                                color = Color(0xFF111111)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = if (isLast) "GOT IT!" else "NEXT",
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black
+                                    ),
+                                    color = Color(0xFF111111)
+                                )
+                                if (!isLast) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ChevronRight,
+                                        contentDescription = null,
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
                         }
                     }
                 }

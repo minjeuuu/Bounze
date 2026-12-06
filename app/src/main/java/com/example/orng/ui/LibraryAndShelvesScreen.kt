@@ -110,6 +110,7 @@ import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.PlaylistAdd
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Shuffle
 import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Star
@@ -5279,26 +5280,39 @@ internal fun TrackRowCard(
                         .height(2.4.dp)
                         .background(Color(0xFF111111))
                 )
+                val shareTrackWithLrc = LocalShareTrackWithLrc.current
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    listOf(
-                        Triple("Play Next in Queue", Icons.Rounded.PlaylistAdd, Color(0xFFCCFF00)) to { menuOpen = false; onPlayNext() },
-                        Triple("Add to End of Queue", Icons.Rounded.QueueMusic, Color(0xFF7CD4FF)) to { menuOpen = false; onAddToQueue() },
-                        Triple(
-                            if (track.isFavorite) "Remove from Favorites" else "Add to Favorites",
-                            if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
-                            Color(0xFFFF9DE2)
-                        ) to { menuOpen = false; onToggleFavorite() },
-                        Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.FolderOpen, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() },
-                        Triple("Delete Track from Library", Icons.Rounded.Delete, Color(0xFFFF6B6B)) to {
+                    buildList {
+                        add(Triple("Play Next in Queue", Icons.Rounded.PlaylistAdd, Color(0xFFCCFF00)) to { menuOpen = false; onPlayNext() })
+                        add(Triple("Add to End of Queue", Icons.Rounded.QueueMusic, Color(0xFF7CD4FF)) to { menuOpen = false; onAddToQueue() })
+                        if (track.isLocalFile && shareTrackWithLrc != null) {
+                            add(Triple("Share Audio File + Synced LRC", Icons.Rounded.Share, Color(0xFF8CFF9B)) to {
+                                menuOpen = false
+                                shareTrackWithLrc(track, false)
+                            })
+                            add(Triple("Share Portable .bounzepack", Icons.Rounded.Folder, Color(0xFFC7B8FF)) to {
+                                menuOpen = false
+                                shareTrackWithLrc(track, true)
+                            })
+                        }
+                        add(
+                            Triple(
+                                if (track.isFavorite) "Remove from Favorites" else "Add to Favorites",
+                                if (track.isFavorite) Icons.Rounded.Favorite else Icons.Rounded.FavoriteBorder,
+                                Color(0xFFFF9DE2)
+                            ) to { menuOpen = false; onToggleFavorite() }
+                        )
+                        add(Triple("Edit Tags, Credits & Cover Art", Icons.Rounded.FolderOpen, Color(0xFFFFD84D)) to { menuOpen = false; onEditTags() })
+                        add(Triple("Delete Track from Library", Icons.Rounded.Delete, Color(0xFFFF6B6B)) to {
                             menuOpen = false
                             confirmDelete = true
-                        }
-                    ).forEach { (spec, action) ->
+                        })
+                    }.forEach { (spec, action) ->
                         val (label, icon, badgeBg) = spec
                         BrutalMechanicalButton(
                             onClick = action,

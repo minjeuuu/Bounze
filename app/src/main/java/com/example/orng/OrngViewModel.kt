@@ -3261,7 +3261,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun nudgeLyricsOffset(trackId: String, deltaMs: Long) {
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(trackId) ?: return@launch
-            val next = (existing.offsetMs + deltaMs).coerceIn(-5000L, 5000L)
+            val next = (existing.offsetMs + deltaMs).coerceIn(-45_000L, 45_000L)
             db.lyricsDao().upsertLyrics(existing.copy(offsetMs = next))
         }
     }
@@ -3269,7 +3269,202 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     fun setLyricsOffsetMs(trackId: String, offsetMs: Long) {
         viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(trackId) ?: return@launch
-            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = offsetMs.coerceIn(-5000L, 5000L)))
+            db.lyricsDao().upsertLyrics(existing.copy(offsetMs = offsetMs.coerceIn(-45_000L, 45_000L)))
+        }
+    }
+
+    fun shareLocalTrackWithLrc(track: TrackEntity, asBounzePack: Boolean = false) {
+        viewModelScope.launch {
+            val lyricsEnt = db.lyricsDao().getLyricsForTrack(track.id)
+            val result = if (asBounzePack) {
+                com.example.orng.system.LocalTrackLrcSharer.sharePortableBounzePack(
+                    context = context,
+                    track = track,
+                    lrcText = lyricsEnt?.lrcText,
+                    translationText = lyricsEnt?.translationText,
+                    offsetMs = lyricsEnt?.offsetMs ?: 0L
+                )
+            } else {
+                com.example.orng.system.LocalTrackLrcSharer.shareTrackAndLrcFiles(
+                    context = context,
+                    track = track,
+                    lrcText = lyricsEnt?.lrcText,
+                    offsetMs = lyricsEnt?.offsetMs ?: 0L
+                )
+            }
+            result.onSuccess { msg -> showToast(msg) }
+                .onFailure { err -> showToast(err.message ?: "Could not share local track") }
+        }
+    }
+
+    fun importReceivedBounzePack(
+        pack: com.example.orng.system.ImportedBounzePack,
+        playImmediately: Boolean = true
+    ) {
+        viewModelScope.launch {
+            val durationMs = kotlinx.coroutines.withContext(Dispatchers.IO) {
+                runCatching {
+                    val mmr = android.media.MediaMetadataRetriever()
+                    try {
+                        mmr.setDataSource(context, Uri.parse(pack.audioUri))
+                        mmr.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+                    } finally {
+                        runCatching { mmr.release() }
+                    }
+                }.getOrDefault(0L)
+            }
+            val cleanId = "drop_${java.util.UUID.randomUUID().toString().take(10)}"
+            val ext = pack.audioUri.substringAfterLast('.', "mp3").take(4).uppercase()
+            val track = TrackEntity(
+                id = cleanId,
+                uriString = pack.audioUri,
+                title = pack.title.ifBlank { "Shared Track" },
+                artist = pack.artist.ifBlank { "BOUNZE! Drop" },
+                album = pack.album.ifBlank { "BOUNZE! Drop" },
+                durationMs = durationMs,
+                codec = ext.ifBlank { "MP3" },
+                sampleRateHz = 48000,
+                bitDepth = 16,
+                bitrateKbps = 320,
+                folderLabel = "BOUNZE! Drops"
+            )
+            db.trackDao().upsertTrack(track)
+            if (pack.lrcText.isNotBlank()) {
+                db.lyricsDao().upsertLyrics(
+                    LyricsEntity(
+                        trackId = cleanId,
+                        lrcText = pack.lrcText,
+                        isEnhanced = pack.lrcText.contains("<"),
+                        offsetMs = pack.offsetMs,
+                        translationText = pack.translationText
+                    )
+                )
+            }
+            showToast(
+                if (pack.lrcText.isNotBlank()) "Saved ${track.title} + synced LRC!"
+                else "Saved ${track.title} to Library!"
+            )
+            if (playImmediately) {
+                playTrack(track, listOf(track))
+            }
+        }
+    }
+
+    private var lastSyncedPartyTrackKey: String = ""
+
+    fun syncGuestPartyPlayback(
+        nowPlaying: com.example.orng.party.BounzePartyNowPlaying,
+        streamUrl: String?,
+        lrcText: String?,
+        targetPosMs: Long
+    ) {
+        viewModelScope.launch {
+            val key = "${nowPlaying.trackId}|${nowPlaying.youtubeVideoId}|${streamUrl.orEmpty()}"
+            val cur = _playback.value.currentTrack
+            val isSameTrack = key == lastSyncedPartyTrackKey && cur != null
+            if (!isSameTrack) {
+                lastSyncedPartyTrackKey = key
+                when {
+                    nowPlaying.youtubeVideoId.length == 11 -> {
+                        val ytItem = YtMusicItem(
+                            videoId = nowPlaying.youtubeVideoId,
+                            title = nowPlaying.title.ifBlank { "BOUNZE! Party Track" },
+                            artist = nowPlaying.artist.ifBlank { "Party Host" },
+                            album = nowPlaying.album,
+                            durationText = "",
+                            durationMs = nowPlaying.durationMs,
+                            thumbnailUrl = nowPlaying.artUri,
+                            isVideo = false
+                        )
+                        playYouTubeMusicItem(ytItem, openVideo = false) { _ ->
+                            if (targetPosMs > 1200L) seekTo(targetPosMs)
+                        }
+                    }
+                    !streamUrl.isNullOrBlank() -> {
+                        val partyTrackId = "party_${nowPlaying.trackId.ifBlank { "live" }}"
+                        val partyTrack = TrackEntity(
+                            id = partyTrackId,
+                            uriString = streamUrl,
+                            title = nowPlaying.title.ifBlank { "BOUNZE! Party Live" },
+                            artist = nowPlaying.artist.ifBlank { "Party Host" },
+                            album = nowPlaying.album.ifBlank { "BOUNZE! Party" },
+                            durationMs = nowPlaying.durationMs,
+                            codec = nowPlaying.audioExt.uppercase().ifBlank { "STREAM" },
+                            sampleRateHz = 48000,
+                            bitDepth = 16,
+                            bitrateKbps = 320,
+                            artUri = nowPlaying.artUri.ifBlank { null },
+                            folderLabel = "BOUNZE! Party"
+                        )
+                        if (!lrcText.isNullOrBlank()) {
+                            db.lyricsDao().upsertLyrics(
+                                LyricsEntity(
+                                    trackId = partyTrackId,
+                                    lrcText = lrcText,
+                                    isEnhanced = lrcText.contains("<"),
+                                    offsetMs = nowPlaying.lrcOffsetMs,
+                                    translationText = ""
+                                )
+                            )
+                        }
+                        playTrack(partyTrack, listOf(partyTrack))
+                        if (targetPosMs > 1200L) {
+                            kotlinx.coroutines.delay(450L)
+                            seekTo(targetPosMs)
+                        }
+                    }
+                }
+            } else {
+                // Keep playback state and position tight with the host!
+                val curPlaying = _playback.value.isPlaying
+                if (nowPlaying.isPlaying != curPlaying) {
+                    togglePlayPause()
+                }
+                val drift = kotlin.math.abs(_playback.value.positionMs - targetPosMs)
+                if (nowPlaying.durationMs > 0L && drift > 1100L) {
+                    seekTo(targetPosMs.coerceIn(0L, nowPlaying.durationMs))
+                }
+                if (!lrcText.isNullOrBlank() && cur != null) {
+                    val existing = db.lyricsDao().getLyricsForTrack(cur.id)
+                    if (existing == null || existing.lrcText != lrcText || existing.offsetMs != nowPlaying.lrcOffsetMs) {
+                        db.lyricsDao().upsertLyrics(
+                            LyricsEntity(
+                                trackId = cur.id,
+                                lrcText = lrcText,
+                                isEnhanced = lrcText.contains("<"),
+                                offsetMs = nowPlaying.lrcOffsetMs,
+                                translationText = existing?.translationText ?: ""
+                            )
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    fun enqueuePartyItem(item: com.example.orng.party.BounzePartyQueueItem) {
+        viewModelScope.launch {
+            val existing = tracks.value.firstOrNull {
+                it.title.equals(item.title, ignoreCase = true) &&
+                    it.artist.equals(item.artist, ignoreCase = true)
+            }
+            if (existing != null) {
+                addToQueue(existing)
+                showToast("${item.addedBy} queued ${existing.title}!")
+            } else if (item.youtubeVideoId.length == 11) {
+                val ytTrack = TrackEntity(
+                    id = "yt_${item.youtubeVideoId}",
+                    uriString = "https://www.youtube.com/watch?v=${item.youtubeVideoId}",
+                    title = item.title,
+                    artist = item.artist,
+                    album = item.album,
+                    durationMs = item.durationMs,
+                    artUri = item.artUri.ifBlank { null },
+                    folderLabel = "YouTube Stream"
+                )
+                addToQueue(ytTrack)
+                showToast("${item.addedBy} queued ${ytTrack.title}!")
+            }
         }
     }
 

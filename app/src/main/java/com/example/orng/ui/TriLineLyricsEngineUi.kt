@@ -546,14 +546,15 @@ fun TriLineKaraokeLyricsStage(
         )
     }
 
-    // Live Voice-Synced Syllable & Word Tracker (locks onto singing formants + auto-drift ±3,500ms)
+    // Live Voice-Synced Syllable & Word Tracker (full-range acoustic alignment + center-vocal tracking)
     val activeLineEntity = bundle.parsed.lines.getOrNull(activeIdx)
     val activeNextStartMs = bundle.items.getOrNull(activeIdx)?.endTimestampMs ?: (effectivePosMs + 4_000L)
+    val baseTrackPosMs = (positionMs + latencyPreset.leadMs + offsetMs + bundle.parsed.embeddedOffsetMs).coerceAtLeast(0L)
     val (activePlan, vocalSnap) = rememberLiveVocalSyncState(
         activeLineIndex = activeIdx,
         activeLine = activeLineEntity,
         nextLineStartMs = activeNextStartMs,
-        positionMs = (positionMs + latencyPreset.leadMs + offsetMs).coerceAtLeast(0L),
+        positionMs = baseTrackPosMs,
         isPlaying = isPlaying,
         voiceSyncEnabled = voiceSyncEnabled,
         parsedLyrics = bundle.parsed
@@ -561,7 +562,7 @@ fun TriLineKaraokeLyricsStage(
 
     LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, voiceSyncEnabled) {
         if (voiceSyncEnabled) {
-            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-15_000L, 20_000L)
+            autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-30_000L, 45_000L)
         } else {
             autoDriftCarryMs = 0L
         }

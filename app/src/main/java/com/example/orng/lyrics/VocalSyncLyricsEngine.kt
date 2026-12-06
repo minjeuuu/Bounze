@@ -66,7 +66,9 @@ data class VocalAcousticFeatures(
     val sibilantFlux: Float = 0f,
     val energyDerivative: Float = 0f,
     val isPercussionDominant: Boolean = false,
-    val hasValidSignal: Boolean = false
+    val hasValidSignal: Boolean = false,
+    val centerVocalEnergy: Float = -1f,
+    val stereoVocalDominance: Float = 0.5f
 )
 
 enum class ExactPhonemeManner {
@@ -576,16 +578,25 @@ object VocalFormantAnalyzer {
         }
         val tonalMultiplier = (0.72f + tonality * 0.46f).coerceIn(0.68f, 1.20f)
         val isolated = (vocalBandRaw * tonalMultiplier * bassAttenuation).coerceIn(0f, 1f)
-        val agcNorm = (isolated / agcPeakRef.coerceAtLeast(0.032f)).coerceIn(0f, 1f)
+        val hasCenterIso = telemetry.centerVocalEnergy >= 0f
+        val stereoDom = telemetry.stereoVocalDominance.coerceIn(0f, 1f)
+        val rawCenter = telemetry.centerVocalEnergy.coerceIn(0f, 1f)
+        val blendedIsolated = if (hasCenterIso) {
+            // Fuse stereo center-isolated vocal (Mid minus Side) with formant FFT so wide guitars/synths/pianos drop out cleanly!
+            ((isolated * 0.42f + rawCenter * 0.58f) * (0.55f + stereoDom * 0.55f)).coerceIn(0f, 1f)
+        } else {
+            isolated
+        }
+        val agcNorm = (blendedIsolated / agcPeakRef.coerceAtLeast(0.032f)).coerceIn(0f, 1f)
 
         val f1Flux = (f1Vowel - prevF1).coerceAtLeast(0f)
         val f2Flux = (f2Presence - prevF2).coerceAtLeast(0f)
         val sibFlux = (sibilant - prevSibilant).coerceAtLeast(0f)
         val combinedVocalFlux = (f1Flux * 0.34f + f2Flux * 0.66f) * if (isPercussionDominant) 0.50f else 1.0f
-        val derivative = isolated - prevIsolated
+        val derivative = blendedIsolated - prevIsolated
         val f2ToF1 = ((f2Presence + 0.015f) / (f1Vowel + 0.015f)).coerceIn(0.35f, 2.8f)
         val formantShiftFlux = abs(f2ToF1 - prevF2ToF1)
-        val hasValidSignal = isolated > 0.0025f || telemetry.rms > 0.0025f || hasBins
+        val hasValidSignal = blendedIsolated > 0.0025f || telemetry.rms > 0.0025f || hasBins
 
         return VocalAcousticFeatures(
             f1VowelEnergy = f1Vowel,
@@ -599,13 +610,15 @@ object VocalFormantAnalyzer {
             harmonicClarity = harmonicClarity,
             f2ToF1Ratio = f2ToF1,
             formantShiftFlux = formantShiftFlux,
-            isolatedVocalEnergy = isolated,
+            isolatedVocalEnergy = blendedIsolated,
             agcNormalizedVocal = agcNorm,
             vocalOnsetFlux = combinedVocalFlux.coerceIn(0f, 1f),
             sibilantFlux = sibFlux.coerceIn(0f, 1f),
             energyDerivative = derivative,
             isPercussionDominant = isPercussionDominant,
-            hasValidSignal = hasValidSignal
+            hasValidSignal = hasValidSignal,
+            centerVocalEnergy = telemetry.centerVocalEnergy,
+            stereoVocalDominance = stereoDom
         )
     }
 }
@@ -702,42 +715,49 @@ class AutoLrcOffsetCalibrator {
 
         val firstLineMs = firstLyricLine.timestampMs.coerceAtLeast(0L)
 
-        // STAGE 1: Provisional High-Precision Intro Vocal-Entry Calibration
-        // Requires sustained genuine human vocal formants (>= 240ms) so intro pianos/guitars/synths
-        // NEVER trigger a false +10s "too fast" jump, while still catching huge intro offsets quickly!
-        // Marked provisional so Stage 2 multi-phrase cross-correlation immediately refines or overrides it.
+        // STAGE 1: Safe Center-Isolated Vocal-Entry Check (NEVER falsely jumps on intro guitar/piano/synth!)
+        // Only fires a provisional jump when stereo center-vocal isolation strongly confirms a REAL human voice
+        // AND the delta is genuine; Stage 2 rolling multi-phrase cross-correlation starts fast at 2.5s to verify/lock!
         if (!introCalibrationDone && !hasEnhancedWordTimings) {
-            val vocalCue = (
-                features.f2PresenceEnergy * 0.50f +
+            val hasCenter = features.centerVocalEnergy >= 0f
+            val vocalCue = if (hasCenter) {
+                (features.centerVocalEnergy * 0.58f +
+                    features.f2PresenceEnergy * 0.24f +
+                    features.vocalBandRatio * 0.10f +
+                    features.harmonicClarity * 0.08f).coerceIn(0f, 1f)
+            } else {
+                (features.f2PresenceEnergy * 0.50f +
                     features.f3AirEnergy * 0.14f +
                     features.f1VowelEnergy * 0.14f +
                     features.vocalBandRatio * 0.12f +
-                    features.harmonicClarity * 0.10f
-                ).coerceIn(0f, 1f)
+                    features.harmonicClarity * 0.10f).coerceIn(0f, 1f)
+            }
 
             if (positionMs > firstLineMs + 28_000L) {
                 introCalibrationDone = true
-            } else if (positionMs < (firstLineMs - 24_000L).coerceAtLeast(1_400L) || introPresenceHistory.size < 48) {
+            } else if (positionMs < (firstLineMs - 24_000L).coerceAtLeast(1_200L) || introPresenceHistory.size < 40) {
                 introPresenceHistory.add(vocalCue)
             } else {
                 val mean = introPresenceHistory.mean()
-                val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.015f)
-                val adaptiveEntryThresh = max(mean + stdDev * 2.10f, mean * 1.48f + 0.032f).coerceIn(0.068f, 0.42f)
+                val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.018f)
+                val adaptiveEntryThresh = max(mean + stdDev * 2.45f, mean * 1.68f + 0.045f).coerceIn(0.095f, 0.48f)
 
+                val centerConfirmed = !hasCenter || (features.centerVocalEnergy > 0.11f && features.stereoVocalDominance >= 0.56f)
                 val isVocalEntryNow = !features.isPercussionDominant &&
+                    centerConfirmed &&
                     vocalCue > adaptiveEntryThresh &&
-                    features.f2PresenceEnergy > 0.042f &&
-                    features.vocalBandRatio > 0.34f &&
-                    features.harmonicClarity > 0.22f &&
-                    features.spectralTonality > 0.22f
+                    features.f2PresenceEnergy > 0.055f &&
+                    features.vocalBandRatio > 0.38f &&
+                    features.harmonicClarity > 0.24f &&
+                    features.spectralTonality > 0.25f
 
                 if (isVocalEntryNow) {
                     if (candidateVocalStartMs < 0L) candidateVocalStartMs = positionMs
                     sustainedVocalMs += dtMs
-                    if (sustainedVocalMs >= 240L) {
+                    if (sustainedVocalMs >= 360L) {
                         val delta = firstLineMs - candidateVocalStartMs
-                        // Only apply provisional intro jump if genuinely offset (>= 420ms); keep accurate LRCs at 0ms!
-                        if (abs(delta) in 420L..35_000L) {
+                        // Only apply provisional jump if it's genuinely offset (not normal synced intro)
+                        if (abs(delta) in 750L..35_000L && candidateVocalStartMs >= 1_500L) {
                             lockedGlobalOffsetMs = delta.coerceIn(-25_000L, 45_000L)
                             recentLagEstimatesMs.add(lockedGlobalOffsetMs)
                             isLocked = true
@@ -755,14 +775,13 @@ class AutoLrcOffsetCalibrator {
             }
         }
 
-        // STAGE 2: Continuous 8 Hz Mid-Song Rolling Per-Phrase Drift Estimator with Outlier Rejection
+        // STAGE 2: Fast 8 Hz Center-Isolated Multi-Phrase Rolling Cross-Correlation (works on BOTH streams & local tracks!)
         val fp = fingerprint
         if (fp != null && fp.activityProfile.size >= 40 && (lastBucketWallMs == 0L || now - lastBucketWallMs >= bucketMs)) {
             lastBucketWallMs = now
             val posBucket = (positionMs / bucketMs).toInt().coerceAtLeast(0)
             val prevBucket = livePosBuckets.lastOrNull()
             if (prevBucket != null && abs(posBucket - prevBucket) > 16) {
-                // User seeked to a new section: clear stale window so per-phrase drift re-locks fast!
                 livePosBuckets.clear()
                 liveVocalValues.clear()
                 liveOnsetValues.clear()
@@ -770,9 +789,13 @@ class AutoLrcOffsetCalibrator {
                 pendingShiftAgreementCount = 0
             }
 
-            // Compressor-proof vocal prominence cue (suppresses pure percussion)
+            // Center-panned human vocal prominence (Mid-minus-Side crushes wide stereo instruments so pauses drop cleanly!)
             val vNow = if (features.isPercussionDominant) {
-                (features.f2PresenceEnergy * 0.12f).coerceIn(0f, 1f)
+                (features.f2PresenceEnergy * 0.10f).coerceIn(0f, 1f)
+            } else if (features.centerVocalEnergy >= 0f) {
+                val centerWeight = (0.35f + features.stereoVocalDominance * 0.65f)
+                ((features.centerVocalEnergy * 0.68f + features.f2PresenceEnergy * 0.32f) *
+                    centerWeight * (0.45f + features.vocalBandRatio * 0.55f)).coerceIn(0f, 1f)
             } else {
                 (features.f2PresenceEnergy * (0.52f + features.spectralTonality * 0.48f) *
                     (0.48f + features.vocalBandRatio * 0.52f) *
@@ -786,7 +809,7 @@ class AutoLrcOffsetCalibrator {
             liveOnsetValues.add(onset)
         }
 
-        if (fp != null && fp.activityProfile.size >= 40 && liveVocalValues.size >= 24 && now - lastLagSearchWallMs >= 900L) {
+        if (fp != null && fp.activityProfile.size >= 40 && liveVocalValues.size >= 20 && now - lastLagSearchWallMs >= 650L) {
             lastLagSearchWallMs = now
             runCoarseToFineLagCorrelation(fp)
         }
@@ -922,9 +945,8 @@ class AutoLrcOffsetCalibrator {
         val peakMargin = if (secondDistantScore < 0f) 1f else (bestScore - secondDistantScore)
         val candidateOffsetMs = ((bestLag + subBucketFrac) * bucketMs).toLong().coerceIn(-25_000L, 45_000L)
 
-        // ZERO-LAG PROTECTION: If Stage 1 fired a false provisional intro lock on an instrument chord,
-        // and multi-phrase correlation shows 0ms actually fits cleanly, snap immediately back to 0ms!
-        if (isProvisionalIntroLock && zeroLagScore >= 0.30f && zeroLagScore >= currentLockScore + 0.04f) {
+        // ZERO-LAG PROTECTION: If Stage 1 fired a provisional intro lock and multi-phrase correlation shows 0ms fits, snap back!
+        if (isProvisionalIntroLock && zeroLagScore >= 0.24f && zeroLagScore >= currentLockScore + 0.03f) {
             lockedGlobalOffsetMs = 0L
             isLocked = false
             isProvisionalIntroLock = false
@@ -934,7 +956,7 @@ class AutoLrcOffsetCalibrator {
 
         // Studio Enhanced-LRC protection: require overwhelming multi-window evidence before large shift
         if (hasEnhancedWordTimings) {
-            val strongMismatch = bestScore >= 0.50f && zeroLagScore < 0.14f && peakMargin >= 0.08f
+            val strongMismatch = bestScore >= 0.48f && zeroLagScore < 0.14f && peakMargin >= 0.07f
             if (!strongMismatch) return
             if (pendingShiftCandidateMs != Long.MIN_VALUE && abs(candidateOffsetMs - pendingShiftCandidateMs) <= 650L) {
                 pendingShiftAgreementCount++
@@ -951,20 +973,18 @@ class AutoLrcOffsetCalibrator {
             return
         }
 
-        // Already-synced LRC guard: if 0ms already matches well (zeroLagScore >= 0.34f) and the candidate isn't
+        // Already-synced LRC guard: if 0ms already matches well (zeroLagScore >= 0.26f) and the candidate isn't
         // dramatically superior, NEVER drag an accurately synced song early or late!
-        if (!isLocked && zeroLagScore >= 0.34f && (bestScore - zeroLagScore) < 0.14f) {
+        if (!isLocked && zeroLagScore >= 0.26f && (bestScore - zeroLagScore) < 0.14f) {
             pendingShiftCandidateMs = Long.MIN_VALUE
             pendingShiftAgreementCount = 0
             return
         }
 
         // Continuous Per-Phrase Rolling Drift Estimator with Outlier Rejection:
-        // Case A: Local refinement within ±1.8s of current lock -> update rolling median smoothly
-        // Case B: Non-linear mid-song edit / tempo shift (> 1.8s jump) or provisional intro override ->
-        //         require 2 consecutive agreeing rolling windows + clear score improvement!
-        val beatsZero = bestScore >= 0.31f && (bestScore - zeroLagScore >= 0.11f || (isLocked && !isProvisionalIntroLock))
-        val isUniquePeak = peakMargin >= 0.055f || (isLocked && !isProvisionalIntroLock && abs(candidateOffsetMs - lockedGlobalOffsetMs) <= 1_800L)
+        // Works cleanly for BOTH online streams & MVs with center-isolated vocals!
+        val beatsZero = bestScore >= 0.28f && (bestScore - zeroLagScore >= 0.095f || (isLocked && !isProvisionalIntroLock))
+        val isUniquePeak = peakMargin >= 0.042f || (bestScore - zeroLagScore >= 0.18f) || (isLocked && !isProvisionalIntroLock && abs(candidateOffsetMs - lockedGlobalOffsetMs) <= 1_800L)
         if (beatsZero && isUniquePeak) {
             val deltaFromLock = abs(candidateOffsetMs - lockedGlobalOffsetMs)
             if (!isLocked || isProvisionalIntroLock) {

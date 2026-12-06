@@ -76,9 +76,8 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Iconic Neo-Brutalist Winking Mascot used across Splash, Walkthrough, Settings & Empty States.
- * Designed with bold poster-print ink weights, speaker-grille earcups, hard offset drop shadow,
- * and expressive beat-reactive bounce.
+ * Official Animated Bounzy Mascot wrapper for legacy call sites across Empty States, Queue & Settings.
+ * Always renders the authentic official BounzeMascotCanvas (never the old boxy placeholder).
  */
 @Composable
 fun NeoBrutalWinkingMascot(
@@ -87,189 +86,15 @@ fun NeoBrutalWinkingMascot(
     beatPulse: Float = 0.4f,
     modifier: Modifier = Modifier
 ) {
-    Canvas(modifier = modifier.size(size)) {
-        val w = this.size.width
-        val h = this.size.height
-        val strokeW = (w * 0.044f).coerceAtLeast(3f)
-        val pulse = beatPulse.coerceIn(0f, 1f)
-        val earBump = pulse * (w * 0.03f)
-
-        // Outer Beat Soundwave Arcs (Left & Right)
-        if (pulse > 0.25f) {
-            val waveAlpha = ((pulse - 0.2f) * 0.9f).coerceIn(0f, 0.85f)
-            drawArc(
-                color = Color(0xFF111111).copy(alpha = waveAlpha),
-                startAngle = 148f,
-                sweepAngle = 64f,
-                useCenter = false,
-                topLeft = Offset(-w * 0.03f - earBump, h * 0.34f),
-                size = Size(w * 0.16f, h * 0.32f),
-                style = Stroke(width = strokeW * 0.72f, cap = StrokeCap.Round)
-            )
-            drawArc(
-                color = Color(0xFF111111).copy(alpha = waveAlpha),
-                startAngle = -32f,
-                sweepAngle = 64f,
-                useCenter = false,
-                topLeft = Offset(w * 0.87f + earBump, h * 0.34f),
-                size = Size(w * 0.16f, h * 0.32f),
-                style = Stroke(width = strokeW * 0.72f, cap = StrokeCap.Round)
-            )
-        }
-
-        // Chunky Twin-Layer Headphone Arch (Acid Lime Fill + Heavy Ink Outline)
-        drawArc(
-            color = Color(0xFF111111),
-            startAngle = 186f,
-            sweepAngle = 168f,
-            useCenter = false,
-            topLeft = Offset(w * 0.11f, h * 0.06f),
-            size = Size(w * 0.78f, h * 0.64f),
-            style = Stroke(width = strokeW * 2.15f, cap = StrokeCap.Round)
-        )
-        drawArc(
-            color = Color(0xFFCCFF00),
-            startAngle = 192f,
-            sweepAngle = 156f,
-            useCenter = false,
-            topLeft = Offset(w * 0.11f, h * 0.06f),
-            size = Size(w * 0.78f, h * 0.64f),
-            style = Stroke(width = strokeW * 0.85f, cap = StrokeCap.Round)
-        )
-
-        // Left Earcup (Hot Pink + Speaker Grille Lines)
-        val leftEarX = w * 0.04f - earBump
-        val earW = w * 0.145f + earBump
-        val earH = h * 0.30f
-        val earY = h * 0.35f
-        val earCorner = CornerRadius(w * 0.055f, w * 0.055f)
-        drawRoundRect(Color(0xFFFF4D9E), Offset(leftEarX, earY), Size(earW, earH), earCorner)
-        drawRoundRect(Color(0xFF111111), Offset(leftEarX, earY), Size(earW, earH), earCorner, style = Stroke(strokeW))
-        for (g in 0..2) {
-            val gy = earY + earH * (0.28f + g * 0.22f)
-            drawLine(
-                Color(0xFF111111),
-                Offset(leftEarX + earW * 0.26f, gy),
-                Offset(leftEarX + earW * 0.72f, gy),
-                strokeWidth = strokeW * 0.52f,
-                cap = StrokeCap.Round
-            )
-        }
-
-        // Right Earcup (Electric Cyan + Speaker Grille Lines)
-        val rightEarX = w * 0.815f
-        drawRoundRect(Color(0xFF7CD4FF), Offset(rightEarX, earY), Size(earW, earH), earCorner)
-        drawRoundRect(Color(0xFF111111), Offset(rightEarX, earY), Size(earW, earH), earCorner, style = Stroke(strokeW))
-        for (g in 0..2) {
-            val gy = earY + earH * (0.28f + g * 0.22f)
-            drawLine(
-                Color(0xFF111111),
-                Offset(rightEarX + earW * 0.26f, gy),
-                Offset(rightEarX + earW * 0.72f, gy),
-                strokeWidth = strokeW * 0.52f,
-                cap = StrokeCap.Round
-            )
-        }
-
-        // Hard Offset Drop Shadow for Main Chassis
-        val bodyCorner = CornerRadius(w * 0.17f, w * 0.17f)
-        drawRoundRect(
-            color = Color(0xFF111111),
-            topLeft = Offset(w * 0.20f, h * 0.255f),
-            size = Size(w * 0.67f, h * 0.63f),
-            cornerRadius = bodyCorner
-        )
-
-        // Main Cream Chassis Plate
-        drawRoundRect(
-            color = Color(0xFFFFFBF0),
-            topLeft = Offset(w * 0.145f, h * 0.20f),
-            size = Size(w * 0.67f, h * 0.63f),
-            cornerRadius = bodyCorner
-        )
-
-        // Graphic Top Highlight Slash (Poster-Print Gloss)
-        drawLine(
-            color = Color.White,
-            start = Offset(w * 0.23f, h * 0.265f),
-            end = Offset(w * 0.42f, h * 0.265f),
-            strokeWidth = strokeW * 0.85f,
-            cap = StrokeCap.Round
-        )
-        drawCircle(
-            color = Color(0xFFFFD84D),
-            radius = w * 0.024f,
-            center = Offset(w * 0.71f, h * 0.275f)
-        )
-        drawCircle(
-            color = Color(0xFF111111),
-            radius = w * 0.024f,
-            center = Offset(w * 0.71f, h * 0.275f),
-            style = Stroke(strokeW * 0.55f)
-        )
-
-        // Heavy Ink Chassis Outline
-        drawRoundRect(
-            color = Color(0xFF111111),
-            topLeft = Offset(w * 0.145f, h * 0.20f),
-            size = Size(w * 0.67f, h * 0.63f),
-            cornerRadius = bodyCorner,
-            style = Stroke(width = strokeW * 1.18f)
-        )
-
-        // Left Open Eye + Crisp Double Highlight
-        drawCircle(Color(0xFF111111), radius = w * 0.062f, center = Offset(w * 0.355f, h * 0.465f))
-        drawCircle(Color.White, radius = w * 0.022f, center = Offset(w * 0.375f, h * 0.442f))
-        drawCircle(Color(0xFFCCFF00), radius = w * 0.011f, center = Offset(w * 0.338f, h * 0.488f))
-
-        // Right Eye: Sharp Graphic Wink (>) or Matching Open Eye
-        if (isWinking) {
-            val winkPath = Path().apply {
-                moveTo(w * 0.555f, h * 0.415f)
-                lineTo(w * 0.665f, h * 0.465f)
-                lineTo(w * 0.555f, h * 0.515f)
-            }
-            drawPath(
-                path = winkPath,
-                color = Color(0xFF111111),
-                style = Stroke(width = strokeW * 1.15f, cap = StrokeCap.Round, join = StrokeJoin.Round)
-            )
-        } else {
-            drawCircle(Color(0xFF111111), radius = w * 0.062f, center = Offset(w * 0.605f, h * 0.465f))
-            drawCircle(Color.White, radius = w * 0.022f, center = Offset(w * 0.625f, h * 0.442f))
-            drawCircle(Color(0xFFCCFF00), radius = w * 0.011f, center = Offset(w * 0.588f, h * 0.488f))
-        }
-
-        // Graphic Pill Blush Cheeks (Neo-Brutal Style)
-        drawRoundRect(
-            color = Color(0xFFFF9DE2),
-            topLeft = Offset(w * 0.23f, h * 0.545f),
-            size = Size(w * 0.105f, h * 0.052f),
-            cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
-        )
-        drawRoundRect(
-            color = Color(0xFFFF9DE2),
-            topLeft = Offset(w * 0.625f, h * 0.545f),
-            size = Size(w * 0.105f, h * 0.052f),
-            cornerRadius = CornerRadius(w * 0.03f, w * 0.03f)
-        )
-
-        // Expressive Open-Mouth Neo-Brutal Grin
-        val smileFill = Path().apply {
-            moveTo(w * 0.37f, h * 0.605f)
-            lineTo(w * 0.59f, h * 0.605f)
-            quadraticTo(w * 0.48f, h * 0.76f, w * 0.37f, h * 0.605f)
-            close()
-        }
-        drawPath(smileFill, color = Color(0xFF111111))
-        val tongue = Path().apply {
-            moveTo(w * 0.43f, h * 0.665f)
-            quadraticTo(w * 0.48f, h * 0.725f, w * 0.53f, h * 0.665f)
-            quadraticTo(w * 0.48f, h * 0.64f, w * 0.43f, h * 0.665f)
-            close()
-        }
-        drawPath(tongue, color = Color(0xFFFF4D9E))
-    }
+    val tokens = LocalOrngTokens.current
+    BounzeMascotCanvas(
+        mood = if (isWinking) BounzyMood.WINK_GUIDE else BounzyMood.HAPPY_BOUNCE,
+        accentColor = Color(0xFFCCFF00),
+        secondaryColor = Color(0xFFFF4D9E),
+        forceLightRim = tokens.palette.isDark,
+        stableBodyColor = true,
+        modifier = modifier.size(size)
+    )
 }
 
 /**
@@ -322,15 +147,20 @@ fun BounzeSplashScreen(
     val view = LocalView.current
     val scope = rememberCoroutineScope()
     val progress = remember { Animatable(0f) }
-    val heroScale = remember { Animatable(0.42f) }
-    val heroRotation = remember { Animatable(-14f) }
+    val heroScale = remember { Animatable(0.32f) }
+    val heroDropY = remember { Animatable(-210f) }
+    val heroRotation = remember { Animatable(-18f) }
+    val landingImpact = remember { Animatable(0f) }
     val tapSpin = remember { Animatable(0f) }
     val tapHop = remember { Animatable(0f) }
     val tapBurst = remember { Animatable(0f) }
     val finaleConfetti = remember { Animatable(0f) }
     var tapCount by remember { mutableIntStateOf(0) }
-    var statusLabel by remember { mutableStateOf("BOOTING NATIVE AUDIO ENGINE...") }
-    var isWinking by remember { mutableStateOf(false) }
+    var statusLabel by remember { mutableStateOf("BOOTING HI-RES AUDIO ENGINE...") }
+
+    val letters = remember { listOf("B", "O", "U", "N", "Z", "E", "!") }
+    val letterScales = remember { List(letters.size) { Animatable(0f) } }
+    val letterTapJumps = remember { List(letters.size) { Animatable(0f) } }
 
     fun triggerPlayfulBounce() {
         tapCount++
@@ -338,26 +168,34 @@ fun BounzeSplashScreen(
         scope.launch {
             launch {
                 tapHop.snapTo(0f)
-                tapHop.animateTo(-42f, spring(dampingRatio = 0.42f, stiffness = 560f))
-                tapHop.animateTo(0f, spring(dampingRatio = 0.46f, stiffness = 360f))
+                tapHop.animateTo(-54f, spring(dampingRatio = 0.36f, stiffness = 580f))
+                tapHop.animateTo(0f, spring(dampingRatio = 0.44f, stiffness = 340f))
             }
             launch {
                 tapSpin.snapTo(0f)
                 tapSpin.animateTo(
                     targetValue = if (tapCount % 2 == 0) -360f else 360f,
-                    animationSpec = spring(dampingRatio = 0.62f, stiffness = 240f)
+                    animationSpec = spring(dampingRatio = 0.56f, stiffness = 230f)
                 )
             }
             launch {
                 tapBurst.snapTo(0.01f)
-                tapBurst.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+                tapBurst.animateTo(1f, tween(580, easing = FastOutSlowInEasing))
                 tapBurst.snapTo(0f)
             }
         }
     }
 
-    val letters = remember { listOf("B", "O", "U", "N", "Z", "E", "!") }
-    val letterScales = remember { List(letters.size) { Animatable(0f) } }
+    fun triggerLetterPop(idx: Int) {
+        if (idx !in letterTapJumps.indices) return
+        runCatching { view.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK) }
+        scope.launch {
+            val anim = letterTapJumps[idx]
+            anim.snapTo(0f)
+            anim.animateTo(-24f, spring(dampingRatio = 0.38f, stiffness = 680f))
+            anim.animateTo(0f, spring(dampingRatio = 0.48f, stiffness = 360f))
+        }
+    }
 
     val inf = rememberInfiniteTransition(label = "bounze_splash_motion")
 
@@ -365,7 +203,7 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 520, easing = LinearEasing),
+            animation = tween(durationMillis = 480, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "beat_phase"
@@ -375,17 +213,17 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            animation = tween(durationMillis = 2800, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "grid_scroll"
     )
 
     val stickerTilt by inf.animateFloat(
-        initialValue = -7f,
-        targetValue = 7f,
+        initialValue = -9f,
+        targetValue = 9f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 720, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 640, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Reverse
         ),
         label = "sticker_tilt"
@@ -395,7 +233,7 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 5200, easing = LinearEasing),
+            animation = tween(durationMillis = 4200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "splash_vinyl_spin"
@@ -405,7 +243,7 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 22000, easing = LinearEasing),
+            animation = tween(durationMillis = 18000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "splash_sunburst_spin"
@@ -415,7 +253,7 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1040, easing = FastOutSlowInEasing),
+            animation = tween(durationMillis = 960, easing = FastOutSlowInEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "splash_shockwave"
@@ -425,46 +263,56 @@ fun BounzeSplashScreen(
         initialValue = 0f,
         targetValue = 1f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6400, easing = LinearEasing),
+            animation = tween(durationMillis = 5200, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
         label = "splash_tape_scroll"
     )
 
     val arc = abs(sin(beatPhase * PI)).toFloat()
-    val mascotHopDp = -30f * arc
-    val squashX = 1f + (1f - arc) * 0.17f - arc * 0.06f
-    val squashY = 1f - (1f - arc) * 0.16f + arc * 0.11f
-    val groundShadowScale = 0.52f + (1f - arc) * 0.48f
+    val mascotHopDp = -34f * arc
+    val squashX = 1f + (1f - arc) * 0.19f - arc * 0.07f
+    val squashY = 1f - (1f - arc) * 0.17f + arc * 0.12f
+    val groundShadowScale = 0.48f + (1f - arc) * 0.52f
     val liveBeatPulse = (1f - arc).coerceIn(0.18f, 1f)
     val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
     val isCompactPhone = screenW < 385
     val isTabletSplash = screenW >= 720
     val stageBoxSize = when {
-        isTabletSplash -> 346.dp
-        isCompactPhone -> 244.dp
-        else -> 288.dp
+        isTabletSplash -> 364.dp
+        isCompactPhone -> 252.dp
+        else -> 304.dp
     }
     val letterW = when {
-        isTabletSplash -> 52.dp
-        isCompactPhone -> 34.dp
-        else -> 40.dp
+        isTabletSplash -> 54.dp
+        isCompactPhone -> 35.dp
+        else -> 42.dp
     }
     val letterH = when {
-        isTabletSplash -> 64.dp
-        isCompactPhone -> 44.dp
-        else -> 50.dp
+        isTabletSplash -> 66.dp
+        isCompactPhone -> 45.dp
+        else -> 52.dp
     }
 
     LaunchedEffect(visible) {
         if (!visible) return@LaunchedEffect
 
+        // Trampoline Drop-In Entrance with Elastic Bounce + Landing Impact Ripple!
+        launch {
+            heroDropY.animateTo(
+                targetValue = 0f,
+                animationSpec = spring(
+                    dampingRatio = 0.42f,
+                    stiffness = 280f
+                )
+            )
+        }
         launch {
             heroScale.animateTo(
                 targetValue = 1f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
+                    dampingRatio = 0.46f,
+                    stiffness = 260f
                 )
             )
         }
@@ -472,48 +320,47 @@ fun BounzeSplashScreen(
             heroRotation.animateTo(
                 targetValue = 0f,
                 animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessLow
+                    dampingRatio = 0.50f,
+                    stiffness = 240f
                 )
             )
         }
-
         launch {
-            delay(500L)
-            isWinking = true
-            delay(740L)
-            isWinking = false
-            delay(480L)
-            isWinking = true
+            delay(180L)
+            landingImpact.snapTo(0.01f)
+            landingImpact.animateTo(1f, tween(520, easing = FastOutSlowInEasing))
+            landingImpact.snapTo(0f)
         }
 
+        // Domino spring-pop of B-O-U-N-Z-E-! letters
         launch {
-            delay(140L)
+            delay(130L)
             letterScales.forEachIndexed { idx, anim ->
                 launch {
-                    delay(idx * 55L)
+                    delay(idx * 50L)
                     anim.animateTo(
                         targetValue = 1f,
                         animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioLowBouncy,
-                            stiffness = Spring.StiffnessMedium
+                            dampingRatio = 0.42f,
+                            stiffness = 380f
                         )
                     )
                 }
             }
         }
 
-        progress.animateTo(0.24f, tween(540, easing = FastOutSlowInEasing))
-        statusLabel = "WAKING UP BOUNZY..."
-        progress.animateTo(0.54f, tween(640, easing = FastOutSlowInEasing))
-        statusLabel = "SPINNING UP HI-RES DECKS..."
-        progress.animateTo(0.84f, tween(640, easing = FastOutSlowInEasing))
-        statusLabel = "TUNING 10-BAND STUDIO DSP..."
-        progress.animateTo(1f, tween(440, easing = FastOutSlowInEasing))
-        statusLabel = "DROP THE BEAT — LET'S BOUNZE!"
+        // 5-Act Kinetic Boot Show
+        progress.animateTo(0.22f, tween(480, easing = FastOutSlowInEasing))
+        statusLabel = "BOUNZY DROPPING THE NEEDLE..."
+        progress.animateTo(0.48f, tween(560, easing = FastOutSlowInEasing))
+        statusLabel = "SPINNING 180G HI-RES VINYL..."
+        progress.animateTo(0.76f, tween(580, easing = FastOutSlowInEasing))
+        statusLabel = "CHARGING 10-BAND STUDIO DSP..."
+        progress.animateTo(1f, tween(420, easing = FastOutSlowInEasing))
+        statusLabel = "DROP THE BEAT! LET'S BOUNZE!"
         launch {
             finaleConfetti.snapTo(0.01f)
-            finaleConfetti.animateTo(1f, tween(540, easing = FastOutSlowInEasing))
+            finaleConfetti.animateTo(1f, tween(600, easing = FastOutSlowInEasing))
         }
         delay(560L)
         onFinished()
@@ -532,20 +379,20 @@ fun BounzeSplashScreen(
                 .clipToBounds(),
             contentAlignment = Alignment.Center
         ) {
-            // LAYER 1: Kinetic Neo-Brutalist Music Poster Backdrop
-            // (Rotating radial Bauhaus sunburst wedges + drifting halftone dots + expanding bass shockwaves + vinyl registration marks)
+            // LAYER 1: Kinetic Neo-Brutalist Street-Poster Backdrop
+            // (Rotating radial sunburst wedges + scrolling halftone dots + expanding beat shockwaves + confetti explosion!)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.44f
                 val maxR = kotlin.math.hypot(size.width.toDouble(), size.height.toDouble()).toFloat()
 
-                // 1a. Rotating soft-contrast radial sunburst beams radiating from Bounzy's center stage!
+                // 1a. Rotating high-energy radial sunburst wedges
                 rotate(degrees = sunburstSpin, pivot = Offset(cx, cy)) {
-                    val rays = 14
+                    val rays = 16
                     val stepDeg = 360f / rays
                     for (i in 0 until rays) {
                         val a1 = Math.toRadians((i * stepDeg).toDouble())
-                        val a2 = Math.toRadians((i * stepDeg + stepDeg * 0.44f).toDouble())
+                        val a2 = Math.toRadians((i * stepDeg + stepDeg * 0.46f).toDouble())
                         val wedge = Path().apply {
                             moveTo(cx, cy)
                             lineTo(cx + (cos(a1) * maxR).toFloat(), cy + (sin(a1) * maxR).toFloat())
@@ -554,21 +401,25 @@ fun BounzeSplashScreen(
                         }
                         drawPath(
                             path = wedge,
-                            color = if (i % 2 == 0) Color(0x28FFFBF0) else Color(0x14111111)
+                            color = when (i % 3) {
+                                0 -> Color(0x30FFFBF0)
+                                1 -> Color(0x16111111)
+                                else -> Color(0x16FF4D9E)
+                            }
                         )
                     }
                 }
 
                 // 1b. Drifting diagonal Neo-Brutalist halftone dot matrix
-                val step = 28.dp.toPx()
+                val step = 26.dp.toPx()
                 val shift = gridScroll * step
                 var y = -step + shift
                 while (y < size.height + step) {
                     var x = -step + shift
                     while (x < size.width + step) {
                         drawCircle(
-                            color = Color(0x1A111111),
-                            radius = 1.8.dp.toPx(),
+                            color = Color(0x1B111111),
+                            radius = 1.9.dp.toPx(),
                             center = Offset(x, y)
                         )
                         x += step
@@ -576,33 +427,42 @@ fun BounzeSplashScreen(
                     y += step
                 }
 
-                // 1c. Dual Expanding Beat Shockwave Rings radiating outward on every beat!
+                // 1c. Dual Expanding Beat Shockwave Rings + Landing Trampoline Ripple
                 for (ring in 0..1) {
                     val p = (shockwavePhase + ring * 0.5f) % 1f
-                    val rad = 74.dp.toPx() + p * (size.minDimension * 0.58f)
-                    val alpha = ((1f - p) * 0.45f).coerceIn(0f, 0.5f)
+                    val rad = 76.dp.toPx() + p * (size.minDimension * 0.60f)
+                    val alpha = ((1f - p) * 0.48f).coerceIn(0f, 0.52f)
                     drawCircle(
                         color = if (ring == 0) Color(0xFF111111).copy(alpha = alpha) else Color(0xFFFF4D9E).copy(alpha = alpha * 1.15f),
                         radius = rad,
                         center = Offset(cx, cy),
-                        style = Stroke(width = (3.4f - p * 2.2f).coerceAtLeast(1f).dp.toPx())
+                        style = Stroke(width = (3.8f - p * 2.4f).coerceAtLeast(1.2f).dp.toPx())
+                    )
+                }
+                if (landingImpact.value > 0.01f) {
+                    val lp = landingImpact.value
+                    drawCircle(
+                        color = Color(0xFF111111).copy(alpha = (1f - lp) * 0.72f),
+                        radius = 40.dp.toPx() + lp * size.minDimension * 0.55f,
+                        center = Offset(cx, cy),
+                        style = Stroke(width = (6f * (1f - lp)).coerceAtLeast(1.5f).dp.toPx())
                     )
                 }
 
-                // 1d. Orbiting pop-art spark shapes (diamonds, starbursts, vinyl dots) bobbing in rhythm
+                // 1d. Orbiting pop-art sparks (vinyl dots, lightning diamonds, starbursts) bobbing to the beat
                 val orbitAccents = listOf(
-                    Triple(0.11f, 0.22f, Color(0xFFFF4D9E)),
-                    Triple(0.89f, 0.21f, Color(0xFF7CD4FF)),
-                    Triple(0.09f, 0.52f, Color(0xFFFFD84D)),
-                    Triple(0.91f, 0.50f, Color(0xFFC7B8FF)),
-                    Triple(0.13f, 0.74f, Color(0xFFFFFBF0)),
-                    Triple(0.87f, 0.73f, Color(0xFFFF4D9E))
+                    Triple(0.10f, 0.21f, Color(0xFFFF4D9E)),
+                    Triple(0.90f, 0.20f, Color(0xFF7CD4FF)),
+                    Triple(0.08f, 0.50f, Color(0xFFFFD84D)),
+                    Triple(0.92f, 0.49f, Color(0xFFC7B8FF)),
+                    Triple(0.12f, 0.72f, Color(0xFFFFFBF0)),
+                    Triple(0.88f, 0.71f, Color(0xFFFF4D9E))
                 )
                 orbitAccents.forEachIndexed { idx, (fx, fy, col) ->
-                    val bob = sin(beatPhase * 2 * PI + idx * 1.15).toFloat() * 10.dp.toPx()
+                    val bob = sin(beatPhase * 2 * PI + idx * 1.15).toFloat() * 11.dp.toPx()
                     val ox = size.width * fx
                     val oy = size.height * fy + bob
-                    val r = (8.5f + (idx % 2) * 2.5f).dp.toPx()
+                    val r = (9.5f + (idx % 2) * 2.5f).dp.toPx()
                     if (idx % 3 == 0) {
                         drawCircle(Color(0xFF111111), radius = r, center = Offset(ox + 2.5.dp.toPx(), oy + 2.5.dp.toPx()))
                         drawCircle(col, radius = r, center = Offset(ox, oy))
@@ -611,8 +471,8 @@ fun BounzeSplashScreen(
                         val star = Path().apply {
                             val pts = 8
                             for (k in 0 until pts) {
-                                val ang = (k * PI / 4.0) + sunburstSpin * 0.02
-                                val rr = if (k % 2 == 0) r * 1.45f else r * 0.56f
+                                val ang = (k * PI / 4.0) + sunburstSpin * 0.025
+                                val rr = if (k % 2 == 0) r * 1.52f else r * 0.56f
                                 val px = ox + (cos(ang) * rr).toFloat()
                                 val py = oy + (sin(ang) * rr).toFloat()
                                 if (k == 0) moveTo(px, py) else lineTo(px, py)
@@ -624,7 +484,7 @@ fun BounzeSplashScreen(
                     }
                 }
 
-                // 1e. Playful Tap-Spark Explosion & 100% Celebratory Confetti Pop!
+                // 1e. Playful Tap-Spark Explosion & 100% Supernova Confetti Pop (Stars + Mini Vinyls + Ribbons!)
                 val burstT = maxOf(tapBurst.value, finaleConfetti.value)
                 if (burstT > 0.01f) {
                     val confettiPalette = listOf(
@@ -635,50 +495,69 @@ fun BounzeSplashScreen(
                         Color(0xFFFFFBF0),
                         Color(0xFF111111)
                     )
-                    val count = if (finaleConfetti.value > 0.01f) 24 else 14
+                    val count = if (finaleConfetti.value > 0.01f) 30 else 18
                     for (i in 0 until count) {
-                        val ang = (i.toDouble() / count) * 2.0 * PI + (tapCount * 0.45)
-                        val spd = (118f + (i % 4) * 44f).dp.toPx()
-                        val grav = 110.dp.toPx() * burstT * burstT
+                        val ang = (i.toDouble() / count) * 2.0 * PI + (tapCount * 0.52)
+                        val spd = (128f + (i % 5) * 42f).dp.toPx()
+                        val grav = 118.dp.toPx() * burstT * burstT
                         val px = cx + (cos(ang) * spd * burstT).toFloat()
                         val py = cy + (sin(ang) * spd * burstT).toFloat() + grav
-                        val sz = (7.5f + (i % 3) * 3f).dp.toPx() * (1f - burstT * 0.32f)
-                        val alpha = (1f - (burstT - 0.58f).coerceAtLeast(0f) * 2.3f).coerceIn(0f, 1f)
+                        val sz = (8.2f + (i % 3) * 3.2f).dp.toPx() * (1f - burstT * 0.28f)
+                        val alpha = (1f - (burstT - 0.56f).coerceAtLeast(0f) * 2.2f).coerceIn(0f, 1f)
                         val cCol = confettiPalette[i % confettiPalette.size]
-                        if (i % 2 == 0) {
-                            val dPath = Path().apply {
-                                moveTo(px, py - sz)
-                                lineTo(px + sz * 0.85f, py)
-                                lineTo(px, py + sz)
-                                lineTo(px - sz * 0.85f, py)
-                                close()
+                        when (i % 3) {
+                            0 -> {
+                                val dPath = Path().apply {
+                                    moveTo(px, py - sz)
+                                    lineTo(px + sz * 0.85f, py)
+                                    lineTo(px, py + sz)
+                                    lineTo(px - sz * 0.85f, py)
+                                    close()
+                                }
+                                drawPath(dPath, cCol.copy(alpha = alpha))
+                                drawPath(dPath, Color(0xFF111111).copy(alpha = alpha), style = Stroke(1.9.dp.toPx()))
                             }
-                            drawPath(dPath, cCol.copy(alpha = alpha))
-                            drawPath(dPath, Color(0xFF111111).copy(alpha = alpha), style = Stroke(1.8.dp.toPx()))
-                        } else {
-                            drawCircle(cCol.copy(alpha = alpha), radius = sz * 0.72f, center = Offset(px, py))
-                            drawCircle(Color(0xFF111111).copy(alpha = alpha), radius = sz * 0.72f, center = Offset(px, py), style = Stroke(1.8.dp.toPx()))
+                            1 -> {
+                                // Mini flying vinyl record confetti!
+                                drawCircle(Color(0xFF111111).copy(alpha = alpha), radius = sz * 0.85f, center = Offset(px, py))
+                                drawCircle(cCol.copy(alpha = alpha), radius = sz * 0.36f, center = Offset(px, py))
+                            }
+                            else -> {
+                                drawRoundRect(
+                                    color = cCol.copy(alpha = alpha),
+                                    topLeft = Offset(px - sz, py - sz * 0.45f),
+                                    size = Size(sz * 2f, sz * 0.9f),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFF111111).copy(alpha = alpha),
+                                    topLeft = Offset(px - sz, py - sz * 0.45f),
+                                    size = Size(sz * 2f, sz * 0.9f),
+                                    cornerRadius = CornerRadius(2.dp.toPx(), 2.dp.toPx()),
+                                    style = Stroke(1.6.dp.toPx())
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // LAYER 2: Twin Kinetic Angled Street-Poster Marquee Tapes (Top & Bottom Accent Ribbons)
-            val marqueeString = "★ BOUNZE! HI-RES AUDIO  ★  10-BAND STUDIO DSP  ★  VOCAL SYNC  ★  KARAOKE STUDIO  ★  BOUNZE! HI-RES AUDIO  ★  10-BAND STUDIO DSP  "
+            // LAYER 2A: Top Kinetic Angled Street-Poster Marquee Tape (Scrolling LEFT)
+            val topTapeText = "★ BOUNZE! HI-RES AUDIO  ★  10-BAND STUDIO DSP  ★  VOCAL SYNC  ★  KARAOKE STUDIO  ★  BOUNZE! HI-RES AUDIO  ★  10-BAND STUDIO DSP  ★  VOCAL SYNC  "
             Box(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .statusBarsPadding()
-                    .padding(top = 52.dp)
+                    .padding(top = 50.dp)
                     .fillMaxWidth()
-                    .graphicsLayer { rotationZ = -1.6f; scaleX = 1.06f }
+                    .graphicsLayer { rotationZ = -1.8f; scaleX = 1.08f }
                     .background(Color(0xFF111111))
-                    .border(2.dp, Color(0xFFFFFBF0))
+                    .border(2.2.dp, Color(0xFFFFFBF0))
                     .padding(vertical = 5.dp)
                     .clipToBounds()
             ) {
                 Text(
-                    text = marqueeString,
+                    text = topTapeText,
                     style = MaterialTheme.typography.labelSmall.copy(
                         fontFamily = tokens.monoFont,
                         fontWeight = FontWeight.Black,
@@ -688,14 +567,43 @@ fun BounzeSplashScreen(
                     color = Color(0xFFCCFF00),
                     maxLines = 1,
                     softWrap = false,
-                    modifier = Modifier.offset(x = (-(tapeScroll * 280f)).dp)
+                    modifier = Modifier.offset(x = (-(tapeScroll * 320f)).dp)
+                )
+            }
+
+            // LAYER 2B: Bottom Counter-Scrolling Hot-Pink Poster Tape (Scrolling RIGHT above VU Console!)
+            val botTapeText = "★ TAP BOUNZY TO FLIP!  ★  TAP LETTERS TO BOUNCE!  ★  36 WIDGETS  ★  28 STAGES  ★  TAP BOUNZY TO FLIP!  ★  TAP LETTERS TO BOUNCE!  "
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .navigationBarsPadding()
+                    .padding(bottom = 86.dp)
+                    .fillMaxWidth()
+                    .graphicsLayer { rotationZ = 1.5f; scaleX = 1.08f }
+                    .background(Color(0xFFFF4D9E))
+                    .border(2.2.dp, Color(0xFF111111))
+                    .padding(vertical = 4.dp)
+                    .clipToBounds()
+            ) {
+                Text(
+                    text = botTapeText,
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp,
+                        letterSpacing = 1.1.sp
+                    ),
+                    color = Color(0xFF111111),
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.offset(x = (-320f + tapeScroll * 320f).dp)
                 )
             }
 
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 560.dp)
+                    .widthIn(max = 580.dp)
                     .statusBarsPadding()
                     .navigationBarsPadding()
                     .padding(horizontal = 22.dp, vertical = 14.dp),
@@ -765,13 +673,14 @@ fun BounzeSplashScreen(
                     }
                 }
 
-                // ICONIC KINETIC CENTER STAGE: Spinning Vinyl Disc + 9-Bar Spectrum Arch + Free-Bouncing Hero Bounzy + Pop-Art Stickers
+                // ICONIC KINETIC CENTER STAGE: Spinning 180g Turntable + Pivoting Tonearm + 9-Bar Spectrum + Interactive Bounzy Show!
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 16.dp else 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(if (isCompactPhone) 14.dp else 18.dp),
                     modifier = Modifier
-                        .padding(top = 24.dp)
+                        .padding(top = 18.dp, bottom = 20.dp)
                         .graphicsLayer {
+                            translationY = heroDropY.value
                             scaleX = heroScale.value
                             scaleY = heroScale.value
                             rotationZ = heroRotation.value
@@ -781,7 +690,7 @@ fun BounzeSplashScreen(
                         modifier = Modifier.size(stageBoxSize),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Spinning Vinyl Record + 9-Bar Stereo Spectrum Arch right behind Bounzy!
+                        // Spinning 180g Black Vinyl Turntable + Pivoting Tonearm + 9-Bar Stereo Spectrum Arch!
                         Canvas(modifier = Modifier.fillMaxSize()) {
                             val c = Offset(size.width * 0.5f, size.height * 0.46f)
                             val vinylR = size.minDimension * 0.42f
@@ -792,48 +701,88 @@ fun BounzeSplashScreen(
                                 radius = vinylR,
                                 center = Offset(c.x + 7.dp.toPx(), c.y + 7.dp.toPx())
                             )
-                            // Glossy obsidian vinyl body
-                            drawCircle(color = Color(0xFF161822), radius = vinylR, center = c)
-                            drawCircle(color = Color(0xFF111111), radius = vinylR, center = c, style = Stroke(3.2.dp.toPx()))
+                            // Authentic 180g jet-black vinyl body
+                            drawCircle(color = Color(0xFF0A0B0F), radius = vinylR, center = c)
+                            drawCircle(color = Color(0xFF111111), radius = vinylR, center = c, style = Stroke(3.4.dp.toPx()))
 
-                            // Spinning groove reflections + neon vinyl sheen arcs
+                            // Fine concentric grooves spinning + stationary studio lacquer gloss sheen
                             rotate(degrees = vinylSpin, pivot = c) {
-                                for (g in 1..4) {
-                                    val gr = vinylR * (0.48f + g * 0.11f)
+                                for (g in 1..8) {
+                                    val gr = vinylR * (0.44f + g * 0.062f)
                                     drawCircle(
-                                        color = Color.White.copy(alpha = 0.14f),
+                                        color = Color.White.copy(alpha = if (g % 2 == 0) 0.14f else 0.07f),
                                         radius = gr,
                                         center = c,
-                                        style = Stroke(1.4.dp.toPx())
+                                        style = Stroke(1.2.dp.toPx())
                                     )
                                 }
                                 drawArc(
-                                    color = Color(0xFF7CD4FF).copy(alpha = 0.48f),
-                                    startAngle = -36f,
-                                    sweepAngle = 52f,
+                                    color = Color(0xFF7CD4FF).copy(alpha = 0.54f),
+                                    startAngle = -34f,
+                                    sweepAngle = 54f,
                                     useCenter = false,
                                     topLeft = Offset(c.x - vinylR * 0.80f, c.y - vinylR * 0.80f),
                                     size = Size(vinylR * 1.60f, vinylR * 1.60f),
-                                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
                                 )
                                 drawArc(
-                                    color = Color(0xFFFF4D9E).copy(alpha = 0.48f),
-                                    startAngle = 144f,
-                                    sweepAngle = 52f,
+                                    color = Color(0xFFFF4D9E).copy(alpha = 0.54f),
+                                    startAngle = 146f,
+                                    sweepAngle = 54f,
                                     useCenter = false,
                                     topLeft = Offset(c.x - vinylR * 0.80f, c.y - vinylR * 0.80f),
                                     size = Size(vinylR * 1.60f, vinylR * 1.60f),
-                                    style = Stroke(width = 7.dp.toPx(), cap = StrokeCap.Round)
+                                    style = Stroke(width = 6.dp.toPx(), cap = StrokeCap.Round)
                                 )
                             }
-                            // Center bright gold/pink vinyl label
+                            // Center bright gold vinyl label
                             drawCircle(color = Color(0xFFFFD84D), radius = vinylR * 0.34f, center = c)
                             drawCircle(color = Color(0xFF111111), radius = vinylR * 0.34f, center = c, style = Stroke(2.4.dp.toPx()))
+
+                            // Live Pivoting Brushed Aluminum Turntable Tonearm swinging smoothly onto the record!
+                            val pivot = Offset(size.width * 0.86f, size.height * 0.16f)
+                            val armAngleDeg = 16f + (progress.value.coerceIn(0f, 1f) * 18f)
+                            rotate(degrees = armAngleDeg, pivot = pivot) {
+                                val armLen = vinylR * 0.92f
+                                drawLine(
+                                    color = Color(0xFF111111),
+                                    start = pivot + Offset(2.dp.toPx(), 2.dp.toPx()),
+                                    end = Offset(pivot.x - armLen * 0.18f + 2.dp.toPx(), pivot.y + armLen + 2.dp.toPx()),
+                                    strokeWidth = 7.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                                drawLine(
+                                    color = Color(0xFFE5ECF6),
+                                    start = pivot,
+                                    end = Offset(pivot.x - armLen * 0.18f, pivot.y + armLen),
+                                    strokeWidth = 4.6.dp.toPx(),
+                                    cap = StrokeCap.Round
+                                )
+                                // Stylus headshell
+                                val tip = Offset(pivot.x - armLen * 0.18f, pivot.y + armLen)
+                                drawRoundRect(
+                                    color = Color(0xFFFF4D9E),
+                                    topLeft = Offset(tip.x - 8.dp.toPx(), tip.y - 4.dp.toPx()),
+                                    size = Size(16.dp.toPx(), 20.dp.toPx()),
+                                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx())
+                                )
+                                drawRoundRect(
+                                    color = Color(0xFF111111),
+                                    topLeft = Offset(tip.x - 8.dp.toPx(), tip.y - 4.dp.toPx()),
+                                    size = Size(16.dp.toPx(), 20.dp.toPx()),
+                                    cornerRadius = CornerRadius(4.dp.toPx(), 4.dp.toPx()),
+                                    style = Stroke(2.dp.toPx())
+                                )
+                            }
+                            drawCircle(Color(0xFF111111), radius = 14.dp.toPx(), center = pivot + Offset(2.dp.toPx(), 2.dp.toPx()))
+                            drawCircle(Color(0xFFFFFBF0), radius = 14.dp.toPx(), center = pivot)
+                            drawCircle(Color(0xFF111111), radius = 14.dp.toPx(), center = pivot, style = Stroke(2.6.dp.toPx()))
+                            drawCircle(Color(0xFFCCFF00), radius = 5.dp.toPx(), center = pivot)
 
                             // 9-Bar Vibrant Stereo Spectrum Pillars framing the lower stage behind Bounzy
                             val eqBars = 9
                             val barGap = 6.dp.toPx()
-                            val totalW = size.width * 0.88f
+                            val totalW = size.width * 0.90f
                             val barW = (totalW - barGap * (eqBars - 1)) / eqBars
                             val startX = (size.width - totalW) / 2f
                             val baseY = size.height * 0.92f
@@ -850,9 +799,9 @@ fun BounzeSplashScreen(
                             )
                             for (b in 0 until eqBars) {
                                 val distFromCenter = abs(b - 4)
-                                val archBias = 1.05f - distFromCenter * 0.11f
+                                val archBias = 1.06f - distFromCenter * 0.11f
                                 val wave = abs(sin(beatPhase * 2 * PI + b * 0.78)).toFloat()
-                                val barH = (20.dp.toPx() + wave * 54.dp.toPx()) * archBias
+                                val barH = (22.dp.toPx() + wave * 56.dp.toPx()) * archBias
                                 val bx = startX + b * (barW + barGap)
                                 val corner = CornerRadius(barW * 0.35f, barW * 0.35f)
                                 drawRoundRect(
@@ -874,7 +823,6 @@ fun BounzeSplashScreen(
                                     cornerRadius = corner,
                                     style = Stroke(2.dp.toPx())
                                 )
-                                // Crisp peak-hold floating LED cap above each bar!
                                 val capY = baseY - barH - 8.dp.toPx()
                                 drawRoundRect(
                                     color = Color(0xFF111111),
@@ -890,17 +838,17 @@ fun BounzeSplashScreen(
                             modifier = Modifier
                                 .align(Alignment.BottomCenter)
                                 .padding(bottom = 12.dp)
-                                .width(136.dp)
+                                .width(142.dp)
                                 .height(16.dp)
                                 .graphicsLayer {
                                     scaleX = groundShadowScale
                                     scaleY = groundShadowScale
                                 }
                                 .clip(CircleShape)
-                                .background(Color(0xFF111111).copy(alpha = 0.30f))
+                                .background(Color(0xFF111111).copy(alpha = 0.32f))
                         )
 
-                        // GIANT FREE-BOUNCING INTERACTIVE HERO BOUNZY (Tap Bounzy for a Spin + Confetti Pop!)
+                        // GIANT FREE-BOUNCING INTERACTIVE HERO BOUNZY (5-Act Comedy Music Show + Tap-to-360-Flip!)
                         Box(
                             modifier = Modifier
                                 .offset(y = (mascotHopDp * 1.15f + tapHop.value).dp)
@@ -916,10 +864,11 @@ fun BounzeSplashScreen(
                                 )
                         ) {
                             val splashMood = when {
-                                tapBurst.value > 0.05f -> BounzyMood.CELEBRATE
-                                progress.value < 0.28f -> BounzyMood.WAVE_GREETING
-                                progress.value < 0.56f -> BounzyMood.DANCING_GROOVE
-                                progress.value < 0.84f -> BounzyMood.UPBEAT_PARTY_JUMP
+                                tapBurst.value > 0.05f -> if (tapCount % 2 == 0) BounzyMood.BREAKDANCE_SPIN else BounzyMood.CELEBRATE
+                                progress.value < 0.20f -> BounzyMood.WAVE_GREETING
+                                progress.value < 0.44f -> BounzyMood.DJ_SCRATCH
+                                progress.value < 0.68f -> BounzyMood.DRUMMER_BEAT
+                                progress.value < 0.88f -> BounzyMood.UPBEAT_PARTY_JUMP
                                 else -> BounzyMood.FIREWORKS_FINALE
                             }
                             BounzeMascotCanvas(
@@ -930,32 +879,34 @@ fun BounzeSplashScreen(
                                 stableBodyColor = true,
                                 modifier = Modifier.size(
                                     when {
-                                        isTabletSplash -> 262.dp
-                                        isCompactPhone -> 198.dp
-                                        else -> 226.dp
+                                        isTabletSplash -> 270.dp
+                                        isCompactPhone -> 204.dp
+                                        else -> 234.dp
                                     }
                                 )
                             )
                         }
 
-                        // Vibrant Comic Speech Callout ("HEY!" -> "VIBE!" -> "BOUNZE!" or playful tap easter eggs!)
+                        // Vibrant Comic Speech Callout ("HEY THERE!" -> "SPIN IT!" -> "DROP IT!" -> "BOUNZE!" + Tap Easter Eggs!)
                         val popCallout = when {
-                            tapCount >= 4 -> "PARTY!!"
-                            tapCount == 3 -> "WOAH!!"
-                            tapCount == 2 -> "SPIN!!"
-                            tapCount == 1 -> "BOING!"
-                            progress.value < 0.34f -> "HEY!"
-                            progress.value < 0.72f -> "VIBE!"
-                            else -> "BOUNZE!"
+                            tapCount >= 5 -> "PARTY GOD!!"
+                            tapCount == 4 -> "MEGA DROP!!"
+                            tapCount == 3 -> "SO FUNKY!!"
+                            tapCount == 2 -> "360 FLIP!!"
+                            tapCount == 1 -> "BOING!!"
+                            progress.value < 0.22f -> "HEY!!"
+                            progress.value < 0.46f -> "SPIN IT!"
+                            progress.value < 0.72f -> "DROP IT!"
+                            else -> "BOUNZE!!"
                         }
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopEnd)
                                 .offset(x = 4.dp, y = 4.dp)
                                 .graphicsLayer {
-                                    rotationZ = 9f + stickerTilt * 0.5f
-                                    scaleX = 0.96f + liveBeatPulse * 0.14f
-                                    scaleY = 0.96f + liveBeatPulse * 0.14f
+                                    rotationZ = 9f + stickerTilt * 0.55f
+                                    scaleX = 0.96f + liveBeatPulse * 0.16f
+                                    scaleY = 0.96f + liveBeatPulse * 0.16f
                                 }
                                 .padding(end = 3.dp, bottom = 3.dp)
                         ) {
@@ -969,7 +920,7 @@ fun BounzeSplashScreen(
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(12.dp))
-                                    .background(Color(0xFFFFD84D))
+                                    .background(if (tapCount > 0) Color(0xFFFF9DE2) else Color(0xFFFFD84D))
                                     .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
                                     .padding(horizontal = 12.dp, vertical = 5.dp)
                             ) {
@@ -978,7 +929,7 @@ fun BounzeSplashScreen(
                                     style = MaterialTheme.typography.labelSmall.copy(
                                         fontFamily = tokens.displayFont,
                                         fontWeight = FontWeight.Black,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 13.sp,
                                         letterSpacing = 0.8.sp
                                     ),
                                     color = Color(0xFF111111)
@@ -990,41 +941,41 @@ fun BounzeSplashScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.TopStart)
-                                .offset(x = (-4).dp, y = 14.dp + (cos(beatPhase * 2 * PI) * 5.5f).toFloat().dp)
-                                .graphicsLayer { rotationZ = -14f + stickerTilt * 0.6f }
+                                .offset(x = (-4).dp, y = 14.dp + (cos(beatPhase * 2 * PI) * 6.5f).toFloat().dp)
+                                .graphicsLayer { rotationZ = -14f + stickerTilt * 0.65f }
                         ) {
                             NeoBrutalCartoonSticker(
                                 kind = BrutalStickerKind.STARBURST,
-                                size = 44.dp,
+                                size = 46.dp,
                                 primaryColor = Color(0xFF7CD4FF),
                                 rotationDeg = -10f
                             )
                         }
 
-                        // Playful Bottom-Right Floating Cyan Music Note Medallion (Juggling pair!)
+                        // Playful Bottom-Right Floating Cyan Music Note Medallion
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomEnd)
-                                .offset(x = 6.dp, y = (-16).dp + (cos(beatPhase * 2 * PI + 1.2) * 8f).toFloat().dp)
-                                .graphicsLayer { rotationZ = 12f + stickerTilt * 0.5f }
+                                .offset(x = 6.dp, y = (-16).dp + (cos(beatPhase * 2 * PI + 1.2) * 8.5f).toFloat().dp)
+                                .graphicsLayer { rotationZ = 12f + stickerTilt * 0.55f }
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(42.dp)
                                     .offset(x = 3.dp, y = 3.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF111111))
                             )
                             Box(
                                 modifier = Modifier
-                                    .size(40.dp)
+                                    .size(42.dp)
                                     .clip(CircleShape)
                                     .background(Color(0xFF7CD4FF))
                                     .border(2.4.dp, Color(0xFF111111), CircleShape),
                                 contentAlignment = Alignment.Center
                             ) {
                                 NeoBrutalVectorMusicNote(
-                                    size = 20.dp,
+                                    size = 21.dp,
                                     fillColor = Color(0xFFFFD84D),
                                     inkColor = Color(0xFF111111)
                                 )
@@ -1035,8 +986,8 @@ fun BounzeSplashScreen(
                         Box(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
-                                .offset(x = (-4).dp, y = (-8).dp + (sin(beatPhase * 2 * PI) * 7f).toFloat().dp)
-                                .graphicsLayer { rotationZ = -10f - stickerTilt * 0.45f }
+                                .offset(x = (-4).dp, y = (-8).dp + (sin(beatPhase * 2 * PI) * 7.5f).toFloat().dp)
+                                .graphicsLayer { rotationZ = -10f - stickerTilt * 0.50f }
                         ) {
                             Box(
                                 modifier = Modifier
@@ -1062,7 +1013,7 @@ fun BounzeSplashScreen(
                         }
                     }
 
-                    // Staggered Multi-Color Pop-Art Kinetic Wordmark: B O U N Z E !
+                    // Staggered Interactive Pop-Art Kinetic Wordmark: Tap ANY tile in B O U N Z E ! to pop it!
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(if (isCompactPhone) 4.dp else 5.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -1086,17 +1037,22 @@ fun BounzeSplashScreen(
                             Color(0xFFFF4D9E)
                         )
                         letters.forEachIndexed { idx, ch ->
-                            val waveY = (sin((beatPhase * 2 * PI) + idx * 0.72) * 5.5f).toFloat()
-                            val tilt = if (idx % 2 == 0) -2.5f else 2.5f
+                            val waveY = (sin((beatPhase * 2 * PI) + idx * 0.72) * 6f).toFloat()
+                            val tilt = if (idx % 2 == 0) -2.8f else 2.8f
                             Box(
                                 modifier = Modifier
-                                    .offset(y = waveY.dp)
+                                    .offset(y = (waveY + letterTapJumps[idx].value).dp)
                                     .graphicsLayer {
                                         val s = letterScales[idx].value
                                         scaleX = s
                                         scaleY = s
-                                        rotationZ = tilt + sin((beatPhase * 2 * PI) + idx).toFloat() * 2.5f
+                                        rotationZ = tilt + sin((beatPhase * 2 * PI) + idx).toFloat() * 2.8f
                                     }
+                                    .clickable(
+                                        interactionSource = remember { MutableInteractionSource() },
+                                        indication = null,
+                                        onClick = { triggerLetterPop(idx) }
+                                    )
                                     .padding(end = 2.dp, bottom = 3.dp)
                             ) {
                                 Box(
@@ -1123,7 +1079,7 @@ fun BounzeSplashScreen(
                                         style = MaterialTheme.typography.titleLarge.copy(
                                             fontFamily = tokens.displayFont,
                                             fontWeight = FontWeight.Black,
-                                            fontSize = if (isCompactPhone) 22.sp else 25.sp
+                                            fontSize = if (isCompactPhone) 22.sp else 26.sp
                                         ),
                                         color = textColors[idx]
                                     )
@@ -1266,7 +1222,14 @@ fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            NeoBrutalWinkingMascot(size = 48.dp, isWinking = true, beatPulse = 0.28f)
+            BounzeMascotCanvas(
+                mood = BounzyMood.WINK_GUIDE,
+                accentColor = Color(0xFFCCFF00),
+                secondaryColor = Color(0xFFFF4D9E),
+                forceLightRim = false,
+                stableBodyColor = true,
+                modifier = Modifier.size(54.dp)
+            )
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
                     text = "MADE BY MATTHEW CORPUZ",

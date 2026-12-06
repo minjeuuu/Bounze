@@ -1089,10 +1089,10 @@ private object AlbumVinylColorCache {
                     android.graphics.Color.rgb((rSum / cnt).toInt(), (gSum / cnt).toInt(), (bSum / cnt).toInt())
                 } else return@runCatching null
 
-                // Tone into a museum-grade glossy collector vinyl pigment (rich, saturated, never muddy!)
+                // Tone faithfully to the real album cover color (vibrant collector vinyl pigment!)
                 android.graphics.Color.colorToHSV(chosen, hsv)
-                hsv[1] = hsv[1].coerceIn(0.56f, 0.86f)
-                hsv[2] = hsv[2].coerceIn(0.42f, 0.68f)
+                hsv[1] = hsv[1].coerceIn(0.46f, 0.88f)
+                hsv[2] = hsv[2].coerceIn(0.36f, 0.72f)
                 val out = Color(android.graphics.Color.HSVToColor(hsv))
                 if (cache.size > 64) cache.clear()
                 cache[key] = out
@@ -1138,47 +1138,47 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
     albumVinylColor: Color,
     labelRingColor: Color
 ) {
-    val baseBody = if (useAlbumColor) albumVinylColor else Color(0xFF090A0D)
-    val rimEdge = if (useAlbumColor) {
+    // Pure Jet-Black (#07080B) OR Pure Album-Cover Color — ZERO outer outline or gray side ring!
+    val baseBody = if (useAlbumColor) albumVinylColor else Color(0xFF07080B)
+    val outerShade = if (useAlbumColor) {
         Color(
-            red = (albumVinylColor.red * 0.62f).coerceIn(0f, 1f),
-            green = (albumVinylColor.green * 0.62f).coerceIn(0f, 1f),
-            blue = (albumVinylColor.blue * 0.62f).coerceIn(0f, 1f),
+            red = (albumVinylColor.red * 0.84f).coerceIn(0f, 1f),
+            green = (albumVinylColor.green * 0.84f).coerceIn(0f, 1f),
+            blue = (albumVinylColor.blue * 0.84f).coerceIn(0f, 1f),
             alpha = 1f
         )
     } else {
-        Color(0xFF040507)
+        Color(0xFF050608)
     }
-    val midGlow = if (useAlbumColor) {
+    val innerSheen = if (useAlbumColor) {
         Color(
-            red = (albumVinylColor.red * 1.18f).coerceIn(0f, 1f),
-            green = (albumVinylColor.green * 1.18f).coerceIn(0f, 1f),
-            blue = (albumVinylColor.blue * 1.18f).coerceIn(0f, 1f),
+            red = (albumVinylColor.red * 1.12f).coerceIn(0f, 1f),
+            green = (albumVinylColor.green * 1.12f).coerceIn(0f, 1f),
+            blue = (albumVinylColor.blue * 1.12f).coerceIn(0f, 1f),
             alpha = 1f
         )
     } else {
-        Color(0xFF15171E)
+        Color(0xFF101218)
     }
     val deadWaxColor = if (useAlbumColor) {
         Color(
-            red = (albumVinylColor.red * 0.78f).coerceIn(0f, 1f),
-            green = (albumVinylColor.green * 0.78f).coerceIn(0f, 1f),
-            blue = (albumVinylColor.blue * 0.78f).coerceIn(0f, 1f),
+            red = (albumVinylColor.red * 0.88f).coerceIn(0f, 1f),
+            green = (albumVinylColor.green * 0.88f).coerceIn(0f, 1f),
+            blue = (albumVinylColor.blue * 0.88f).coerceIn(0f, 1f),
             alpha = 1f
         )
     } else {
-        Color(0xFF121319)
+        Color(0xFF0C0D12)
     }
 
-    // 1. Pressed vinyl disc body with subtle radial lacquer depth (deep outer bead -> luminous playable surface)
+    // 1. Seamless pure vinyl body (clean edge-to-edge pure black or pure album color)
     drawCircle(
         brush = Brush.radialGradient(
             0.0f to deadWaxColor,
             0.44f to deadWaxColor,
-            0.52f to midGlow,
-            0.86f to baseBody,
-            0.96f to rimEdge,
-            1.0f to rimEdge,
+            0.54f to innerSheen,
+            0.88f to baseBody,
+            1.0f to outerShade,
             center = center,
             radius = radius
         ),
@@ -1186,68 +1186,50 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
         center = center
     )
 
-    // 2. Spinning fine concentric micro-grooves + realistic Side-A track separation bands
+    // 2. Subtle spinning micro-grooves + track-gap bands
     rotate(spinDeg, pivot = center) {
         val grooveFracs = floatArrayOf(
-            0.91f, 0.885f, 0.86f, 0.835f, 0.805f, 0.78f, 0.755f, 0.725f,
-            0.695f, 0.665f, 0.635f, 0.605f, 0.575f, 0.545f, 0.515f, 0.48f
+            0.93f, 0.90f, 0.87f, 0.84f, 0.81f, 0.78f, 0.75f, 0.72f,
+            0.69f, 0.66f, 0.63f, 0.60f, 0.57f, 0.54f, 0.51f, 0.48f
         )
         grooveFracs.forEachIndexed { idx, frac ->
             val isTrackGap = idx == 4 || idx == 9 || idx == 13
             drawCircle(
                 color = if (useAlbumColor) {
-                    Color.Black.copy(alpha = if (isTrackGap) 0.24f else 0.11f)
+                    Color.Black.copy(alpha = if (isTrackGap) 0.18f else 0.085f)
                 } else {
-                    Color.White.copy(alpha = if (isTrackGap) 0.14f else 0.055f)
+                    Color.White.copy(alpha = if (isTrackGap) 0.11f else 0.045f)
                 },
                 radius = radius * frac,
                 center = center,
-                style = Stroke(width = if (isTrackGap) 1.9f else 0.9f)
+                style = Stroke(width = if (isTrackGap) 1.6f else 0.85f)
             )
         }
-        // Subtle fine specular groove glints that catch the light while rotating
-        drawArc(
-            color = Color.White.copy(alpha = 0.08f),
-            startAngle = 12f,
-            sweepAngle = 42f,
-            useCenter = false,
-            topLeft = Offset(center.x - radius * 0.74f, center.y - radius * 0.74f),
-            size = Size(radius * 1.48f, radius * 1.48f),
-            style = Stroke(width = 1.4f, cap = StrokeCap.Round)
-        )
     }
 
-    // 3. Glossy dead-wax run-out band around center label
-    drawCircle(deadWaxColor, radius = radius * 0.445f, center = center)
-    drawCircle(
-        color = Color.White.copy(alpha = if (useAlbumColor) 0.22f else 0.11f),
-        radius = radius * 0.445f,
-        center = center,
-        style = Stroke(1.1f)
-    )
+    // 3. Smooth dead-wax run-out band around center label
+    drawCircle(deadWaxColor, radius = radius * 0.435f, center = center)
 
-    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy vinyl lacquer reflection — NEVER spins!)
+    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy lacquer light — NEVER spins!)
     drawCircle(
         brush = Brush.sweepGradient(
             0.00f to Color.Transparent,
-            0.09f to Color.White.copy(alpha = if (useAlbumColor) 0.28f else 0.22f),
-            0.16f to Color.White.copy(alpha = if (useAlbumColor) 0.09f else 0.06f),
-            0.26f to Color.Transparent,
+            0.09f to Color.White.copy(alpha = if (useAlbumColor) 0.24f else 0.18f),
+            0.16f to Color.White.copy(alpha = if (useAlbumColor) 0.07f else 0.05f),
+            0.25f to Color.Transparent,
             0.50f to Color.Transparent,
-            0.59f to Color.White.copy(alpha = if (useAlbumColor) 0.26f else 0.20f),
-            0.66f to Color.White.copy(alpha = if (useAlbumColor) 0.08f else 0.05f),
-            0.76f to Color.Transparent,
+            0.59f to Color.White.copy(alpha = if (useAlbumColor) 0.22f else 0.16f),
+            0.66f to Color.White.copy(alpha = if (useAlbumColor) 0.06f else 0.04f),
+            0.75f to Color.Transparent,
             1.00f to Color.Transparent,
             center = center
         ),
-        radius = radius * 0.96f,
+        radius = radius * 0.985f,
         center = center
     )
 
-    // 5. Crisp outer vinyl lip bead + center label backing ring
-    drawCircle(Color.White.copy(alpha = if (useAlbumColor) 0.26f else 0.16f), radius = radius * 0.985f, center = center, style = Stroke(1.3f))
-    drawCircle(Color(0xFF0A0A0D), radius = radius, center = center, style = Stroke(2.2f))
-    drawCircle(labelRingColor, radius = radius * 0.39f, center = center)
+    // 5. Center label backing ring only (ZERO ugly outer rim or side outline!)
+    drawCircle(labelRingColor, radius = radius * 0.385f, center = center)
 }
 
 @Composable
@@ -2025,13 +2007,14 @@ private fun VinylTurntableSkin(
 
     OrngCard(containerColor = tokens.palette.surface) {
         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            // Spacious Single-Row Vinyl Controls (Zero squishing or ellipsized "." buttons on any phone width!)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
@@ -2041,38 +2024,74 @@ private fun VinylTurntableSkin(
                             .background(if (isPlaying) Color(0xFFCCFF00) else Color(0xFF6B655B))
                             .border(1.5.dp, tokens.palette.borderColor, CircleShape)
                     )
-                    NeoBrutalOptionPill(
-                        label = "BLACK",
-                        selected = !useAlbumColorVinyl,
-                        selectedColor = Color(0xFFCCFF00),
-                        onClick = { useAlbumColorVinyl = false }
-                    )
-                    NeoBrutalOptionPill(
-                        label = "ALBUM COLOR",
-                        selected = useAlbumColorVinyl,
-                        selectedColor = Color(0xFFFFD84D),
-                        onClick = { useAlbumColorVinyl = true }
-                    )
+                    // 1-Tap Clean Vinyl Pressing Toggle (shows real color swatch!)
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (useAlbumColorVinyl) albumVinylColor else Color(0xFF111111))
+                            .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                            .bouncyClick { useAlbumColorVinyl = !useAlbumColorVinyl }
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .clip(CircleShape)
+                                .background(if (useAlbumColorVinyl) Color(0xFFFFFBF0) else albumVinylColor)
+                                .border(1.2.dp, Color(0xFF111111), CircleShape)
+                        )
+                        Text(
+                            text = if (useAlbumColorVinyl) "COLOR LP" else "BLACK LP",
+                            style = MaterialTheme.typography.labelSmall.copy(
+                                fontFamily = tokens.monoFont,
+                                fontWeight = FontWeight.Black,
+                                fontSize = 10.sp
+                            ),
+                            color = if (useAlbumColorVinyl) {
+                                AlbumArtPastelExtractor.ensureReadableInk(Color(0xFF111111), albumVinylColor)
+                            } else {
+                                Color(0xFFCCFF00)
+                            },
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                    NeoBrutalOptionPill(
-                        label = "33⅓",
-                        selected = playbackSpeed in 0.92f..1.08f,
-                        selectedColor = Color(0xFFCCFF00),
-                        onClick = { onSpeedChange(1.0f) }
-                    )
-                    NeoBrutalOptionPill(
-                        label = "45",
-                        selected = playbackSpeed in 1.25f..1.48f,
-                        selectedColor = Color(0xFFFFD84D),
-                        onClick = { onSpeedChange(1.35f) }
-                    )
-                    NeoBrutalOptionPill(
-                        label = "78",
-                        selected = playbackSpeed > 1.55f,
-                        selectedColor = Color(0xFFFF9DE2),
-                        onClick = { onSpeedChange(1.65f) }
-                    )
+                    listOf(
+                        Triple("33⅓", playbackSpeed in 0.92f..1.08f, 1.0f),
+                        Triple("45", playbackSpeed in 1.25f..1.48f, 1.35f),
+                        Triple("78", playbackSpeed > 1.55f, 1.65f)
+                    ).forEachIndexed { idx, (lbl, sel, spd) ->
+                        val activeBg = when (idx) {
+                            0 -> Color(0xFFCCFF00)
+                            1 -> Color(0xFFFFD84D)
+                            else -> Color(0xFFFF9DE2)
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) activeBg else tokens.palette.surface2)
+                                .border(2.dp, if (sel) Color(0xFF111111) else tokens.palette.borderColor, RoundedCornerShape(10.dp))
+                                .bouncyClick { onSpeedChange(spd) }
+                                .padding(horizontal = 9.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lbl,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontFamily = tokens.monoFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = 10.sp
+                                ),
+                                color = if (sel) Color(0xFF111111) else tokens.palette.ink,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
                 }
             }
 
@@ -2124,19 +2143,13 @@ private fun VinylTurntableSkin(
                     Canvas(modifier = Modifier.fillMaxSize()) {
                         val r = size.minDimension * 0.495f
                         val c = Offset(size.width * 0.5f, size.height * 0.5f)
-                        // Clean drop shadow under machined aluminum platter
-                        drawCircle(Color(0x40000000), radius = r, center = Offset(c.x + 3.dp.toPx(), c.y + 4.dp.toPx()))
-                        // Clean machined aluminum platter rim
-                        drawCircle(Color(0xFFDFDBD0), radius = r, center = c)
-                        drawCircle(Color(0xFF111111), radius = r, center = c, style = Stroke(2.2.dp.toPx()))
-                        drawCircle(Color(0xFFB5AFA2), radius = r * 0.968f, center = c, style = Stroke(1.4.dp.toPx()))
-                        // Thin slipmat ring
-                        drawCircle(Color(0xFF1C1C22), radius = r * 0.95f, center = c)
+                        // Clean soft ambient shadow directly under the pure vinyl record (ZERO outer gray/beige platter ring!)
+                        drawCircle(Color(0x38000000), radius = r * 0.985f, center = Offset(c.x + 3.dp.toPx(), c.y + 4.dp.toPx()))
 
-                        // Authentic 180g Glossy Jet-Black OR Album-Color-Matched Collector Vinyl!
+                        // Pure Jet-Black OR Album-Cover-Color Collector Vinyl (edge-to-edge, zero side outline!)
                         drawStudioVinylDisc(
                             center = c,
-                            radius = r * 0.935f,
+                            radius = r * 0.985f,
                             spinDeg = activeSpin,
                             useAlbumColor = useAlbumColorVinyl,
                             albumVinylColor = albumVinylColor,

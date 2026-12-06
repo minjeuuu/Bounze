@@ -54,9 +54,12 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteForever
+import androidx.compose.material.icons.rounded.Groups
+import androidx.compose.material.icons.rounded.Lyrics
 import androidx.compose.material.icons.rounded.MusicNote
 import androidx.compose.material.icons.rounded.OndemandVideo
 import androidx.compose.material.icons.rounded.Warning
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -1779,6 +1782,12 @@ fun PowerampRotaryKnob(
 // 5. FLOATING MINI PLAYER BAR & LIVE AUDIO EQ
 // =========================================================================
 
+/**
+ * App-wide hook so any track menu (Library, Now Playing, Search) can invoke BOUNZE! Drop
+ * (share local audio track + synced .lrc, or 1-file .bounzepack bundle).
+ */
+val LocalShareTrackWithLrc = staticCompositionLocalOf<((TrackEntity, Boolean) -> Unit)?> { null }
+
 @Composable
 fun MiniPlayerBar(
     track: TrackEntity?,
@@ -1790,6 +1799,9 @@ fun MiniPlayerBar(
     onOpenQueue: (() -> Unit)? = null,
     onOpenVideo: (() -> Unit)? = null,
     onSkipPrev: (() -> Unit)? = null,
+    onOpenParty: (() -> Unit)? = null,
+    isPartyActive: Boolean = false,
+    onOpenLyrics: (() -> Unit)? = null,
     trailingBuddy: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
@@ -1800,6 +1812,7 @@ fun MiniPlayerBar(
     val shadowDp = if (tokens.shadowOffset > 0.dp) 3.5.dp else 2.dp
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     var dragAccumX by remember { mutableFloatStateOf(0f) }
+    val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
     val isLiveRadio = remember(track.id) {
         track.id.startsWith("stream_")
@@ -1816,7 +1829,7 @@ fun MiniPlayerBar(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .padding(horizontal = 12.dp, vertical = 4.dp)
+            .padding(horizontal = if (isTabletWidth) 16.dp else 12.dp, vertical = if (isTabletWidth) 8.dp else 4.dp)
             .padding(end = shadowDp, bottom = shadowDp)
     ) {
         Box(
@@ -1867,6 +1880,237 @@ fun MiniPlayerBar(
             color = tokens.palette.surface,
             shape = shape
         ) {
+            if (isTabletWidth) {
+                // SPOTIFY / APPLE MUSIC 3-ZONE TABLET DOCKED PLAYER BAR
+                Column {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        // ZONE 1: Artwork + Track Meta
+                        Row(
+                            modifier = Modifier.weight(1.1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            GenerativeAlbumCover(track = track, size = 48.dp, cornerRadius = 12.dp)
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (isLiveRadio) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(7.dp)
+                                                .alpha(if (isPlaying) liveDotAlpha else 0.6f)
+                                                .clip(CircleShape)
+                                                .background(if (isPlaying) Color(0xFFFF3B5C) else Color(0xFF7CD4FF))
+                                        )
+                                    }
+                                    if (isPlaying) {
+                                        NeoBrutalMiniEqBars(
+                                            isPlaying = true,
+                                            barColor = tokens.palette.accent,
+                                            modifier = Modifier.size(width = 16.dp, height = 13.dp)
+                                        )
+                                    }
+                                    Text(
+                                        text = track.title,
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.Black
+                                        ),
+                                        color = tokens.palette.ink,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                }
+                                Text(
+                                    text = if (isLiveRadio) {
+                                        "${if (isPlaying) "LIVE RADIO" else "PAUSED"} / ${track.artist}"
+                                    } else if (track.album.isNotBlank() && !track.album.equals(track.title, ignoreCase = true)) {
+                                        "${track.artist} / ${track.album}"
+                                    } else {
+                                        track.artist
+                                    },
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
+                                    color = tokens.palette.inkMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // ZONE 2: Centered Transport Controls + Progress Bar
+                        Column(
+                            modifier = Modifier.weight(1.0f),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                if (onSkipPrev != null) {
+                                    IconButton(
+                                        onClick = onSkipPrev,
+                                        modifier = Modifier.size(36.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = RetroMuseIcons.SkipPrevTwin,
+                                            contentDescription = "Previous track",
+                                            tint = tokens.palette.ink,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = onTogglePlay,
+                                    modifier = Modifier
+                                        .testTag("mini_play_pause_button")
+                                        .size(42.dp)
+                                        .background(tokens.palette.accent, CircleShape)
+                                        .border(2.2.dp, tokens.palette.borderColor, CircleShape)
+                                ) {
+                                    Icon(
+                                        imageVector = if (isPlaying) RetroMuseIcons.PauseSolid else RetroMuseIcons.PlaySolid,
+                                        contentDescription = if (isPlaying) "Pause" else "Play",
+                                        tint = tokens.palette.onAccent,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = onSkipNext,
+                                    modifier = Modifier
+                                        .testTag("mini_next_button")
+                                        .size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = RetroMuseIcons.SkipNextTwin,
+                                        contentDescription = "Next track",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            BoxWithConstraints(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(6.dp)
+                                    .clip(RoundedCornerShape(3.dp))
+                                    .background(tokens.palette.surface2)
+                                    .border(1.2.dp, tokens.palette.ink.copy(alpha = 0.25f), RoundedCornerShape(3.dp))
+                            ) {
+                                val clamped = progress.coerceIn(0f, 1f)
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth(clamped)
+                                        .height(6.dp)
+                                        .background(
+                                            Brush.horizontalGradient(listOf(tokens.palette.accent, tokens.palette.cardHighlight))
+                                        )
+                                )
+                            }
+                        }
+
+                        // ZONE 3: Studio Actions (Party Jam, Lyrics, Video, Queue)
+                        Row(
+                            modifier = Modifier.weight(0.95f),
+                            horizontalArrangement = Arrangement.End,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            if (onOpenParty != null) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isPartyActive) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                        .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(10.dp))
+                                        .clickable(onClick = onOpenParty)
+                                        .padding(horizontal = 9.dp, vertical = 6.dp)
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
+                                        if (isPartyActive) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .alpha(liveDotAlpha)
+                                                    .clip(CircleShape)
+                                                    .background(Color(0xFFFF3B5C))
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = Icons.Rounded.Groups,
+                                            contentDescription = "BOUNZE! Party",
+                                            tint = if (isPartyActive) Color(0xFF111111) else tokens.palette.ink,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = if (isPartyActive) "LIVE" else "PARTY",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 10.sp
+                                            ),
+                                            color = if (isPartyActive) Color(0xFF111111) else tokens.palette.ink
+                                        )
+                                    }
+                                }
+                                Spacer(Modifier.width(6.dp))
+                            }
+                            if (onOpenLyrics != null) {
+                                IconButton(onClick = onOpenLyrics, modifier = Modifier.size(38.dp)) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lyrics,
+                                        contentDescription = "Lyrics",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                            }
+                            if (onOpenVideo != null) {
+                                IconButton(
+                                    onClick = onOpenVideo,
+                                    modifier = Modifier.testTag("mini_video_button").size(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.OndemandVideo,
+                                        contentDescription = "Watch Video",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(Color(0xFF7CD4FF))
+                                            .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .padding(5.dp)
+                                    )
+                                }
+                            }
+                            if (onOpenQueue != null) {
+                                IconButton(
+                                    onClick = onOpenQueue,
+                                    modifier = Modifier.testTag("mini_queue_button").size(38.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = RetroMuseIcons.QueueStack,
+                                        contentDescription = "Open Queue",
+                                        tint = tokens.palette.ink,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
             Column {
                 Row(
                     modifier = Modifier
@@ -2015,6 +2259,7 @@ fun MiniPlayerBar(
                             .background(tokens.palette.ink)
                     )
                 }
+            }
             }
         }
     }

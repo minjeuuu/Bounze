@@ -74,6 +74,7 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Favorite
 import androidx.compose.material.icons.rounded.FavoriteBorder
 import androidx.compose.material.icons.rounded.GraphicEq
+import androidx.compose.material.icons.rounded.Groups
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.LiveTv
@@ -158,6 +159,7 @@ import com.example.orng.online.OnlineRadioStation
 import com.example.orng.online.RadioCountryOption
 import com.example.orng.online.StreamHealthProbeResult
 import com.example.orng.online.YtMusicItem
+import com.example.orng.system.ImportedBounzePack
 import com.example.ui.theme.BorderStyle
 import com.example.ui.theme.DecorativeOverlay
 import com.example.ui.theme.LocalOrngTokens
@@ -174,6 +176,7 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 enum class ExploreDestination(val title: String) {
+    BOUNZE_PARTY("BOUNZE! Party"),
     YOUTUBE_MUSIC("Video & Stream"),
     LIVE_TV("Live TV"),
     RADIO("World Radio"),
@@ -303,6 +306,7 @@ fun ExploreStudioHub(
     isDarkTheme: Boolean = false,
     onToggleDarkMode: () -> Unit = {},
     onOpenCreativeStudio: (String) -> Unit = {},
+    onImportedSharedTrack: (ImportedBounzePack) -> Unit = {},
     requestedDestination: ExploreDestination? = null,
     onConsumeRequestedDestination: () -> Unit = {}
 ) {
@@ -395,6 +399,24 @@ fun ExploreStudioHub(
                 }
 
                 when (currentDest) {
+                    ExploreDestination.BOUNZE_PARTY -> {
+                        val curTrack = playback.currentTrack
+                        val curLyrics = remember(curTrack?.id, lyrics) {
+                            curTrack?.let { trk -> lyrics.firstOrNull { it.trackId == trk.id } }
+                        }
+                        BounzePartyScreen(
+                            tracks = tracks,
+                            currentTrack = curTrack,
+                            currentPositionMs = playback.positionMs,
+                            isPlaying = playback.isPlaying,
+                            currentLrcText = curLyrics?.lrcText.orEmpty(),
+                            currentLrcOffsetMs = curLyrics?.offsetMs ?: 0L,
+                            defaultDisplayName = account.displayName.ifBlank { "Bounzer" },
+                            onImportedSharedTrack = onImportedSharedTrack,
+                            onShowToast = onShowToast
+                        )
+                    }
+
                     ExploreDestination.THEMES, ExploreDestination.WIDGETS -> ThemeAndWidgetStudioScreen(
                         settings = settings,
                         customThemes = customThemes,
@@ -441,13 +463,8 @@ fun ExploreStudioHub(
                             cloudRepo.observeSavedTracks(if (account.isSignedIn) account.uid else "")
                         }.collectAsState(initial = emptyList())
 
-                        Column(modifier = Modifier.fillMaxSize()) {
-                            ExploreYouTubeAccountStrip(
-                                account = account,
-                                onOpenAccount = onOpenAccount
-                            )
-                            Box(modifier = Modifier.weight(1f)) {
-                                YouTubeMusicHubScreen(
+                        Box(modifier = Modifier.fillMaxSize()) {
+                            YouTubeMusicHubScreen(
                                     googleAccount = account,
                                     cloudSaved = cloudSaved,
                                     offlineDownloads = offlineDownloads,
@@ -478,7 +495,6 @@ fun ExploreStudioHub(
                                     onDeleteOfflineDownload = onDeleteOfflineDownload,
                                     onShowToast = onShowToast
                                 )
-                            }
                         }
                     }
 
@@ -548,11 +564,12 @@ fun ExploreStudioHub(
             }
         } else {
             val tiles = listOf(
+                StudioTile(ExploreDestination.BOUNZE_PARTY, "BOUNZE! Party", "Live Jam & Drop Track + LRC", "LIVE JAM", Icons.Rounded.Groups, "tile_party", Color(0xFFCCFF00)),
                 StudioTile(ExploreDestination.YOUTUBE_MUSIC, "Video & Stream", "Fullscreen & PiP Playback", "HD", Icons.Rounded.OndemandVideo, "tile_ytmusic", Color(0xFF7CD4FF)),
                 StudioTile(ExploreDestination.LIVE_TV, "Live TV", "Worldwide Live Channels", "LIVE TV", Icons.Rounded.LiveTv, "tile_livetv", Color(0xFFFF6B9D)),
                 StudioTile(ExploreDestination.RADIO, "World Radio", "Global FM & 3-Line Lyrics", "LIVE FM", Icons.Rounded.Radio, "tile_radio", Color(0xFFFF9F68)),
                 StudioTile(ExploreDestination.ANALYTICS, "Listening Stats", "Trends & top rotation", "STATS", Icons.Rounded.AutoGraph, "tile_analytics", Color(0xFFFF9DE2)),
-                StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFCCFF00)),
+                StudioTile(ExploreDestination.THEMES, "Themes & Grid", paletteName, "${OrngThemes.allBuiltIn.size} THEMES", Icons.Rounded.Palette, "tile_themes", Color(0xFFFFE566)),
                 StudioTile(ExploreDestination.WIDGETS, "Home Widgets", "36 stage & studio decks", "36 DECKS", Icons.Rounded.Widgets, "tile_widgets", Color(0xFFC7B8FF)),
                 StudioTile(ExploreDestination.ARCADE, "Music Arcade", "Block Blast, Tetris & Rhythm", "12 GAMES", Icons.Rounded.SportsEsports, "tile_arcade", Color(0xFFFFD84D)),
                 StudioTile(ExploreDestination.SETTINGS, "System Settings", "Audio, Lists, BT & Backups", "14 ENGINES", Icons.Rounded.Settings, "tile_settings", Color(0xFF8CFF9B))
@@ -908,77 +925,6 @@ fun ExploreStudioHub(
             }
         }
     }
-}
-
-@Composable
-private fun ExploreYouTubeAccountStrip(
-    account: GoogleAccountSnapshot,
-    onOpenAccount: () -> Unit
-) {
-    val tokens = LocalOrngTokens.current
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .background(if (account.isSignedIn) Color(0xFF13151E) else Color(0xFF7CD4FF))
-            .clickable(onClick = onOpenAccount)
-            .padding(horizontal = 14.dp, vertical = 9.dp)
-            .testTag("yt_hub_account_strip"),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier.weight(1f).padding(end = 8.dp)
-        ) {
-            Icon(
-                imageVector = if (account.isSignedIn) Icons.Rounded.CloudDone else Icons.Rounded.AccountCircle,
-                contentDescription = null,
-                tint = if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111),
-                modifier = Modifier.size(18.dp)
-            )
-            Text(
-                text = if (account.isSignedIn) {
-                    "SIGNED IN AS ${account.displayName.uppercase(Locale.US)}"
-                } else {
-                    "SIGN IN TO SYNC STREAM HISTORY"
-                },
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 9.5.sp
-                ),
-                color = if (account.isSignedIn) Color.White else Color(0xFF111111),
-                maxLines = 1,
-                softWrap = false,
-                modifier = Modifier.fillMaxWidth().bounzeMarquee()
-            )
-        }
-        Box(
-            modifier = Modifier
-                .clip(RoundedCornerShape(7.dp))
-                .background(if (account.isSignedIn) Color(0xFFCCFF00) else Color(0xFF111111))
-                .padding(horizontal = 9.dp, vertical = 4.dp)
-        ) {
-            Text(
-                text = if (account.isSignedIn) "PROFILE" else "SIGN IN",
-                style = MaterialTheme.typography.labelSmall.copy(
-                    fontFamily = tokens.monoFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 9.sp
-                ),
-                color = if (account.isSignedIn) Color(0xFF111111) else Color(0xFFCCFF00),
-                maxLines = 1,
-                softWrap = false
-            )
-        }
-    }
-    Box(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(2.dp)
-            .background(Color(0xFF111111))
-    )
 }
 
 /**

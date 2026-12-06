@@ -746,6 +746,29 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private var bassEnvAvg = 0.08f
     private var beatDecay = 0f
 
+    // Real-Time Center-Panned Human Vocal Isolation (340-3200Hz Mid minus Side stereo instrument suppression)
+    private var vocB0 = 0f; private var vocB2 = 0f; private var vocA1 = 0f; private var vocA2 = 0f
+    private var vocMidX1 = 0f; private var vocMidX2 = 0f; private var vocMidY1 = 0f; private var vocMidY2 = 0f
+    private var vocSideX1 = 0f; private var vocSideX2 = 0f; private var vocSideY1 = 0f; private var vocSideY2 = 0f
+    private var vocMidSqAcc = 0.0
+    private var vocSideSqAcc = 0.0
+    private var vocSampleAcc = 0
+
+    private fun configureCenterVocalFilter(sr: Double) {
+        val safeSr = sr.coerceIn(8000.0, 192000.0)
+        val f0 = 1150.0.coerceAtMost(safeSr * 0.35)
+        val w0 = 2.0 * PI * f0 / safeSr
+        val alpha = sin(w0) / (2.0 * 0.72)
+        val a0 = 1.0 + alpha
+        vocB0 = (alpha / a0).toFloat()
+        vocB2 = (-alpha / a0).toFloat()
+        vocA1 = ((-2.0 * cos(w0)) / a0).toFloat()
+        vocA2 = ((1.0 - alpha) / a0).toFloat()
+        vocMidX1 = 0f; vocMidX2 = 0f; vocMidY1 = 0f; vocMidY2 = 0f
+        vocSideX1 = 0f; vocSideX2 = 0f; vocSideY1 = 0f; vocSideY2 = 0f
+        vocMidSqAcc = 0.0; vocSideSqAcc = 0.0; vocSampleAcc = 0
+    }
+
     fun updateConfig(config: DspConfig) {
         configRef.set(config)
     }
@@ -778,6 +801,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         reverbFdn.configure(sampleRate)
         limiter.configure(sampleRate)
+        configureCenterVocalFilter(srD)
         recomputeFilters(configRef.get(), force = true)
         resetDspState()
         return inputAudioFormat
@@ -951,6 +975,14 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             corrLR += (finalL * finalR - corrLR) * 0.002f
 
             val monoSample = (finalL + finalR) * 0.5f
+            val sideSample = (finalL - finalR) * 0.5f
+            val ym = vocB0 * monoSample + vocB2 * vocMidX2 - vocA1 * vocMidY1 - vocA2 * vocMidY2
+            vocMidX2 = vocMidX1; vocMidX1 = monoSample; vocMidY2 = vocMidY1; vocMidY1 = ym
+            val ys = vocB0 * sideSample + vocB2 * vocSideX2 - vocA1 * vocSideY1 - vocA2 * vocSideY2
+            vocSideX2 = vocSideX1; vocSideX1 = sideSample; vocSideY2 = vocSideY1; vocSideY1 = ys
+            vocMidSqAcc += ym * ym
+            vocSideSqAcc += ys * ys
+            vocSampleAcc++
             fftRing[fftWriteIdx] = monoSample
             fftWriteIdx = (fftWriteIdx + 1) and (FFT_SIZE - 1)
 
@@ -1121,6 +1153,14 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val subBass = ((smoothBins32[0] + smoothBins32[1]) * 0.5f).coerceIn(0f, 1f)
         val overall = (bass * 0.34f + mid * 0.42f + treble * 0.24f).coerceIn(0f, 1f)
 
+        val midVocalRms = if (vocSampleAcc > 0) sqrt(vocMidSqAcc / vocSampleAcc).toFloat() else 0f
+        val sideVocalRms = if (vocSampleAcc > 0) sqrt(vocSideSqAcc / vocSampleAcc).toFloat() else 0f
+        vocMidSqAcc = 0.0; vocSideSqAcc = 0.0; vocSampleAcc = 0
+        val centerIso = ((midVocalRms - sideVocalRms * 0.64f).coerceAtLeast(midVocalRms * 0.12f) * 3.8f).coerceIn(0f, 1f)
+        val stereoDom = if (midVocalRms + sideVocalRms > 1e-4f) {
+            (midVocalRms / (midVocalRms + sideVocalRms)).coerceIn(0f, 1f)
+        } else 0.5f
+
         AudioAnalysisBus.publish(
             AudioTelemetry(
                 fftBins = fft32List,
@@ -1137,7 +1177,9 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
                 trebleEnergy = treble,
                 overallEnergy = overall,
                 beatPulse = beatDecay,
-                isClipping = isClipping
+                isClipping = isClipping,
+                centerVocalEnergy = centerIso,
+                stereoVocalDominance = stereoDom
             )
         )
     }

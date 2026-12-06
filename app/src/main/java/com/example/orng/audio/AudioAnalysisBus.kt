@@ -31,7 +31,10 @@ data class AudioTelemetry(
     val trebleEnergy: Float = 0f,
     val overallEnergy: Float = 0f,
     val beatPulse: Float = 0f,
-    val isClipping: Boolean = false
+    val isClipping: Boolean = false,
+    // Center-panned human vocal isolation (340-3200Hz Mid minus Side stereo instrument suppression)
+    val centerVocalEnergy: Float = -1f,
+    val stereoVocalDominance: Float = 0.5f
 ) {
     val rms: Float get() = rmsLevel
     val bass: Float get() = bassEnergy
@@ -75,6 +78,28 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
     private val hann = FloatArray(fftSize) { i ->
         (0.5 * (1.0 - cos(2.0 * PI * i / (fftSize - 1)))).toFloat()
     }
+    // Real-time stereo center-channel vocal isolation filter (340-3200 Hz Mid minus Side)
+    private var vB0 = 0.0f; private var vB2 = 0.0f; private var vA1 = 0.0f; private var vA2 = 0.0f
+    private var mX1 = 0f; private var mX2 = 0f; private var mY1 = 0f; private var mY2 = 0f
+    private var sX1 = 0f; private var sX2 = 0f; private var sY1 = 0f; private var sY2 = 0f
+    private var midVocalSqAcc = 0.0
+    private var sideVocalSqAcc = 0.0
+    private var vocalAccCount = 0
+
+    private fun configureVocalBiquad(sr: Int) {
+        val safeSr = sr.coerceIn(8000, 192000).toDouble()
+        val f0 = 1150.0.coerceAtMost(safeSr * 0.35)
+        val w0 = 2.0 * PI * f0 / safeSr
+        val alpha = sin(w0) / (2.0 * 0.72)
+        val a0 = 1.0 + alpha
+        vB0 = (alpha / a0).toFloat()
+        vB2 = (-alpha / a0).toFloat()
+        vA1 = ((-2.0 * cos(w0)) / a0).toFloat()
+        vA2 = ((1.0 - alpha) / a0).toFloat()
+        mX1 = 0f; mX2 = 0f; mY1 = 0f; mY2 = 0f
+        sX1 = 0f; sX2 = 0f; sY1 = 0f; sY2 = 0f
+        midVocalSqAcc = 0.0; sideVocalSqAcc = 0.0; vocalAccCount = 0
+    }
 
     override fun onConfigure(inputAudioFormat: AudioProcessor.AudioFormat): AudioProcessor.AudioFormat {
         if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT) {
@@ -84,6 +109,7 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
         channelCount = inputAudioFormat.channelCount.coerceAtLeast(1)
         ringIdx = 0
         samplesSincePublish = 0
+        configureVocalBiquad(sampleRateHz)
         return inputAudioFormat
     }
 
@@ -112,6 +138,14 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
                 rRaw / 32768f
             } else l
             val mono = (l + r) * 0.5f
+            val side = (l - r) * 0.5f
+            val ym = vB0 * mono + vB2 * mX2 - vA1 * mY1 - vA2 * mY2
+            mX2 = mX1; mX1 = mono; mY2 = mY1; mY1 = ym
+            val ys = vB0 * side + vB2 * sX2 - vA1 * sY1 - vA2 * sY2
+            sX2 = sX1; sX1 = side; sY2 = sY1; sY1 = ys
+            midVocalSqAcc += ym * ym
+            sideVocalSqAcc += ys * ys
+            vocalAccCount++
             ringMono[ringIdx] = mono
             ringIdx = (ringIdx + 1) % fftSize
             sumSqL += l * l
@@ -179,6 +213,14 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
         prevBass = bass
         smoothedBeat = (smoothedBeat * 0.72f + (bassFlux * 3.2f).coerceIn(0f, 1f) * 0.28f).coerceIn(0f, 1f)
 
+        val midVocalRms = if (vocalAccCount > 0) sqrt(midVocalSqAcc / vocalAccCount).toFloat() else 0f
+        val sideVocalRms = if (vocalAccCount > 0) sqrt(sideVocalSqAcc / vocalAccCount).toFloat() else 0f
+        midVocalSqAcc = 0.0; sideVocalSqAcc = 0.0; vocalAccCount = 0
+        val centerIso = ((midVocalRms - sideVocalRms * 0.62f).coerceAtLeast(midVocalRms * 0.14f) * 3.8f).coerceIn(0f, 1f)
+        val stereoDom = if (midVocalRms + sideVocalRms > 1e-4f) {
+            (midVocalRms / (midVocalRms + sideVocalRms)).coerceIn(0f, 1f)
+        } else 0.5f
+
         val wave = List(32) { i -> ringMono[(ringIdx + i * (fftSize / 32)) % fftSize] }
         AudioAnalysisBus.publish(
             AudioTelemetry(
@@ -196,7 +238,9 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
                 trebleEnergy = treble,
                 overallEnergy = (rms * 0.65f + (bass + mid + treble) * 0.12f).coerceIn(0f, 1f),
                 beatPulse = smoothedBeat,
-                isClipping = peak >= 0.99f
+                isClipping = peak >= 0.99f,
+                centerVocalEnergy = centerIso,
+                stereoVocalDominance = stereoDom
             )
         )
     }

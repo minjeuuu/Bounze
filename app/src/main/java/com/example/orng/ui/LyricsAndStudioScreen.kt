@@ -247,9 +247,21 @@ fun LyricsAndStudioScreen(
     }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
 
+    val scanContext = androidx.compose.ui.platform.LocalContext.current
     val vocalTracker = remember(track?.id) { LiveVocalSyncTracker() }
     LaunchedEffect(track?.id, parsed) {
         vocalTracker.reset()
+        if (parsed.isSynced && track != null) {
+            val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
+                context = scanContext,
+                trackId = track.id,
+                uriString = track.uriString,
+                parsedLyrics = parsed
+            )
+            if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
+                vocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+            }
+        }
     }
 
     var syncSnapshot by remember(track?.id) { mutableStateOf(LiveVocalSyncSnapshot()) }

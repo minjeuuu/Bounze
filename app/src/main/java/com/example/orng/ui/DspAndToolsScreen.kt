@@ -59,6 +59,8 @@ import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Equalizer
 import androidx.compose.material.icons.rounded.GraphicEq
 import androidx.compose.material.icons.rounded.Mic
+import androidx.compose.material.icons.rounded.Pause
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Save
@@ -835,11 +837,32 @@ fun DspAndToolsScreen(
                                                     overflow = TextOverflow.Ellipsis
                                                 )
                                             }
-                                            OrngPillBadge(
-                                                text = if (playback.pomodoroRunning) "● LIVE" else "READY",
-                                                useMono = true,
-                                                bgColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else tokens.palette.surface2
-                                            )
+                                            Row(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(999.dp))
+                                                    .background(if (playback.pomodoroRunning) Color(0xFFCCFF00) else tokens.palette.surface2)
+                                                    .border(1.8.dp, tokens.palette.ink, RoundedCornerShape(999.dp))
+                                                    .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                            ) {
+                                                if (playback.pomodoroRunning) {
+                                                    Box(
+                                                        modifier = Modifier
+                                                            .size(8.dp)
+                                                            .clip(CircleShape)
+                                                            .background(Color(0xFFFF3B5C))
+                                                    )
+                                                }
+                                                Text(
+                                                    text = if (playback.pomodoroRunning) "LIVE" else "READY",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black
+                                                    ),
+                                                    color = if (playback.pomodoroRunning) Color(0xFF111111) else tokens.palette.ink
+                                                )
+                                            }
                                         }
 
                                         // Circular Neo-Brutal Desk Clock Dial + Dedicated Focus Buddy Mascot
@@ -1013,15 +1036,26 @@ fun DspAndToolsScreen(
                                                 .testTag("pomodoro_toggle"),
                                             contentAlignment = Alignment.Center
                                         ) {
-                                            Text(
-                                                text = if (playback.pomodoroRunning) "❚❚  PAUSE FOCUS SESSION" else "▸  START FOCUS SESSION",
-                                                style = MaterialTheme.typography.labelLarge.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    letterSpacing = 1.sp
-                                                ),
-                                                color = Color(0xFF111111)
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (playback.pomodoroRunning) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                                    contentDescription = null,
+                                                    tint = Color(0xFF111111),
+                                                    modifier = Modifier.size(20.dp)
+                                                )
+                                                Text(
+                                                    text = if (playback.pomodoroRunning) "PAUSE FOCUS SESSION" else "START FOCUS SESSION",
+                                                    style = MaterialTheme.typography.labelLarge.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        letterSpacing = 1.sp
+                                                    ),
+                                                    color = Color(0xFF111111)
+                                                )
+                                            }
                                         }
                                     }
                                 }

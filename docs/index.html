@@ -3,13 +3,11 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>BOUNZE! — Neo-Brutalist Hi-Res Music Studio for Android</title>
-  <meta name="description" content="BOUNZE! — 24-bit Hi-Res Local Music Player, YouTube Music Hub, Instant Acoustic Vocal Sync Lyrics, 10-Band Studio DSP & Karaoke, 25+ Vinyl & Retro Stages, 60+ Themes, 36 Home Widgets, and Pokémon-TCG-Style Shareable Replays." />
-  <meta property="og:title" content="BOUNZE! — Feel Every Beat · Hear Every Word" />
-  <meta property="og:description" content="Neo-Brutalist Hi-Res Android Audio Studio with Bounzy Mascot, Phone & Spotify/Apple-Style Tablet Layouts, Vocal Sync Lyrics, Karaoke DSP, and Shareable Replay Packs." />
-  <meta property="og:image" content="assets/bounze-icon.png" />
-  <link rel="icon" type="image/png" href="assets/bounze-icon.png" />
-  <link rel="apple-touch-icon" href="assets/bounze-icon.png" />
+  <title>BOUNZE! Hi-Res Neo-Brutalist Audio Studio for Android</title>
+  <meta name="description" content="BOUNZE! 24-bit Hi-Res Music Player, BOUNZE! Party Live Jam, Local Track + LRC Drop, YouTube Music Hub, Instant Vocal Sync Lyrics, 10-Band DSP & Karaoke, 30 Stage Styles, 16 XML App Icons, 36 Live Home Widgets, Song Detector, and Replay Packs." />
+  <meta property="og:title" content="BOUNZE! Feel Every Beat. Hear Every Word." />
+  <meta property="og:description" content="Neo-Brutalist Hi-Res Android Audio Studio with official animated Bounzy mascot, Samsung Galaxy S24 FE & Redmi Pad Pro layouts, BOUNZE! Party live jam, 30 stage styles, 36 widgets, and 16 XML icons." />
+  <link id="dynamicFavicon" rel="icon" type="image/svg+xml" href="assets/bounze-icon.svg" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=JetBrains+Mono:wght@600;700;800&family=Plus+Jakarta+Sans:wght@500;600;700;800&family=Unbounded:wght@700;900&display=swap" rel="stylesheet" />
@@ -17,25 +15,45 @@
 </head>
 <body>
 
-  <!-- TOP KINETIC NEO-BRUTAL MARQUEE -->
-  <div class="marquee-bar" aria-hidden="true">
+  <!-- TOP KINETIC MARQUEE RIBBON -->
+  <div class="marquee-ribbon" aria-hidden="true">
     <div class="marquee-track">
-      <span>★ BOUNZE! HI-RES 24-BIT AUDIO</span>
-      <span>★ INSTANT VOCAL SYNC LYRICS</span>
-      <span>★ ZERO-ARTIFACT KARAOKE DSP</span>
-      <span>★ 180G BLACK &amp; ALBUM-COLOR VINYL</span>
-      <span>★ YOUTUBE MUSIC + ARTIST CATALOGS</span>
-      <span>★ SPOTIFY &amp; APPLE STYLE TABLET UI</span>
-      <span>★ POKÉMON TCG STYLE REPLAY PACKS</span>
-      <span>★ 60+ THEMES &amp; 36 HOME WIDGETS</span>
-      <span>★ BOUNZE! HI-RES 24-BIT AUDIO</span>
-      <span>★ INSTANT VOCAL SYNC LYRICS</span>
-      <span>★ ZERO-ARTIFACT KARAOKE DSP</span>
-      <span>★ 180G BLACK &amp; ALBUM-COLOR VINYL</span>
-      <span>★ YOUTUBE MUSIC + ARTIST CATALOGS</span>
-      <span>★ SPOTIFY &amp; APPLE STYLE TABLET UI</span>
-      <span>★ POKÉMON TCG STYLE REPLAY PACKS</span>
-      <span>★ 60+ THEMES &amp; 36 HOME WIDGETS</span>
+      <span>BOUNZE! 24-BIT HI-RES AUDIO</span>
+      <span>/</span>
+      <span>16 OFFICIAL XML APP ICONS</span>
+      <span>/</span>
+      <span>30 NOW PLAYING STAGE STYLES</span>
+      <span>/</span>
+      <span>BOUNZE! PARTY LIVE JAM</span>
+      <span>/</span>
+      <span>DROP TRACK + SYNCED LRC</span>
+      <span>/</span>
+      <span>36 LIVE HOME WIDGETS</span>
+      <span>/</span>
+      <span>INSTANT LOCAL VOCAL SYNC</span>
+      <span>/</span>
+      <span>ZERO-ARTIFACT KARAOKE DSP</span>
+      <span>/</span>
+      <span>SAMSUNG GALAXY S24 FE + REDMI PAD PRO</span>
+      <span>/</span>
+      <span>BOUNZE! 24-BIT HI-RES AUDIO</span>
+      <span>/</span>
+      <span>16 OFFICIAL XML APP ICONS</span>
+      <span>/</span>
+      <span>30 NOW PLAYING STAGE STYLES</span>
+      <span>/</span>
+      <span>BOUNZE! PARTY LIVE JAM</span>
+      <span>/</span>
+      <span>DROP TRACK + SYNCED LRC</span>
+      <span>/</span>
+      <span>36 LIVE HOME WIDGETS</span>
+      <span>/</span>
+      <span>INSTANT LOCAL VOCAL SYNC</span>
+      <span>/</span>
+      <span>ZERO-ARTIFACT KARAOKE DSP</span>
+      <span>/</span>
+      <span>SAMSUNG GALAXY S24 FE + REDMI PAD PRO</span>
+      <span>/</span>
     </div>
   </div>
 
@@ -43,359 +61,418 @@
   <header class="navbar">
     <div class="nav-inner">
       <a href="#top" class="brand-lockup">
-        <img src="assets/bounze-icon.png" alt="BOUNZE! App Icon" class="brand-icon" />
+        <img id="navAppIcon" src="assets/bounze-icon.svg" alt="BOUNZE! Official XML Icon" class="brand-icon" />
         <span>
           <span class="brand-wordmark">BOUNZE!</span>
           <span class="brand-sub">HI-RES AUDIO STUDIO</span>
         </span>
       </a>
-      <nav class="nav-links" aria-label="Primary">
-        <a href="#preview-studio" class="nav-link">LIVE PREVIEW</a>
-        <a href="#replay-pack" class="nav-link">REPLAY PACK</a>
-        <a href="#features" class="nav-link">ALL FEATURES</a>
-        <a href="#download" class="nav-link">DOWNLOAD</a>
+      <nav class="nav-links" aria-label="Main">
+        <a href="#device-preview" class="nav-link">S24 FE / PAD PRO</a>
+        <a href="#icon-studio" class="nav-link">16 ICONS</a>
+        <a href="#stage-gallery" class="nav-link">30 STAGES</a>
+        <a href="#widget-gallery" class="nav-link">36 WIDGETS</a>
+        <a href="#replay-pack" class="nav-link">REPLAY</a>
+        <a href="#all-features" class="nav-link">FEATURES</a>
         <a href="#creator" class="nav-link">CREATOR</a>
       </nav>
-      <a id="navDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="brutal-btn" style="padding: 9px 15px; font-size: 0.78rem;">
-        ⬇ GET APK
+      <a id="navDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="b-btn" style="padding: 9px 15px; font-size: 0.76rem;">
+        <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+        GET APK
       </a>
     </div>
   </header>
 
-  <!-- HERO -->
   <main id="top">
+    <!-- HERO -->
     <section class="hero">
       <div class="container">
         <div class="hero-grid">
           <div class="reveal visible">
-            <div class="hero-badges">
-              <span class="brutal-pill dark">★ ANDROID PHONE + TABLET</span>
-              <span class="brutal-pill cyan">24-BIT / 192KHZ HI-RES</span>
-              <span class="brutal-pill pink">100% FREE · OPEN RELEASE</span>
+            <div style="display:flex;flex-wrap:wrap;gap:8px;">
+              <span class="b-pill dark">ANDROID PHONE + TABLET</span>
+              <span class="b-pill cyan">24-BIT / 192KHZ HI-RES</span>
+              <span class="b-pill pink">100% FREE APK</span>
             </div>
 
             <h1 class="hero-title">
-              FEEL EVERY <span class="hl-lime">BEAT.</span><br />
-              HEAR EVERY <span class="hl-pink">WORD.</span>
+              FEEL EVERY <span class="sticker-word lime">BEAT.</span><br />
+              HEAR EVERY <span class="sticker-word pink">WORD.</span>
             </h1>
 
-            <p class="hero-desc">
-              Meet <strong>BOUNZE!</strong> — the ultra-tactile Neo-Brutalist Hi-Res music player &amp; streaming studio crafted for audiophiles, karaoke singers, and design lovers. Complete with <strong>Bounzy</strong>, your song-aware companion, instant acoustic vocal-synced 3-line lyrics, museum-grade Black &amp; Album-Color Vinyl decks, Spotify/Apple-grade tablet split layouts, and rip-open Replay packs.
+            <p class="hero-lead">
+              <strong>BOUNZE!</strong> is a tactile Neo-Brutalist Hi-Res music player and streaming studio built for phones and big tablets. Hang out with <strong>Bounzy</strong>, host a <strong>BOUNZE! Party</strong> live jam with friends, drop local audio + synced <code>.lrc</code> files in one tap, lock vocal sync on local tracks and streams, spin borderless 180g Black or Album-Color vinyl, explore 30 stage styles, 36 live home widgets, 16 real XML app icons, and rip open collectible Replay booster packs.
             </p>
 
-            <div class="hero-cta-row">
-              <a id="heroDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="brutal-btn" style="font-size: 0.96rem; padding: 15px 26px;">
-                ⬇ DOWNLOAD LATEST APK
+            <div class="hero-actions">
+              <a id="heroDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="b-btn" style="font-size:0.94rem;padding:15px 25px;">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+                DOWNLOAD LATEST APK
               </a>
-              <a href="#preview-studio" class="brutal-btn gold">
-                📱 TRY LIVE APP PREVIEW
+              <a href="#device-preview" class="b-btn gold">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="2" width="14" height="20" rx="3"/><circle cx="12" cy="18" r="1"/></svg>
+                OPEN LIVE PREVIEW
               </a>
-              <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="brutal-btn cream">
-                ★ GITHUB REPO
+              <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="b-btn cream">
+                GITHUB REPO
               </a>
             </div>
 
-            <div class="release-meta" id="releaseMetaBox">
-              <span class="live-dot"></span>
-              <span id="releaseVersionText">CHECKING LATEST GITHUB RELEASE…</span>
-              <span id="releaseSizeText" style="color: var(--ink-muted);">AUTO-DIRECT APK LINK</span>
+            <div class="release-strip">
+              <span class="live-pulse-dot"></span>
+              <span id="releaseVersionText">CHECKING LATEST GITHUB RELEASE...</span>
+              <span id="releaseSizeText" style="color:var(--ink-muted);">AUTO-DIRECT APK</span>
             </div>
           </div>
 
-          <!-- INTERACTIVE BOUNZY HERO STAGE -->
-          <div class="hero-mascot-card reveal visible">
-            <div class="mascot-stage-top">
-              <span class="brutal-pill dark">MEET BOUNZY · TAP ME!</span>
-              <span class="brutal-pill cream" id="bounzyMoodBadge">MOOD: HAPPY BOUNCE</span>
+          <!-- OFFICIAL LIVE CANVAS BOUNZY STAGE -->
+          <div class="mascot-hero-box reveal visible">
+            <div style="position:relative;z-index:2;display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="b-pill dark">OFFICIAL BOUNZY. POKE ME!</span>
+              <span class="b-pill cream" id="heroMoodTag">WINK GUIDE</span>
             </div>
 
-            <div class="mascot-stage-canvas" id="heroBounzyTap" title="Tap Bounzy for a spin & confetti!">
-              <div class="bounzy-speech" id="bounzySpeech">HEY! ♫</div>
-              <div class="hero-vinyl-back"></div>
-              <div class="hero-vinyl-sheen"></div>
-              <div class="bounzy-hero-wrap" id="heroBounzyWrap">
-                <!-- Authentic BOUNZY Neo-Brutalist SVG Mascot -->
-                <svg id="heroBounzySvg" width="186" height="186" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" aria-label="Bounzy Mascot">
-                  <!-- Beat Soundwave Arcs -->
-                  <path d="M12 78 C2 96 2 114 12 132" stroke="#111111" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
-                  <path d="M188 78 C198 96 198 114 188 132" stroke="#111111" stroke-width="6" stroke-linecap="round" opacity="0.85"/>
-                  <!-- Headphone Arch -->
-                  <path d="M32 95 C32 22 168 22 168 95" stroke="#111111" stroke-width="19" stroke-linecap="round"/>
-                  <path d="M35 92 C35 28 165 28 165 92" stroke="#CCFF00" stroke-width="8" stroke-linecap="round"/>
-                  <!-- Legs -->
-                  <path d="M78 164 L72 188 M122 164 L128 188" stroke="#111111" stroke-width="9" stroke-linecap="round"/>
-                  <!-- Hard Offset Chassis Drop Shadow -->
-                  <rect x="44" y="54" width="124" height="116" rx="30" fill="#111111"/>
-                  <!-- Left Earcup (Hot Pink + Speaker Grille) -->
-                  <rect x="14" y="72" width="28" height="58" rx="11" fill="#FF4D9E" stroke="#111111" stroke-width="6"/>
-                  <line x1="21" y1="89" x2="35" y2="89" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="21" y1="101" x2="35" y2="101" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="21" y1="113" x2="35" y2="113" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <!-- Right Earcup (Electric Cyan + Speaker Grille) -->
-                  <rect x="158" y="72" width="28" height="58" rx="11" fill="#7CD4FF" stroke="#111111" stroke-width="6"/>
-                  <line x1="165" y1="89" x2="179" y2="89" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="165" y1="101" x2="179" y2="101" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <line x1="165" y1="113" x2="179" y2="113" stroke="#111111" stroke-width="4" stroke-linecap="round"/>
-                  <!-- Main Cream Chassis -->
-                  <rect id="bounzyBody" x="34" y="44" width="124" height="116" rx="30" fill="#FFFDF5" stroke="#111111" stroke-width="7"/>
-                  <!-- Gloss Highlight + Gold Pin -->
-                  <line x1="50" y1="58" x2="84" y2="58" stroke="#FFFFFF" stroke-width="6" stroke-linecap="round"/>
-                  <circle cx="139" cy="60" r="5" fill="#FFD84D" stroke="#111111" stroke-width="3"/>
-                  <!-- Dynamic Face Layer -->
-                  <g id="bounzyFace">
-                    <!-- Left Eye -->
-                    <circle cx="72" cy="96" r="11" fill="#111111"/>
-                    <circle cx="76" cy="92" r="4" fill="#FFFFFF"/>
-                    <circle cx="69" cy="100" r="2.2" fill="#CCFF00"/>
-                    <!-- Right Wink Eye (>) -->
-                    <path d="M111 87 L129 96 L111 105" stroke="#111111" stroke-width="7" stroke-linecap="round" stroke-linejoin="round"/>
-                    <!-- Blush Cheeks -->
-                    <rect x="49" y="111" width="19" height="9" rx="4.5" fill="#FF9DE2"/>
-                    <rect x="124" y="111" width="19" height="9" rx="4.5" fill="#FF9DE2"/>
-                    <!-- Big Open Grin -->
-                    <path d="M74 122 L118 122 Q96 150 74 122 Z" fill="#111111"/>
-                    <path d="M84 133 Q96 144 108 133 Q96 128 84 133 Z" fill="#FF4D9E"/>
-                  </g>
-                </svg>
-              </div>
-              <div class="hero-app-icon-badge">
-                <img src="assets/bounze-icon.png" alt="BOUNZE icon" />
+            <div class="mascot-stage-arena" id="heroMascotArena" title="Tap Bounzy for funny poses and confetti">
+              <div class="mascot-sunburst"></div>
+              <div class="mascot-speech-bubble" id="heroSpeech">HEY! TAP ME!</div>
+              <canvas id="heroBounzyCanvas" width="236" height="236" style="width:236px;height:236px;position:relative;z-index:3;"></canvas>
+              <div class="mascot-icon-stamp">
+                <img id="heroAppIcon" src="assets/bounze-icon.svg" alt="Active XML App Icon" />
                 <div>
-                  <div style="font-family: var(--font-display); font-size: 0.78rem; line-height: 1.1;">BOUNZE!</div>
-                  <div style="font-family: var(--font-mono); font-size: 0.62rem; font-weight: 800; color: var(--ink-muted);">ANDROID APK</div>
+                  <div style="font-family:var(--font-display);font-size:0.78rem;line-height:1.1;">BOUNZE!</div>
+                  <div id="heroIconName" style="font-family:var(--font-mono);font-size:0.62rem;font-weight:800;color:var(--ink-muted);">ACID WINK XML</div>
                 </div>
               </div>
             </div>
 
-            <div class="eq-hero-bars" aria-hidden="true">
-              <span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span>
-            </div>
-
-            <div class="mood-switcher" id="moodSwitcher">
-              <button class="mood-chip active" data-mood="wink">WINKING</button>
-              <button class="mood-chip" data-mood="cool">SHADES COOL</button>
-              <button class="mood-chip" data-mood="ballad">BALLAD SOUL</button>
-              <button class="mood-chip" data-mood="party">PARTY HYPE</button>
-              <button class="mood-chip" data-mood="crown">CHAMPION ★</button>
-            </div>
+            <div class="mood-bar" id="heroMoodBar"></div>
           </div>
         </div>
 
-        <!-- STATS STRIP -->
-        <div class="stats-strip reveal">
-          <div class="stat-tile">
-            <div class="stat-num">25+</div>
-            <div class="stat-lbl">STAGES &amp; VINYL SKINS</div>
+        <!-- 4-MASCOT COMEDY JAM BAND STRIP (OFFICIAL BOUNZY FUNNY ANIMATIONS!) -->
+        <div class="jam-band-strip reveal" id="jamBandStrip">
+          <div class="jam-tile" style="background:var(--soft-pink);" data-jam-mood="DRUMMER_BEAT">
+            <canvas class="jam-canvas" data-mood="DRUMMER_BEAT" width="76" height="76" style="width:76px;height:76px;flex-shrink:0;"></canvas>
+            <div>
+              <div style="font-family:var(--font-display);font-size:0.86rem;line-height:1.1;">BA DUM TSS!</div>
+              <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;">DRUMMER BEAT</div>
+            </div>
           </div>
-          <div class="stat-tile">
-            <div class="stat-num">60+</div>
-            <div class="stat-lbl">THEMES · AUTO CONTRAST</div>
+          <div class="jam-tile" style="background:var(--cyan);" data-jam-mood="EMOTIONAL_TEARS">
+            <canvas class="jam-canvas" data-mood="EMOTIONAL_TEARS" width="76" height="76" style="width:76px;height:76px;flex-shrink:0;"></canvas>
+            <div>
+              <div style="font-family:var(--font-display);font-size:0.86rem;line-height:1.1;">CRYING IN FLAC</div>
+              <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;">BALLAD AWARE</div>
+            </div>
           </div>
-          <div class="stat-tile">
-            <div class="stat-num">36</div>
-            <div class="stat-lbl">LIVE HOME WIDGETS</div>
+          <div class="jam-tile" style="background:var(--gold);" data-jam-mood="ANGRY_STOMP">
+            <canvas class="jam-canvas" data-mood="ANGRY_STOMP" width="76" height="76" style="width:76px;height:76px;flex-shrink:0;"></canvas>
+            <div>
+              <div style="font-family:var(--font-display);font-size:0.86rem;line-height:1.1;">WHO SKIPPED?!</div>
+              <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;">STEAM STOMP</div>
+            </div>
           </div>
-          <div class="stat-tile">
-            <div class="stat-num">12</div>
-            <div class="stat-lbl">MUSIC ARCADE GAMES</div>
-          </div>
-          <div class="stat-tile">
-            <div class="stat-num">100+</div>
-            <div class="stat-lbl">LYRIC LANGUAGES</div>
+          <div class="jam-tile" style="background:var(--lilac);" data-jam-mood="BREAKDANCE_SPIN">
+            <canvas class="jam-canvas" data-mood="BREAKDANCE_SPIN" width="76" height="76" style="width:76px;height:76px;flex-shrink:0;"></canvas>
+            <div>
+              <div style="font-family:var(--font-display);font-size:0.86rem;line-height:1.1;">WHEEEEE!!</div>
+              <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;">360 BREAKDANCE</div>
+            </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- INTERACTIVE PHONE <-> TABLET ALL-SCREENS PREVIEW STUDIO -->
-    <section id="preview-studio" class="section">
+    <!-- INTERACTIVE SAMSUNG GALAXY S24 FE + REDMI PAD PRO HARDWARE SIMULATOR -->
+    <section id="device-preview" class="section">
       <div class="container">
-        <div class="section-header reveal">
+        <div class="section-head reveal">
           <div>
-            <span class="brutal-pill dark">INTERACTIVE LIVE SIMULATOR</span>
-            <h2 class="section-title">EVERY SCREEN.<br />PHONE &amp; TABLET.</h2>
+            <span class="b-pill dark">LIVE INTERACTIVE HARDWARE SIMULATOR</span>
+            <h2 class="section-title">SAMSUNG GALAXY S24 FE<br />&amp; REDMI PAD PRO.</h2>
           </div>
-          <p class="section-sub">
-            Switch between <strong>Phone View</strong> and <strong>Spotify / Apple Music Split Tablet View</strong> and explore all 13 live screens — spin the Black or Album-Color Vinyl, sweep 3-line lyrics, slide the 10-band EQ, or test the PTCGP Replay pack!
+          <p class="section-copy">
+            Test every single part of BOUNZE! live inside realistic <strong>Samsung Galaxy S24 FE</strong> and 12.1-inch <strong>Redmi Pad Pro</strong> hardware frames (individually or side-by-side in Dual Frame mode!) with sleek icon-only tablet navigation, 3-zone docked player bar, working song detector radar, BOUNZE! Party live jam, 30 stage styles, 36 live widgets, and 16 XML icons.
           </p>
         </div>
 
-        <div class="studio-shell reveal">
-          <div class="studio-controls">
-            <div style="display:flex; align-items:center; gap:10px; flex-wrap:wrap;">
-              <img src="assets/bounze-icon.png" alt="BOUNZE" style="width:32px; height:32px; border-radius:8px; border:2px solid #CCFF00;" />
+        <div class="simulator-deck reveal">
+          <div class="sim-topbar">
+            <div style="display:flex;align-items:center;gap:11px;">
+              <img id="simTopIcon" src="assets/bounze-icon.svg" alt="BOUNZE" style="width:36px;height:36px;border-radius:10px;border:2.2px solid #CCFF00;" />
               <div>
-                <div style="font-family:var(--font-display); font-size:1rem; letter-spacing:0.03em;">BOUNZE! LIVE SCREEN DECK</div>
-                <div id="activeScreenCaption" style="font-family:var(--font-mono); font-size:0.72rem; color:#CCFF00;">02 // NOW PLAYING · 180G BLACK &amp; ALBUM-COLOR VINYL</div>
+                <div style="font-family:var(--font-display);font-size:1rem;">BOUNZE! COMPLETE APP PREVIEW</div>
+                <div id="simCaption" style="font-family:var(--font-mono);font-size:0.7rem;color:var(--lime);font-weight:800;">02 // NOW PLAYING + 30 STAGE STYLES</div>
               </div>
             </div>
 
-            <div class="device-toggle" role="tablist" aria-label="Device View">
-              <button class="device-btn active" id="btnPhoneMode" data-device="phone">📱 PHONE VIEW</button>
-              <button class="device-btn" id="btnTabletMode" data-device="tablet">📲 TABLET SPLIT VIEW</button>
+            <div class="hw-switcher" role="tablist" aria-label="Hardware Preview Mode">
+              <button class="hw-btn active" data-hw="s24fe">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="6" y="2" width="12" height="20" rx="3"/><circle cx="12" cy="5.5" r="1" fill="currentColor"/></svg>
+                GALAXY S24 FE
+              </button>
+              <button class="hw-btn" data-hw="redmipad">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="2" y="4" width="20" height="16" rx="3"/><circle cx="12" cy="6.8" r="0.8" fill="currentColor"/></svg>
+                REDMI PAD PRO
+              </button>
+              <button class="hw-btn" data-hw="dual">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6"><rect x="2" y="5" width="8" height="14" rx="2"/><rect x="12" y="6" width="10" height="12" rx="2"/></svg>
+                DUAL FRAME
+              </button>
             </div>
           </div>
 
-          <div class="screen-pills" id="screenPills">
-            <button class="screen-pill" data-screen="splash">01 SPLASH</button>
-            <button class="screen-pill active" data-screen="nowplaying">02 NOW PLAYING &amp; VINYL</button>
-            <button class="screen-pill" data-screen="lyrics">03 VOCAL SYNC LYRICS</button>
-            <button class="screen-pill" data-screen="video">04 VIDEO &amp; PIP</button>
-            <button class="screen-pill" data-screen="library">05 LIBRARY &amp; SHELVES</button>
-            <button class="screen-pill" data-screen="ythub">06 YT MUSIC HUB</button>
-            <button class="screen-pill" data-screen="catalog">07 ARTIST &amp; ALBUM VIEW</button>
-            <button class="screen-pill" data-screen="search">08 SMART SEARCH</button>
-            <button class="screen-pill" data-screen="explore">09 EXPLORE · RADIO · GAMES</button>
-            <button class="screen-pill" data-screen="dsp">10 10-BAND DSP &amp; KARAOKE</button>
-            <button class="screen-pill" data-screen="widgets">11 THEMES &amp; 36 WIDGETS</button>
-            <button class="screen-pill" data-screen="replay">12 REPLAY STUDIO</button>
-            <button class="screen-pill" data-screen="settings">13 CAST · WATCH · TOOLS</button>
+          <div class="screen-nav" id="screenNav">
+            <button class="screen-tab" data-screen="splash">01 SPLASH</button>
+            <button class="screen-tab active" data-screen="nowplaying">02 NOW PLAYING</button>
+            <button class="screen-tab" data-screen="stages">03 ALL 30 STAGES</button>
+            <button class="screen-tab" data-screen="detect">04 DETECT SONG</button>
+            <button class="screen-tab" data-screen="lyrics">05 VOCAL SYNC</button>
+            <button class="screen-tab" data-screen="video">06 VIDEO + PIP</button>
+            <button class="screen-tab" data-screen="widgets">07 36 WIDGETS</button>
+            <button class="screen-tab" data-screen="icons">08 16 APP ICONS</button>
+            <button class="screen-tab" data-screen="library">09 LIBRARY</button>
+            <button class="screen-tab" data-screen="ythub">10 YT MUSIC</button>
+            <button class="screen-tab" data-screen="catalog">11 ALBUM + ARTIST</button>
+            <button class="screen-tab" data-screen="search">12 SEARCH</button>
+            <button class="screen-tab" data-screen="explore">13 EXPLORE + GAMES</button>
+            <button class="screen-tab" data-screen="dsp">14 10-BAND DSP</button>
+            <button class="screen-tab" data-screen="tools">15 CAST + WATCH</button>
+            <button class="screen-tab" data-screen="party">16 BOUNZE! PARTY</button>
           </div>
 
-          <div class="device-stage-wrap">
-            <div class="device-frame mode-phone" id="deviceFrame">
-              <div class="device-statusbar">
-                <span>9:41</span>
-                <div class="device-camera-pill"></div>
-                <span>HI-RES 24B · 100%</span>
+          <div class="hw-stage" id="hwStage">
+            <div class="hw-frame s24fe" id="hwFrame">
+              <div class="hw-screen-inner">
+                <div class="hw-statusbar" id="hwStatusbar"></div>
+                <div class="hw-viewport" id="hwViewport"></div>
+                <div class="hw-gesture-bar"><span></span></div>
               </div>
-              <div class="device-viewport" id="deviceViewport">
-                <!-- Dynamically rendered live interactive screens -->
+              <div class="hw-device-label" id="hwDeviceLabel">SAMSUNG GALAXY S24 FE / 6.7" 120HZ AMOLED</div>
+            </div>
+            <div class="hw-frame redmipad hw-frame-secondary" id="hwFrameSecondary" hidden>
+              <div class="hw-screen-inner">
+                <div class="hw-statusbar" id="hwStatusbar2"></div>
+                <div class="hw-viewport" id="hwViewport2"></div>
+                <div class="hw-gesture-bar"><span></span></div>
               </div>
+              <div class="hw-device-label">REDMI PAD PRO / 12.1" 2.5K 120HZ LANDSCAPE</div>
             </div>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- PINK DIAGONAL KINETIC MARQUEE -->
-    <div class="marquee-bar pink-bar" aria-hidden="true">
+    <!-- ANGLED PINK MARQUEE -->
+    <div class="marquee-ribbon tilt-pink" aria-hidden="true">
       <div class="marquee-track">
-        <span>✂ RIP OPEN YOUR WEEKLY · MONTHLY · QUARTERLY · YEARLY REPLAY PACK</span>
-        <span>★ 5 COLLECTOR 1080×1920 SHAREABLE POSTERS + 30FPS MP4 STORIES</span>
-        <span>★ REAL CODE-128 BARCODES &amp; QR CARDS</span>
-        <span>✂ RIP OPEN YOUR WEEKLY · MONTHLY · QUARTERLY · YEARLY REPLAY PACK</span>
-        <span>★ 5 COLLECTOR 1080×1920 SHAREABLE POSTERS + 30FPS MP4 STORIES</span>
-        <span>★ REAL CODE-128 BARCODES &amp; QR CARDS</span>
+        <span>16 REAL XML ADAPTIVE APP ICONS</span>
+        <span>+</span>
+        <span>TAP ANY ICON TO SWITCH LIVE</span>
+        <span>+</span>
+        <span>ZERO BLURRY PNGS</span>
+        <span>+</span>
+        <span>MONOCHROME THEMED READY</span>
+        <span>+</span>
+        <span>16 REAL XML ADAPTIVE APP ICONS</span>
+        <span>+</span>
+        <span>TAP ANY ICON TO SWITCH LIVE</span>
+        <span>+</span>
+        <span>ZERO BLURRY PNGS</span>
+        <span>+</span>
+        <span>MONOCHROME THEMED READY</span>
+        <span>+</span>
       </div>
     </div>
 
-    <!-- INTERACTIVE POKÉMON TCG POCKET REPLAY PACK SECTION -->
+    <!-- ALL 16 OFFICIAL XML APP ICONS INTERACTIVE STUDIO -->
+    <section id="icon-studio" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="b-pill pink">DIRECT FROM ANDROID XML VECTORS</span>
+            <h2 class="section-title">ALL 16 OFFICIAL<br />APP ICONS.</h2>
+          </div>
+          <p class="section-copy">
+            Every icon below is converted directly from BOUNZE!'s real <strong>mipmap-anydpi-v26</strong> adaptive vector XML files. Tap any icon to switch the live app icon across this entire site and inside the Galaxy S24 FE / Redmi Pad Pro home screen!
+          </p>
+        </div>
+        <div class="icon-grid-16 reveal" id="iconGrid16"></div>
+      </div>
+    </section>
+
+    <!-- ALL 30 STAGE STYLES INTERACTIVE SHOWCASE -->
+    <section id="stage-gallery" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="b-pill cyan">EVERY SINGLE NOW PLAYING DECK</span>
+            <h2 class="section-title">ALL 30 STAGE STYLES.<br />BORDERLESS BLACK &amp; COLOR VINYL.</h2>
+          </div>
+          <p class="section-copy">
+            Every stage from BOUNZE!'s Stage Grid Picker. Tap any stage card below to jump straight up and render it live inside the Samsung Galaxy S24 FE or Redmi Pad Pro!
+          </p>
+        </div>
+        <div class="filter-row reveal" id="stageFilters">
+          <button class="filter-chip active" data-stage-cat="ALL">ALL (30)</button>
+          <button class="filter-chip" data-stage-cat="CORE">CORE &amp; EDITORIAL (8)</button>
+          <button class="filter-chip" data-stage-cat="HARDWARE">RETRO HARDWARE (16)</button>
+          <button class="filter-chip" data-stage-cat="VIS">VISUALIZERS (3)</button>
+          <button class="filter-chip" data-stage-cat="ART">ART &amp; COLLECTIBLES (3)</button>
+        </div>
+        <div class="stage-grid-28 reveal" id="stageGrid28"></div>
+      </div>
+    </section>
+
+    <!-- ALL 36 HOME SCREEN WIDGETS SHOWCASE -->
+    <section id="widget-gallery" class="section">
+      <div class="container">
+        <div class="section-head reveal">
+          <div>
+            <span class="b-pill gold">GLANCE HOME SCREEN ENGINE</span>
+            <h2 class="section-title">ALL 36 LIVE<br />HOME WIDGETS.</h2>
+          </div>
+          <p class="section-copy">
+            Every single widget from Theme &amp; Widget Studio with real working Play, Pause, Prev, and Next transport buttons. Click any widget below to pin it right onto the Galaxy S24 FE or Redmi Pad Pro Home Screen!
+          </p>
+        </div>
+        <div class="filter-row reveal" id="widgetFilters">
+          <button class="filter-chip active" data-w-cat="ALL">ALL (36)</button>
+          <button class="filter-chip" data-w-cat="PLAYERS">PLAYERS (14)</button>
+          <button class="filter-chip" data-w-cat="RETRO">RETRO HARDWARE (17)</button>
+          <button class="filter-chip" data-w-cat="LYRICS">LYRICS (3)</button>
+          <button class="filter-chip" data-w-cat="UTILITY">UTILITY (2)</button>
+        </div>
+        <div class="widget-grid-36 reveal" id="widgetGrid36"></div>
+      </div>
+    </section>
+
+    <!-- ANGLED COBALT MARQUEE -->
+    <div class="marquee-ribbon tilt-cobalt" aria-hidden="true">
+      <div class="marquee-track">
+        <span>RIP OPEN YOUR WEEKLY / MONTHLY / QUARTERLY / YEARLY REPLAY PACK</span>
+        <span>/</span>
+        <span>5 SHAREABLE 1080x1920 NEO-BRUTAL POSTERS</span>
+        <span>/</span>
+        <span>30FPS ANIMATED MP4 STORIES</span>
+        <span>/</span>
+        <span>SCANNABLE CODE-128 &amp; QR CARDS</span>
+        <span>/</span>
+        <span>RIP OPEN YOUR WEEKLY / MONTHLY / QUARTERLY / YEARLY REPLAY PACK</span>
+        <span>/</span>
+        <span>5 SHAREABLE 1080x1920 NEO-BRUTAL POSTERS</span>
+        <span>/</span>
+        <span>30FPS ANIMATED MP4 STORIES</span>
+        <span>/</span>
+        <span>SCANNABLE CODE-128 &amp; QR CARDS</span>
+        <span>/</span>
+      </div>
+    </div>
+
+    <!-- INTERACTIVE POKEMON TCG POCKET REPLAY PACK SECTION -->
     <section id="replay-pack" class="section">
       <div class="container">
-        <div class="section-header reveal">
+        <div class="section-head reveal">
           <div>
-            <span class="brutal-pill pink">SPOTIFY WRAPPED × APPLE REPLAY × PTCGP</span>
+            <span class="b-pill pink">SPOTIFY WRAPPED x APPLE REPLAY x PTCGP</span>
             <h2 class="section-title">SLICE OPEN YOUR<br />REPLAY BOOSTER PACK.</h2>
           </div>
-          <p class="section-sub">
-            Just like Pokémon TCG Pocket — drag or click across the metallic foil seam below to rip the crimped cap right off, fan out your holographic collector cards, and export 5 Instagram-ready Neo-Brutalist 1080×1920 posters or 30fps MP4 clips!
+          <p class="section-copy">
+            Swipe or tap across the crimped metallic foil seam just like Pokemon TCG Pocket. Watch the crimped cap flip off, fan out your holographic collector stack, and export 5 Instagram-ready 1080x1920 posters or a 30fps animated MP4 clip!
           </p>
         </div>
 
-        <div class="replay-showcase-grid reveal">
-          <!-- PLAYABLE BOOSTER PACK -->
+        <div class="replay-grid reveal">
           <div class="ptcgp-stage">
-            <span class="brutal-pill dark" style="position:relative; z-index:2;">INTERACTIVE DEMO · SWIPE OR CLICK PACK</span>
-
-            <div class="booster-wrap" id="ptcgpPack">
-              <div class="booster-cards-fan">
-                <div class="fan-card c-left"></div>
-                <div class="fan-card c-right"></div>
-                <div class="fan-card c-front">
-                  <div style="display:flex; width:100%; justify-content:space-between;">
-                    <span class="brutal-pill dark" style="font-size:0.62rem; padding:3px 7px;">★★★ HOLO EX</span>
-                    <span class="brutal-pill cream" style="font-size:0.62rem; padding:3px 7px;">4,280M</span>
+            <span class="b-pill dark" style="position:relative;z-index:2;">INTERACTIVE PACK. SWIPE OR CLICK!</span>
+            <div class="booster-pack" id="ptcgpPack">
+              <div class="booster-fan">
+                <div class="fan-card f-l"></div>
+                <div class="fan-card f-r"></div>
+                <div class="fan-card f-m">
+                  <div style="display:flex;width:100%;justify-content:space-between;">
+                    <span class="b-pill dark" style="font-size:0.6rem;padding:3px 7px;">HOLO EX</span>
+                    <span class="b-pill cream" style="font-size:0.6rem;padding:3px 7px;">4,280M</span>
                   </div>
-                  <img src="assets/bounze-icon.png" alt="Replay Emblem" style="width:86px; height:86px; border-radius:16px; border:3px solid #111; box-shadow:4px 4px 0 #111;" />
+                  <canvas id="replayCardBounzy" width="112" height="112" style="width:112px;height:112px;"></canvas>
                   <div>
-                    <div style="font-family:var(--font-display); font-size:0.96rem; line-height:1.1;">THE AUDIOPHILE ARCHITECT</div>
-                    <div style="font-family:var(--font-mono); font-size:0.66rem; font-weight:800; margin-top:4px;">612 SPINS · 88% LOSSLESS</div>
+                    <div style="font-family:var(--font-display);font-size:0.94rem;line-height:1.1;">THE AUDIOPHILE ARCHITECT</div>
+                    <div style="font-family:var(--font-mono);font-size:0.65rem;font-weight:800;margin-top:4px;">612 SPINS / 88% LOSSLESS</div>
                   </div>
-                  <span class="brutal-pill dark" style="font-size:0.62rem;">★ 2026 REPLAY UNLOCKED</span>
+                  <span class="b-pill dark" style="font-size:0.6rem;">2026 REPLAY UNLOCKED</span>
                 </div>
               </div>
-
-              <div class="booster-cap" id="ptcgpCap">✂ SWIPE OR TAP TO SLICE →</div>
-              <div class="booster-pouch">
-                <div style="display:flex; width:100%; justify-content:space-between;">
-                  <span class="brutal-pill cyan" style="font-size:0.62rem; padding:3px 7px;">2026</span>
-                  <span class="brutal-pill pink" style="font-size:0.62rem; padding:3px 7px;">8 CARDS · HOLO</span>
+              <div class="booster-cap">SWIPE ACROSS TO SLICE &rarr;</div>
+              <div class="booster-body">
+                <div style="display:flex;width:100%;justify-content:space-between;">
+                  <span class="b-pill cyan" style="font-size:0.6rem;padding:3px 7px;">2026</span>
+                  <span class="b-pill pink" style="font-size:0.6rem;padding:3px 7px;">8 CARDS / HOLO</span>
                 </div>
-                <div style="width:116px; height:116px; border-radius:24px; background:var(--pink); border:3px solid #111; display:flex; align-items:center; justify-content:center;">
-                  <img src="assets/bounze-icon.png" alt="Bounzy Pack" style="width:82px; height:82px; border-radius:16px; border:2.5px solid #111;" />
+                <div style="width:116px;height:116px;border-radius:24px;background:var(--pink);border:3px solid #111;display:flex;align-items:center;justify-content:center;">
+                  <canvas id="replayPackBounzy" width="96" height="96" style="width:96px;height:96px;"></canvas>
                 </div>
-                <div style="text-align:center; margin-bottom:14px;">
-                  <div style="font-family:var(--font-display); font-size:1.05rem;">BOUNZE! REPLAY</div>
-                  <div style="font-family:var(--font-mono); font-size:0.66rem; font-weight:800;">ROYAL GOLD GALA EDITION</div>
+                <div style="text-align:center;margin-bottom:14px;">
+                  <div style="font-family:var(--font-display);font-size:1.06rem;">BOUNZE! REPLAY</div>
+                  <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;">ROYAL GOLD GALA EDITION</div>
                 </div>
               </div>
             </div>
-
-            <button class="brutal-btn cream" id="btnResetPack" style="position:relative; z-index:2; padding:9px 16px; font-size:0.74rem;">
-              ↻ RESEAL &amp; RIP AGAIN
+            <button class="b-btn cream" id="btnResetPack" style="position:relative;z-index:2;padding:9px 16px;font-size:0.74rem;">
+              RESEAL AND RIP AGAIN
             </button>
           </div>
 
-          <!-- 5 COLLECTOR EXPORT POSTERS -->
-          <div style="display:flex; flex-direction:column; gap:16px;">
-            <div class="brutal-card" style="padding:18px; background:var(--surface);">
-              <span class="brutal-pill lime" style="margin-bottom:8px;">5 EXPORTABLE 1080×1920 EDITIONS + 30FPS MP4</span>
-              <h3 style="font-family:var(--font-display); font-size:1.35rem; margin-bottom:6px;">SAVE TO GALLERY OR SHARE STRAIGHT TO IG STORIES</h3>
-              <p style="font-size:0.9rem; font-weight:600; color:var(--ink-muted);">
-                Every edition renders real album cover art, bundled Archivo Black / JetBrains Mono typography, animated Bounzy mascot stickers, scannable Code-128 barcodes &amp; QR codes — with automatic Weekly, Monthly, Quarterly, Yearly, and All-Time drops!
+          <div style="display:flex;flex-direction:column;gap:16px;">
+            <div class="b-card" style="padding:18px;">
+              <span class="b-pill lime" style="margin-bottom:8px;">5 COLLECTOR 1080x1920 POSTERS + 30FPS MP4</span>
+              <h3 style="font-family:var(--font-display);font-size:1.3rem;margin-bottom:6px;">SAVE DIRECT TO GALLERY OR INSTAGRAM STORIES</h3>
+              <p style="font-size:0.9rem;font-weight:600;color:var(--ink-muted);">
+                Automatic Weekly, Monthly, Quarterly, Yearly, and All-Time Replay drops with real album art collages, custom bundled Archivo Black and JetBrains Mono fonts, animated Bounzy stickers, and real scannable Code-128 and QR codes.
               </p>
             </div>
-
-            <div class="poster-gallery">
-              <div class="mini-poster" style="background:#FFFDF5;">
-                <span class="brutal-pill dark" style="font-size:0.58rem; padding:2px 6px;">01 VINYL ZINE</span>
+            <div class="poster-grid-6">
+              <div class="poster-mini" style="background:#FFFDF5;">
+                <span class="b-pill dark" style="font-size:0.56rem;padding:2px 6px;">01 VINYL ZINE</span>
                 <div style="text-align:center;">
-                  <div style="width:54px; height:54px; margin:0 auto; border-radius:50%; background:#0B0C10; border:2.5px solid #111; display:flex; align-items:center; justify-content:center;">
-                    <div style="width:18px; height:18px; border-radius:50%; background:var(--pink); border:1.5px solid #fff;"></div>
+                  <div style="width:52px;height:52px;margin:0 auto;border-radius:50%;background:#090A0D;border:2.4px solid #111;display:flex;align-items:center;justify-content:center;">
+                    <div style="width:17px;height:17px;border-radius:50%;background:var(--pink);border:1.5px solid #fff;"></div>
                   </div>
-                  <div style="font-family:var(--font-display); font-size:0.84rem; margin-top:6px;">MAGAZINE COVER</div>
+                  <div style="font-family:var(--font-display);font-size:0.82rem;margin-top:6px;">MAGAZINE COVER</div>
                 </div>
-                <div style="font-family:var(--font-mono); font-size:0.62rem; font-weight:800;">2×2 ART COLLAGE + 180G LP</div>
+                <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:800;">2x2 ART COLLAGE + 180G LP</div>
               </div>
-
-              <div class="mini-poster" style="background:linear-gradient(135deg,#FFD84D,#CCFF00,#7CD4FF);">
-                <span class="brutal-pill dark" style="font-size:0.58rem; padding:2px 6px;">02 HOLO TCG</span>
-                <div style="font-family:var(--font-display); font-size:1.02rem; line-height:1.05;">SECRET HOLO EX</div>
-                <div style="font-family:var(--font-mono); font-size:0.62rem; font-weight:800;">PRISM FOIL + HP MINUTES</div>
+              <div class="poster-mini" style="background:linear-gradient(135deg,#FFD84D,#CCFF00,#7CD4FF);">
+                <span class="b-pill dark" style="font-size:0.56rem;padding:2px 6px;">02 HOLO TCG</span>
+                <div style="font-family:var(--font-display);font-size:0.98rem;line-height:1.05;">SECRET HOLO EX</div>
+                <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:800;">FOIL PRISM + MINUTES HP</div>
               </div>
-
-              <div class="mini-poster" style="background:#131520; color:#fff;">
-                <span class="brutal-pill lime" style="font-size:0.58rem; padding:2px 6px;">03 AUDIO DNA</span>
-                <div style="display:flex; gap:3px; align-items:flex-end; height:44px;">
-                  <span style="flex:1; height:45%; background:var(--cyan); border-radius:2px;"></span>
-                  <span style="flex:1; height:80%; background:var(--pink); border-radius:2px;"></span>
-                  <span style="flex:1; height:100%; background:var(--lime); border-radius:2px;"></span>
-                  <span style="flex:1; height:65%; background:var(--gold); border-radius:2px;"></span>
-                  <span style="flex:1; height:90%; background:var(--lilac); border-radius:2px;"></span>
+              <div class="poster-mini" style="background:#131520;color:#fff;">
+                <span class="b-pill lime" style="font-size:0.56rem;padding:2px 6px;">03 AUDIO DNA</span>
+                <div style="display:flex;gap:3px;align-items:flex-end;height:42px;">
+                  <span style="flex:1;height:44%;background:var(--cyan);border-radius:2px;"></span>
+                  <span style="flex:1;height:82%;background:var(--pink);border-radius:2px;"></span>
+                  <span style="flex:1;height:100%;background:var(--lime);border-radius:2px;"></span>
+                  <span style="flex:1;height:64%;background:var(--gold);border-radius:2px;"></span>
+                  <span style="flex:1;height:90%;background:var(--lilac);border-radius:2px;"></span>
                 </div>
-                <div style="font-family:var(--font-mono); font-size:0.62rem; color:var(--lime); font-weight:800;">24-HOUR SOUND CLOCK</div>
+                <div style="font-family:var(--font-mono);font-size:0.6rem;color:var(--lime);font-weight:800;">24-HOUR SOUND CLOCK</div>
               </div>
-
-              <div class="mini-poster" style="background:var(--cyan);">
-                <span class="brutal-pill dark" style="font-size:0.58rem; padding:2px 6px;">04 BENTO GRID</span>
-                <div style="font-family:var(--font-display); font-size:0.95rem;">TOP 5 CHART</div>
-                <div style="font-family:var(--font-mono); font-size:0.62rem; font-weight:800;">REAL COVERS + PLAY BARS</div>
+              <div class="poster-mini" style="background:var(--cyan);">
+                <span class="b-pill dark" style="font-size:0.56rem;padding:2px 6px;">04 BENTO GRID</span>
+                <div style="font-family:var(--font-display);font-size:0.94rem;">TOP 5 CHART</div>
+                <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:800;">REAL COVERS + PLAY BARS</div>
               </div>
-
-              <div class="mini-poster" style="background:#FFFBF0; border-style:dashed;">
-                <span class="brutal-pill dark" style="font-size:0.58rem; padding:2px 6px;">05 RECEIPT</span>
-                <div style="font-family:var(--font-mono); font-size:0.66rem; font-weight:800; line-height:1.3;">
-                  01 ANTHEM 94×<br/>02 BALLAD 71×<br/>TOTAL: 4,280M
+              <div class="poster-mini" style="background:#FFFBF0;border-style:dashed;">
+                <span class="b-pill dark" style="font-size:0.56rem;padding:2px 6px;">05 RECEIPT</span>
+                <div style="font-family:var(--font-mono);font-size:0.64rem;font-weight:800;line-height:1.3;">
+                  01 ANTHEM 94x<br />02 BALLAD 71x<br />TOTAL: 4,280M
                 </div>
-                <div style="height:18px; background:repeating-linear-gradient(90deg,#111 0 2px,#fff 2px 4px,#111 4px 7px,#fff 7px 9px); border:1.5px solid #111;"></div>
+                <div style="height:18px;background:repeating-linear-gradient(90deg,#111 0 2px,#fff 2px 4px,#111 4px 7px,#fff 7px 9px);border:1.5px solid #111;"></div>
               </div>
-
-              <div class="mini-poster" style="background:var(--soft-pink);">
-                <span class="brutal-pill dark" style="font-size:0.58rem; padding:2px 6px;">30FPS MP4</span>
-                <div style="font-family:var(--font-display); font-size:0.95rem; line-height:1.08;">ANIMATED REEL</div>
-                <div style="font-family:var(--font-mono); font-size:0.62rem; font-weight:800;">ALL 5 CHAPTERS · 720×1280</div>
+              <div class="poster-mini" style="background:var(--soft-pink);">
+                <span class="b-pill dark" style="font-size:0.56rem;padding:2px 6px;">30FPS MP4</span>
+                <div style="font-family:var(--font-display);font-size:0.94rem;line-height:1.06;">ANIMATED REEL</div>
+                <div style="font-family:var(--font-mono);font-size:0.6rem;font-weight:800;">ALL 5 CHAPTERS / 720x1280</div>
               </div>
             </div>
           </div>
@@ -403,218 +480,160 @@
       </div>
     </section>
 
-    <!-- COMPLETE FEATURE CATALOG (EVERY SINGLE ENGINE & MICRO-FEATURE!) -->
-    <section id="features" class="section">
+    <!-- COMPLETE FEATURE CATALOG -->
+    <section id="all-features" class="section">
       <div class="container">
-        <div class="section-header reveal">
+        <div class="section-head reveal">
           <div>
-            <span class="brutal-pill gold">COMPLETE ARCHITECTURE · ZERO FEATURES MISSED</span>
-            <h2 class="section-title">PACKED TO THE GROOVES.<br />EVERY DETAIL COUNTS.</h2>
+            <span class="b-pill gold">COMPLETE FEATURE MATRIX</span>
+            <h2 class="section-title">EVERY ENGINE.<br />EVEN THE SMALLEST TOOLS.</h2>
           </div>
-          <p class="section-sub">
-            From bit-perfect 24-bit FLAC decoding and offline PCM vocal-offset cross-correlation down to the smallest tag editor, sleep timer, and 12 built-in arcade games.
+          <p class="section-copy">
+            Zero gimmicks, zero bloat. Every audio filter, lyric translator, radar detector, widget, arcade mini-game, and power utility built right into BOUNZE!.
           </p>
         </div>
 
         <div class="feature-grid">
-          <article class="brutal-card interactive feature-card wide reveal" style="background: #F4FFCC;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">ACOUSTIC ENGINE</span>
-                <h3 style="margin-top:6px;">INSTANT VOCAL SYNC + 3-LINE MULTILINGUAL LYRICS</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--lime);">🎤</div>
-            </div>
-            <ul class="feature-list">
-              <li><strong>Local-Track Acoustic Offset Scanner:</strong> Hardware-decodes local MP3/FLAC PCM via MediaExtractor/MediaCodec, isolates center vocals (320–3100Hz bandpass minus stereo side instruments), and locks heavily offset LRCs ([-30s .. +45s]) instantaneously at 0:00!</li>
-              <li><strong>60fps Hybrid Phonetic Viterbi Engine:</strong> Tracks real vocal attacks, syllable fills, melisma holds, live video audio telemetry, and live radio lyrics auto-lock.</li>
-              <li><strong>Tri-Line Engine (100+ Languages):</strong> Line 1 Original + Line 2 Romanized Pronunciation + Line 3 Context-Aware Natural English Translation — zero skipped verses across Armenian, Filipino, Japanese, Korean, Chinese, Spanish, Polish, Arabic, Russian &amp; more.</li>
-              <li><strong>Built-In LRC/ELRC/SRT/VTT Tools:</strong> Auto-fetch from multiple providers, manual offset nudge, latency presets, LRC editor &amp; file exporter.</li>
+          <article class="b-card pop f-card span2 reveal" style="background:#F2FFCC;">
+            <span class="b-pill dark" style="width:fit-content;">ACOUSTIC LYRIC SYNC ENGINE</span>
+            <h3>INSTANT LOCAL VOCAL SYNC + 3-LINE MULTILINGUAL LYRICS</h3>
+            <ul class="f-list">
+              <li><strong>LocalTrackVocalOffsetScanner:</strong> Decodes local MP3/FLAC PCM via hardware MediaCodec, isolates center vocals (320 to 3100Hz bandpass minus stereo side instruments), and locks offset LRCs across -30s to +45s instantly at 0:00.</li>
+              <li><strong>60fps Hybrid Phonetic Viterbi Engine:</strong> Tracks live vocal attacks, syllable fills, melisma holds, live video audio telemetry, and live radio auto-sync.</li>
+              <li><strong>3-Line Translation (100+ Languages):</strong> Line 1 Original, Line 2 Romanization or Pronunciation, Line 3 Context-Aware Natural Translation with zero skipped verses across Armenian, Filipino, Japanese, Korean, Chinese, Polish, Spanish, Arabic, Russian, and more.</li>
+              <li><strong>Built-In LRC/ELRC/SRT/VTT Suite:</strong> Multi-provider auto-fetch, manual offset nudge, latency presets, lyric editor, and LRC export.</li>
             </ul>
           </article>
 
-          <article class="brutal-card interactive feature-card reveal" style="background: #E8F7FF;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">STUDIO DSP</span>
-                <h3 style="margin-top:6px;">10-BAND EQ &amp; PRO KARAOKE</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--cyan);">🎚️</div>
-            </div>
-            <ul class="feature-list">
-              <li>Studio 10-Band Parametric Equalizer + Pre-Amp + Custom Presets.</li>
-              <li><strong>Zero-Artifact Karaoke Vocal Remover:</strong> Clean Mid/Side vocal suppression that preserves crisp punchy instrumentals with zero muffled/robotic glitches.</li>
-              <li>Bass Boost, 3D Virtualizer, Studio Reverb, Speed (0.5×–2.0×) &amp; Pitch (±12st) rotary knobs, Slowed+Reverb &amp; Sped-Up presets.</li>
-              <li>24-bit/192kHz FLAC, WAV, ALAC, OPUS, MP3, AAC + Gapless + Crossfade + ReplayGain + Audio Output Switcher.</li>
+          <article class="b-card pop f-card reveal" style="background:#E6F7FF;">
+            <span class="b-pill dark" style="width:fit-content;">STUDIO DSP</span>
+            <h3>10-BAND EQ &amp; PRO KARAOKE</h3>
+            <ul class="f-list">
+              <li>10-Band Parametric Equalizer, Pre-Amp, and custom presets.</li>
+              <li><strong>Zero-Artifact Karaoke Vocal Remover:</strong> Clean Mid/Side vocal cancellation that preserves crisp punchy instrumentals without muffled or robotic glitches.</li>
+              <li>Bass Boost, 3D Virtualizer, Studio Reverb, Speed (0.5x to 2.0x) and Pitch (-12 to +12st) rotary knobs, Slowed+Reverb and Sped-Up presets.</li>
+              <li>24-bit/192kHz FLAC, WAV, ALAC, OPUS, MP3, AAC, Gapless playback, Crossfade, ReplayGain, and Audio Output Switcher.</li>
             </ul>
           </article>
 
-          <article class="brutal-card interactive feature-card reveal" style="background: #FFF0F7;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">25+ STAGES</span>
-                <h3 style="margin-top:6px;">BLACK &amp; ALBUM-COLOR VINYL</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--soft-pink);">💿</div>
-            </div>
-            <ul class="feature-list">
-              <li><strong>180g Glossy Jet-Black Vinyl &amp; Album-Color Vinyl:</strong> 1-tap toggle extracting real collector pressing colors straight from album art, with fine micro-grooves, stationary 2-lobe studio sheen, and pivoting tonearm!</li>
-              <li>25+ tactile stages: Coverflow Vinyl Rack, iPod Classic, Cassette Deck, MiniDisc, CD Discman, Boombox, CRT TV, Reel-to-Reel, MPC Drum Pad, Holo Photocard, Polaroid, Swiss/Zine/Riso Posters &amp; 24 Live Canvas Visualizers.</li>
-              <li>12 custom live waveform &amp; brutalist seekbar styles.</li>
+          <article class="b-card pop f-card reveal" style="background:#FFF0F8;">
+            <span class="b-pill dark" style="width:fit-content;">STREAMING + CATALOG</span>
+            <h3>YOUTUBE MUSIC, PIP &amp; DOWNLOADS</h3>
+            <ul class="f-list">
+              <li><strong>Smart Audio / Official MV Switch:</strong> Audio plays crisp studio Official Audio; Video switches cleanly to Official MV, while manually picked unofficial YouTube uploads stay locked.</li>
+              <li><strong>Track Version Guard &amp; Album Fidelity:</strong> Plays the exact album, live, acoustic, or language version you tapped.</li>
+              <li>HD Artist Profiles, Verified Discographies, strict Official Music Video filter in Album View, Borderless Video-Only PiP, and reliable offline MP3/MP4 downloads.</li>
             </ul>
           </article>
 
-          <article class="brutal-card interactive feature-card reveal" style="background: #FFF9E0;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">STREAMING HUB</span>
-                <h3 style="margin-top:6px;">YOUTUBE MUSIC, CATALOG &amp; PIP</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--gold);">🎬</div>
-            </div>
-            <ul class="feature-list">
-              <li><strong>Smart Audio ↔ Official MV Switching:</strong> Audio plays crisp Official Audio; Video toggles cleanly to Official Music Video — while explicitly chosen unofficial YouTube uploads stay locked!</li>
-              <li><strong>Track Version Guard &amp; Strict Album Fidelity:</strong> Plays the exact album/live/acoustic/language version you tapped.</li>
-              <li>Full Artist Profiles (HD Hero, Bio, Complete Discography, Official Music Videos Only filter) + 2-Pane Split Album Views.</li>
-              <li><strong>True Video-Only Borderless PiP</strong> + Reliable Offline MP3/MP4 Downloads.</li>
+          <article class="b-card pop f-card reveal" style="background:#FFF8DB;">
+            <span class="b-pill dark" style="width:fit-content;">EXPLORE STUDIO</span>
+            <h3>DETECT SONG, RADIO, TV &amp; 12 GAMES</h3>
+            <ul class="f-list">
+              <li><strong>Detect Song Radar:</strong> Live Shazam-style microphone &amp; stream song detector that saves every match straight to your Replay log.</li>
+              <li>Global Live Radio &amp; Live TV with real-time synchronized lyrics detection.</li>
+              <li><strong>12 Built-In Music Arcade Games:</strong> Rhythm Drop, Beat Tap, Tempo Match, Vinyl Spin, Lyric Quiz, Sound Memory, and more.</li>
+              <li>24-Hour Listening Clock, real play statistics, and daily quests.</li>
             </ul>
           </article>
 
-          <article class="brutal-card interactive feature-card reveal" style="background: #F4EFFF;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">LIVING COMPANION</span>
-                <h3 style="margin-top:6px;">SONG-AWARE BOUNZY MASCOT</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--lilac);">🎧</div>
-            </div>
-            <ul class="feature-list">
-              <li>Reads real lyrics, emotional sentiment, energy, karaoke state &amp; tempo — gently sways with soulful emotion on ballads instead of dancing randomly!</li>
-              <li>Stable iconic cream/lime body color with expressive moods, tap-to-bounce reactions, and interactive splash choreography.</li>
-              <li>Interactive walkthrough coach marks &amp; daily quests.</li>
+          <article class="b-card pop f-card reveal" style="background:#F3EDFF;">
+            <span class="b-pill dark" style="width:fit-content;">PERSONALIZATION</span>
+            <h3>60+ THEMES, 16 ICONS &amp; 36 WIDGETS</h3>
+            <ul class="f-list">
+              <li>60+ Neo-Brutalist, Y2K, Obsidian, Pastel, and Dynamic Album-Art themes with automatic WCAG AA contrast safety.</li>
+              <li>16 real adaptive XML App Icons with monochrome Android theming.</li>
+              <li>36 Glance Home Widgets matching Theme Studio previews with real working transport buttons.</li>
+              <li>Custom font pairings, border thickness, shadow depth, and 12 custom seekbar styles.</li>
             </ul>
           </article>
 
-          <article class="brutal-card interactive feature-card reveal" style="background: #ECFFF0;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">EXPLORE HUB</span>
-                <h3 style="margin-top:6px;">RADIO, TV, RADAR &amp; 12 GAMES</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--mint);">🕹️</div>
-            </div>
-            <ul class="feature-list">
-              <li><strong>Global Live Radio &amp; Live TV</strong> with real-time synchronized lyrics detection.</li>
-              <li><strong>Live Song Detector Radar:</strong> Identify tracks playing around you and save discoveries straight to Replay.</li>
-              <li><strong>12 Playable Music Arcade Games:</strong> Rhythm Drop, Beat Tap, Tempo Match, Vinyl Spin, Lyric Quiz, Sound Memory &amp; more.</li>
-              <li>Real listening stats, hourly sound clock &amp; Listening Insights.</li>
-            </ul>
-          </article>
-
-          <article class="brutal-card interactive feature-card reveal" style="background: var(--surface);">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">PERSONALIZATION</span>
-                <h3 style="margin-top:6px;">60+ THEMES &amp; 36 WIDGETS</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--coral);">🎨</div>
-            </div>
-            <ul class="feature-list">
-              <li>60+ built-in Neo-Brutalist, Pastel, Obsidian &amp; Dynamic Album-Art themes with automatic WCAG AA ink contrast protection!</li>
-              <li>5 Chrome Styles (Neo-Brutal Candy, Y2K Window, Liquid Glass, Obsidian Hi-Fi, Editorial Bento) + Custom Font Pairings &amp; Grid Backdrops.</li>
-              <li><strong>36 Live Glance Home Screen Widgets</strong> matching Theme Studio previews with working Play/Pause/Prev/Next controls.</li>
-            </ul>
-          </article>
-
-          <article class="brutal-card interactive feature-card wide reveal" style="background: #FFFDF5;">
-            <div class="feature-head">
-              <div>
-                <span class="brutal-pill dark">POWER ECOSYSTEM</span>
-                <h3 style="margin-top:6px;">TABLET SPLIT UI, CAST, WATCH &amp; POWER TOOLS</h3>
-              </div>
-              <div class="feature-icon" style="background: var(--gold);">⚡</div>
-            </div>
-            <ul class="feature-list">
-              <li><strong>Spotify &amp; Apple Music Tablet Architecture:</strong> Persistent Left Sidebar Navigation Rail, 2-Pane Split Now Playing (Artwork + Live Synced Lyrics / Queue / Studio side-by-side!), 2-Pane Split Album View, and multi-column Artist Discographies.</li>
-              <li><strong>Chromecast / TV Stage + Wear OS Watch Companion:</strong> Cast your active visual stage &amp; live lyrics straight to big screens and control playback from your wrist.</li>
-              <li><strong>Creative Studio &amp; Library Power Tools:</strong> Vinyl Collector Shelves &amp; Spine View, Full Metadata Tag Editor, A-B Loop, Audio Bookmarks, Sleep Timer, Focus Pomodoro, Dice Drop Randomizer, Command Palette, Playlist Importer &amp; Cloud/Local Backup!</li>
+          <article class="b-card pop f-card span2 reveal" style="background:var(--surface);">
+            <span class="b-pill dark" style="width:fit-content;">ECOSYSTEM &amp; POWER TOOLS</span>
+            <h3>TABLET SPLIT ARCHITECTURE, CAST, WATCH &amp; CREATIVE LAB</h3>
+            <ul class="f-list">
+              <li><strong>Redmi Pad Pro / Tablet Split Layouts:</strong> Persistent Spotify/Apple-style left sidebar navigation rail, 2-Pane Split Now Playing (Artwork + Live Synced Lyrics / Queue / Studio side-by-side), 2-Pane Split Album View, and multi-column Artist Discographies.</li>
+              <li><strong>Chromecast TV Stage &amp; Wear OS Watch Companion:</strong> Cast live visual stages and lyrics to TVs and control playback right from your smartwatch.</li>
+              <li><strong>Power Utilities:</strong> Vinyl Collector Shelves &amp; Spine View, Full ID3/FLAC Tag Editor, A-B Loop, Audio Bookmarks, Sleep Timer, Focus Pomodoro, Dice Drop Randomizer, Command Palette, Creative Receipt &amp; Card Maker, Playlist Import, and Backup/Restore.</li>
             </ul>
           </article>
         </div>
       </div>
     </section>
 
-    <!-- AUTOMATIC LATEST APK DOWNLOAD + CREATOR LINKS -->
+    <!-- AUTOMATIC LATEST RELEASE APK DOWNLOAD + CREATOR -->
     <section id="download" class="section">
       <div class="container">
-        <div class="download-banner reveal">
+        <div class="download-deck reveal">
           <div>
-            <div style="display:flex; align-items:center; gap:12px; margin-bottom:14px;">
-              <img src="assets/bounze-icon.png" alt="BOUNZE! Icon" style="width:64px; height:64px; border-radius:16px; border:3px solid #CCFF00; box-shadow:4px 4px 0 #FF4D9E;" />
+            <div style="display:flex;align-items:center;gap:14px;margin-bottom:14px;">
+              <img id="dlAppIcon" src="assets/bounze-icon.svg" alt="BOUNZE! Icon" style="width:66px;height:66px;border-radius:18px;border:3px solid var(--lime);box-shadow:5px 5px 0 var(--pink);" />
               <div>
-                <span class="brutal-pill lime" id="dlBadgeTag">AUTO-LATEST RELEASE APK</span>
-                <h2 style="font-family:var(--font-display); font-size:clamp(1.7rem,3.4vw,2.6rem); line-height:1.05; margin-top:6px;">GET BOUNZE! FOR ANDROID</h2>
+                <span class="b-pill lime" id="dlBadgeTag">AUTO-LATEST RELEASE APK</span>
+                <h2 style="font-family:var(--font-display);font-size:clamp(1.7rem,3.4vw,2.65rem);line-height:1.04;margin-top:6px;">DOWNLOAD BOUNZE! APK</h2>
               </div>
             </div>
 
-            <p style="color:#D8DEEC; font-weight:600; font-size:0.96rem; margin-bottom:20px;">
-              Share this page with friends! Clicking the button below automatically fetches and downloads the newest signed release APK straight from GitHub Releases — zero accounts, zero paywalls, 100% pure audio.
+            <p style="color:#D8DEEC;font-weight:600;font-size:0.95rem;margin-bottom:20px;">
+              Send this link to your friends! Clicking Download below automatically grabs the newest signed release APK straight from GitHub Releases. No login, no ads, 100% free.
             </p>
 
-            <div style="display:flex; flex-wrap:wrap; gap:12px; align-items:center;">
-              <a id="mainApkDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="brutal-btn" style="font-size:1rem; padding:16px 28px; box-shadow:5px 5px 0 #FF4D9E;">
-                ⬇ DOWNLOAD LATEST APK
+            <div style="display:flex;flex-wrap:wrap;gap:12px;">
+              <a id="mainApkDownloadBtn" href="https://github.com/minjeuuu/Bounze/releases/latest" class="b-btn" style="font-size:0.98rem;padding:16px 28px;box-shadow:5px 5px 0 var(--pink);">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m0 0l-5-5m5 5l5-5M4 20h16"/></svg>
+                DOWNLOAD LATEST APK
               </a>
-              <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener" class="brutal-btn cyan">
-                ALL RELEASES ↗
+              <a href="https://github.com/minjeuuu/Bounze/releases" target="_blank" rel="noopener" class="b-btn cyan">
+                ALL RELEASES
               </a>
             </div>
 
-            <div class="install-steps">
-              <div class="install-step">
-                <div style="color:var(--lime); margin-bottom:4px;">STEP 01</div>
-                Tap <strong>Download Latest APK</strong> to save the newest build directly to your phone or tablet.
+            <div class="step-row">
+              <div class="step-box">
+                <div style="color:var(--lime);margin-bottom:4px;">01 / DOWNLOAD</div>
+                Tap Download Latest APK to save the newest build directly to your phone or tablet.
               </div>
-              <div class="install-step">
-                <div style="color:var(--cyan); margin-bottom:4px;">STEP 02</div>
-                Open the downloaded <strong>.apk</strong> file and allow <em>Install Unknown Apps</em> if prompted.
+              <div class="step-box">
+                <div style="color:var(--cyan);margin-bottom:4px;">02 / INSTALL</div>
+                Open the downloaded .apk file and tap Install (allow Unknown Apps if Android asks).
               </div>
-              <div class="install-step">
-                <div style="color:var(--soft-pink); margin-bottom:4px;">STEP 03</div>
-                Launch <strong>BOUNZE!</strong>, tap Bounzy on the splash screen, and enjoy Hi-Res audio!
+              <div class="step-box">
+                <div style="color:var(--soft-pink);margin-bottom:4px;">03 / BOUNZE</div>
+                Launch BOUNZE!, tap Bounzy on the splash screen, and enjoy Hi-Res audio!
               </div>
             </div>
           </div>
 
-          <!-- CREATOR SIGNATURE & SOCIAL LINKS -->
-          <div id="creator" class="creator-card">
-            <div style="display:flex; align-items:center; justify-content:space-between; gap:10px;">
-              <span class="brutal-pill dark">MADE WITH ♥ BY CREATOR</span>
-              <span class="brutal-pill cream">BOUNZE! STUDIO</span>
+          <div id="creator" class="creator-box">
+            <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+              <span class="b-pill dark">CREATED BY</span>
+              <span class="b-pill cream">BOUNZE! STUDIO</span>
             </div>
 
-            <div style="display:flex; align-items:center; gap:14px;">
-              <img src="assets/bounze-icon.png" alt="Matthew Corpuz BOUNZE" style="width:68px; height:68px; border-radius:18px; border:3px solid #111; box-shadow:4px 4px 0 #111;" />
+            <div style="display:flex;align-items:center;gap:14px;">
+              <img id="creatorAppIcon" src="assets/bounze-icon.svg" alt="BOUNZE Studio" style="width:68px;height:68px;border-radius:18px;border:3px solid #111;box-shadow:4px 4px 0 #111;" />
               <div>
-                <div style="font-family:var(--font-display); font-size:1.35rem; line-height:1.1;">MATTHEW CORPUZ</div>
-                <div style="font-family:var(--font-mono); font-size:0.78rem; font-weight:800; color:#2C2938;">CREATOR OF BOUNZE! · @an_mnso</div>
+                <div style="font-family:var(--font-display);font-size:1.35rem;line-height:1.08;">MATTHEW CORPUZ</div>
+                <div style="font-family:var(--font-mono);font-size:0.76rem;font-weight:800;color:#2C2938;">CREATOR OF BOUNZE! / @an_mnso</div>
               </div>
             </div>
 
-            <p style="font-size:0.9rem; font-weight:700; color:#23202E;">
-              Follow for new feature drops, custom theme updates, Replay editions, and sneak peeks of what's coming next to BOUNZE!
+            <p style="font-size:0.88rem;font-weight:700;color:#23202E;">
+              Follow for new BOUNZE! updates, Replay drops, new stage styles, and behind-the-scenes builds.
             </p>
 
-            <div class="social-row">
-              <a href="https://www.facebook.com/anmnso" target="_blank" rel="noopener" class="brutal-btn cyan" style="flex:1; min-width:130px;">
-                FACEBOOK ↗
+            <div style="display:flex;flex-wrap:wrap;gap:10px;">
+              <a href="https://www.facebook.com/anmnso" target="_blank" rel="noopener" class="b-btn cyan" style="flex:1;min-width:130px;">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="currentColor"><path d="M14 13.5h2.5l1-4H14v-2c0-1.03 0-2 2-2h1.5V2.14c-.326-.043-1.557-.14-2.857-.14C11.928 2 10 3.657 10 6.7v2.8H7v4h3V22h4v-8.5z"/></svg>
+                FACEBOOK
               </a>
-              <a href="https://www.instagram.com/an_mnso" target="_blank" rel="noopener" class="brutal-btn pink" style="flex:1; min-width:130px;">
-                INSTAGRAM ↗
+              <a href="https://www.instagram.com/an_mnso" target="_blank" rel="noopener" class="b-btn pink" style="flex:1;min-width:130px;">
+                <svg class="svg-ic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="12" cy="12" r="4"/><circle cx="17.5" cy="6.5" r="1.2" fill="currentColor" stroke="none"/></svg>
+                INSTAGRAM
               </a>
             </div>
-            <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="brutal-btn dark" style="width:100%;">
-              ★ STAR ON GITHUB (minjeuuu/Bounze)
+            <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener" class="b-btn dark" style="width:100%;">
+              GITHUB / minjeuuu/Bounze
             </a>
           </div>
         </div>
@@ -622,28 +641,19 @@
     </section>
   </main>
 
-  <!-- FLOATING INTERACTIVE BOUNZY COMPANION -->
-  <button class="floating-bounzy" id="floatingBounzy" title="Tap Bounzy!">
-    <svg width="40" height="40" viewBox="0 0 200 200" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
-      <path d="M32 95 C32 22 168 22 168 95" stroke="#111111" stroke-width="20" stroke-linecap="round"/>
-      <path d="M35 92 C35 28 165 28 165 92" stroke="#CCFF00" stroke-width="8" stroke-linecap="round"/>
-      <rect x="14" y="72" width="28" height="58" rx="11" fill="#FF4D9E" stroke="#111111" stroke-width="7"/>
-      <rect x="158" y="72" width="28" height="58" rx="11" fill="#7CD4FF" stroke="#111111" stroke-width="7"/>
-      <rect x="34" y="44" width="124" height="116" rx="30" fill="#FFFDF5" stroke="#111111" stroke-width="8"/>
-      <circle cx="72" cy="96" r="12" fill="#111111"/>
-      <path d="M111 87 L129 96 L111 105" stroke="#111111" stroke-width="8" stroke-linecap="round" stroke-linejoin="round"/>
-      <path d="M74 122 L118 122 Q96 150 74 122 Z" fill="#111111"/>
-    </svg>
-    <span class="floating-bounzy-msg" id="floatingBounzyMsg">TAP ME TO BOUNZE! ♫</span>
+  <!-- FLOATING OFFICIAL ANIMATED BOUNZY CORNER BUDDY -->
+  <button class="corner-bounzy" id="cornerBounzyBtn" title="Poke Bounzy!">
+    <canvas id="cornerBounzyCanvas" width="48" height="48" style="width:48px;height:48px;"></canvas>
+    <span class="corner-bounzy-text" id="cornerBounzyText">POKE ME TO BOUNZE!</span>
   </button>
 
   <footer>
-    <div class="container footer-inner">
-      <div style="display:flex; align-items:center; gap:10px;">
-        <img src="assets/bounze-icon.png" alt="BOUNZE!" style="width:28px; height:28px; border-radius:7px; border:2px solid #111;" />
-        <span>BOUNZE! HI-RES AUDIO STUDIO · MADE BY MATTHEW CORPUZ</span>
+    <div class="container footer-row">
+      <div style="display:flex;align-items:center;gap:10px;">
+        <img id="footerAppIcon" src="assets/bounze-icon.svg" alt="BOUNZE" style="width:28px;height:28px;border-radius:8px;border:2px solid #111;" />
+        <span>BOUNZE! HI-RES AUDIO STUDIO / MADE BY MATTHEW CORPUZ</span>
       </div>
-      <div style="display:flex; gap:14px; flex-wrap:wrap;">
+      <div style="display:flex;gap:16px;flex-wrap:wrap;">
         <a href="https://www.facebook.com/anmnso" target="_blank" rel="noopener">FACEBOOK</a>
         <a href="https://www.instagram.com/an_mnso" target="_blank" rel="noopener">INSTAGRAM</a>
         <a href="https://github.com/minjeuuu/Bounze" target="_blank" rel="noopener">GITHUB</a>
@@ -652,6 +662,7 @@
     </div>
   </footer>
 
+  <script src="mascot.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
