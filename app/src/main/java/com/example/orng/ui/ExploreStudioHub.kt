@@ -66,6 +66,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AccountCircle
 import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloudDone
 import androidx.compose.material.icons.rounded.DarkMode
@@ -576,24 +577,21 @@ fun ExploreStudioHub(
             )
 
             val exploreScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-            val tileCols = when {
-                exploreScreenWidthDp >= 960 -> 4
-                exploreScreenWidthDp >= 640 -> 3
-                else -> 2
-            }
+            // 9 tiles -> symmetric 3x3 on tablets (ZERO orphan tile!) and 2-col on phones!
+            val tileCols = if (exploreScreenWidthDp >= 640) 3 else 2
 
             val exploreIsTablet = exploreScreenWidthDp >= 640
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier
+                    .widthIn(max = 1120.dp)
                     .fillMaxSize()
-                    .widthIn(max = 1440.dp)
                     .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(
                     start = if (exploreIsTablet) 24.dp else 14.dp,
                     end = if (exploreIsTablet) 24.dp else 14.dp,
                     top = statusBarTop + 10.dp,
-                    bottom = navBarBottom + 200.dp
+                    bottom = navBarBottom + if (exploreIsTablet) 112.dp else 200.dp
                 ),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
@@ -627,6 +625,21 @@ fun ExploreStudioHub(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+                            val openBounzeDrop = LocalOpenBounzeDrop.current
+                            if (openBounzeDrop != null) {
+                                NeoBrutalCircleButton(
+                                    onClick = { openBounzeDrop(playback.currentTrack) },
+                                    bgColor = Color(0xFFCCFF00),
+                                    size = 42.dp
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Bolt,
+                                        contentDescription = "BOUNZE! It Fast Share",
+                                        tint = Color(0xFF111111),
+                                        modifier = Modifier.size(21.dp)
+                                    )
+                                }
+                            }
                             NeoBrutalCircleButton(
                                 onClick = onToggleDarkMode,
                                 bgColor = if (isDarkTheme) Color(0xFFFFD84D) else Color(0xFF18181D),
@@ -2567,20 +2580,21 @@ private fun AestheticLiveTvScreen(
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
+            .widthIn(max = 1120.dp)
             .fillMaxSize()
-            .widthIn(max = 1440.dp)
             .brutalElasticOverscroll(),
         contentPadding = PaddingValues(
             start = if (tvIsTablet) 24.dp else 14.dp,
             end = if (tvIsTablet) 24.dp else 14.dp,
             top = 12.dp,
-            bottom = navBarBottom + 200.dp
+            bottom = navBarBottom + if (tvIsTablet) 112.dp else 196.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         activeChannel?.let { ch ->
             item(key = "active_tv_${ch.id}") {
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                Box(modifier = Modifier.widthIn(max = 760.dp).fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
@@ -2599,11 +2613,11 @@ private fun AestheticLiveTvScreen(
                             videoId = null,
                             directVideoUrl = ch.streamUrl,
                             trackTitle = ch.name,
-                            trackArtist = "${ch.countryCode} · ${ch.category}",
+                            trackArtist = "${ch.countryCode} / ${ch.category}",
                             onCloseVideo = { activeChannel = null },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .aspectRatio(16f / 9.5f)
+                                .aspectRatio(16f / 9f)
                         )
                         Row(
                             modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
@@ -2667,6 +2681,7 @@ private fun AestheticLiveTvScreen(
                             }
                         }
                     }
+                }
                 }
             }
 

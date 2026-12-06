@@ -249,17 +249,21 @@ fun LyricsAndStudioScreen(
 
     val scanContext = androidx.compose.ui.platform.LocalContext.current
     val vocalTracker = remember(track?.id) { LiveVocalSyncTracker() }
-    LaunchedEffect(track?.id, parsed) {
+    LaunchedEffect(track?.id, parsed, offsetMs) {
         vocalTracker.reset()
         if (parsed.isSynced && track != null) {
-            val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
-                context = scanContext,
-                trackId = track.id,
-                uriString = track.uriString,
-                parsedLyrics = parsed
-            )
-            if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
-                vocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+            if (offsetMs != 0L) {
+                vocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
+            } else {
+                val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
+                    context = scanContext,
+                    trackId = track.id,
+                    uriString = track.uriString,
+                    parsedLyrics = parsed
+                )
+                if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
+                    vocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+                }
             }
         }
     }
@@ -318,29 +322,31 @@ fun LyricsAndStudioScreen(
                 }
                 val nowPos = polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L)
                 val liveAudio = com.example.orng.audio.AudioAnalysisBus.telemetry.value
+                val autoAllowed = voiceSyncEnabled && latestOffsetMs == 0L
                 val preIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
                     positionMs = nowPos,
                     userOffsetMs = latestOffsetMs,
-                    autoOffsetMs = if (voiceSyncEnabled) syncSnapshot.recommendedGlobalOffsetMs else 0L
+                    autoOffsetMs = if (autoAllowed) syncSnapshot.recommendedGlobalOffsetMs else 0L
                 )
-                // Pass RAW base clock (without recommendedGlobalOffsetMs) so LiveVocalSyncTracker applies auto-drift ONCE!
-                val rawLivePos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
+                // Pass RAW base audio clock (WITHOUT user offsetMs!) so AutoLrcOffsetCalibrator never fights manual nudges
+                val rawAudioPos = (nowPos + parsed.embeddedOffsetMs).coerceAtLeast(0L)
+                val syncedDisplayPos = (nowPos + latestOffsetMs + parsed.embeddedOffsetMs).coerceAtLeast(0L)
                 val snap = vocalTracker.step(
                     plan = linePlans.getOrNull(preIdx),
-                    positionMs = rawLivePos,
+                    positionMs = syncedDisplayPos,
                     telemetry = liveAudio,
                     isPlaying = true,
-                    voiceSyncEnabled = voiceSyncEnabled,
+                    voiceSyncEnabled = autoAllowed,
                     parsedLyrics = parsed,
-                    rawPositionMs = rawLivePos
+                    rawPositionMs = rawAudioPos
                 )
                 syncSnapshot = snap
                 activeIdx = LrcParser.activeLineIndex(
                     parsed = parsed,
                     positionMs = nowPos,
                     userOffsetMs = latestOffsetMs,
-                    autoOffsetMs = if (voiceSyncEnabled) snap.recommendedGlobalOffsetMs else 0L
+                    autoOffsetMs = if (autoAllowed) snap.recommendedGlobalOffsetMs else 0L
                 )
             }
             delay(16L)
@@ -568,12 +574,12 @@ fun LyricsAndStudioScreen(
                                     }
                                 },
                                 onSeekMs = { target ->
-                                    vocalTracker.reset()
-                                    onSeekMs(target)
+                                    val appliedAuto = if (voiceSyncEnabled && offsetMs == 0L) syncSnapshot.recommendedGlobalOffsetMs else 0L
+                                    val seekPos = (target - parsed.embeddedOffsetMs - offsetMs - appliedAuto).coerceAtLeast(0L)
+                                    onSeekMs(seekPos)
                                 },
                                 onNudgeOffset = { delta ->
                                     onNudgeOffset(track.id, delta)
-                                    vocalTracker.reset()
                                 },
                                 onAutoFetch = { onSelectProviderAndFetch(track, selectedProvider, null, null) },
                                 onStartAudioDetect = { startAudioLyricsCapture() },

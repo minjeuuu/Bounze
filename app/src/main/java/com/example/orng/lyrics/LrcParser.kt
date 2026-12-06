@@ -156,15 +156,31 @@ object LrcParser {
                 }
 
                 val wordMatches = wordTimeRegex.findAll(content).toList()
-                val words = if (wordMatches.isNotEmpty()) {
+                val baseWords = if (wordMatches.isNotEmpty()) {
                     hasEnhanced = true
-                    buildTimedWords(wordMatches)
+                    val built = buildTimedWords(wordMatches)
+                    // Standard ELRC often omits the redundant opening <ts> tag before the first word:
+                    // e.g. "[00:12.34]Hello <00:12.80>world" -> preserve "Hello " at firstTs!
+                    val prefixEnd = wordMatches.first().range.first
+                    if (prefixEnd > 0) {
+                        val prefixText = content.substring(0, prefixEnd)
+                        if (prefixText.isNotBlank()) {
+                            val firstWordTs = built.firstOrNull()?.timestampMs ?: (firstTs + 350L)
+                            listOf(
+                                LyricWord(
+                                    timestampMs = firstTs,
+                                    endTimestampMs = firstWordTs.coerceAtLeast(firstTs + 60L),
+                                    text = prefixText
+                                )
+                            ) + built
+                        } else built
+                    } else built
                 } else {
                     emptyList()
                 }
 
-                val cleanText = if (words.isNotEmpty()) {
-                    words.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
+                val cleanText = if (baseWords.isNotEmpty()) {
+                    baseWords.joinToString("") { it.text }.replace(Regex("\\s+"), " ").trim()
                 } else {
                     content
                 }
@@ -174,12 +190,21 @@ object LrcParser {
 
                 timeMatches.forEach { tm ->
                     val ts = matchToMs(tm)
+                    val deltaMs = ts - firstTs
+                    val shiftedWords = if (baseWords.isNotEmpty() && deltaMs != 0L) {
+                        baseWords.map { w ->
+                            w.copy(
+                                timestampMs = (w.timestampMs + deltaMs).coerceAtLeast(0L),
+                                endTimestampMs = (w.endTimestampMs + deltaMs).coerceAtLeast(0L)
+                            )
+                        }
+                    } else baseWords
                     val matchedTrans = findClosestTranslation(translationByTs, ts)
                     rawParsed.add(
                         LyricLine(
                             timestampMs = ts,
                             text = cleanText,
-                            words = words,
+                            words = shiftedWords,
                             translation = matchedTrans,
                             isInstrumental = isInstr,
                             sectionLabel = currentSection

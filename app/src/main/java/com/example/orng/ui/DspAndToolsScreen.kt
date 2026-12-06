@@ -210,6 +210,7 @@ fun DspAndToolsScreen(
                     )
                     segs.forEach { (key, icon, popColor) ->
                         val selected = activeSection == key
+                        val segLabel = if (key == "AMBIENT") "FOCUS" else key
                         Box(
                             modifier = Modifier
                                 .weight(1f)
@@ -225,12 +226,29 @@ fun DspAndToolsScreen(
                                 .testTag("dsp_seg_${key.lowercase(Locale.US)}"),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = key,
-                                tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
-                                modifier = Modifier.size(22.dp)
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = icon,
+                                    contentDescription = key,
+                                    tint = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                                Text(
+                                    text = segLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp
+                                    ),
+                                    color = if (selected) Color(0xFF111111) else tokens.palette.ink,
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }
@@ -246,10 +264,11 @@ fun DspAndToolsScreen(
 
             LazyColumn(
                 modifier = Modifier
+                    .widthIn(max = 1140.dp)
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 userScrollEnabled = !isKnobInteracting,
-                contentPadding = PaddingValues(start = horizPad, end = horizPad, top = 12.dp, bottom = 160.dp),
+                contentPadding = PaddingValues(start = horizPad, end = horizPad, top = 12.dp, bottom = if (isTablet) 112.dp else 160.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 when (activeSection) {
@@ -865,24 +884,16 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
-                                        // Circular Neo-Brutal Desk Clock Dial + Dedicated Focus Buddy Mascot
-                                        Box(
+                                        // Circular Neo-Brutal Desk Clock Dial (clean centered layout, zero mascot collision!)
+                                        Row(
                                             modifier = Modifier
                                                 .fillMaxWidth()
                                                 .padding(vertical = 4.dp),
-                                            contentAlignment = Alignment.Center
+                                            horizontalArrangement = Arrangement.Center,
+                                            verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            BounzeMascotCanvas(
-                                                mood = if (playback.pomodoroRunning) BounzyMood.COFFEE_MORNING_VIBE else BounzyMood.STAR_GAZER,
-                                                accentColor = if (playback.pomodoroRunning) Color(0xFFCCFF00) else Color(0xFF7CD4FF),
-                                                secondaryColor = Color(0xFFFF9DE2),
-                                                modifier = Modifier
-                                                    .align(Alignment.BottomEnd)
-                                                    .padding(end = 6.dp, bottom = 2.dp)
-                                                    .size(54.dp)
-                                            )
                                             Box(
-                                                modifier = Modifier.size(184.dp),
+                                                modifier = Modifier.size(172.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
                                                 Canvas(modifier = Modifier.fillMaxSize()) {
@@ -942,16 +953,16 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
-                                        // 4 Quick Focus Duration Presets
+                                        // 4 Quick Focus Duration Presets (crisp non-clipping labels on every width!)
                                         Row(
                                             modifier = Modifier.fillMaxWidth().coachAnchor("coach_dsp_focus_presets"),
                                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             listOf(
-                                                15 to "15m SPRINT",
-                                                25 to "25m CLASSIC",
-                                                50 to "50m DEEP",
-                                                90 to "90m FLOW"
+                                                15 to "15m",
+                                                25 to "25m",
+                                                50 to "50m",
+                                                90 to "90m"
                                             ).forEach { (mins, lbl) ->
                                                 val isSel = (remaining / 60) == mins && !playback.pomodoroRunning
                                                 Box(
@@ -961,18 +972,19 @@ fun DspAndToolsScreen(
                                                         .background(if (isSel) Color(0xFFFFD84D) else tokens.palette.surface2)
                                                         .border(1.8.dp, tokens.palette.borderColor, RoundedCornerShape(10.dp))
                                                         .bouncyClick { onResetPomodoro(mins) }
-                                                        .padding(vertical = 8.dp, horizontal = 4.dp),
+                                                        .padding(vertical = 9.dp, horizontal = 4.dp),
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Text(
                                                         text = lbl,
-                                                        style = MaterialTheme.typography.labelSmall.copy(
+                                                        style = MaterialTheme.typography.labelMedium.copy(
                                                             fontFamily = tokens.monoFont,
                                                             fontWeight = FontWeight.Black,
-                                                            fontSize = 9.sp
+                                                            fontSize = 11.sp
                                                         ),
                                                         color = if (isSel) Color(0xFF111111) else tokens.palette.ink,
-                                                        maxLines = 1
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
                                                     )
                                                 }
                                             }
@@ -987,7 +999,7 @@ fun DspAndToolsScreen(
                                                 Triple("RAIN", "Rain", Color(0xFF7CD4FF)),
                                                 Triple("BROWN", "Brown", Color(0xFFFFD84D)),
                                                 Triple("CAFE", "Cafe", Color(0xFFFF9DE2)),
-                                                Triple("NONE", "Pure Music", Color(0xFFCCFF00))
+                                                Triple("NONE", "Pure", Color(0xFFCCFF00))
                                             ).forEach { (ambKey, ambLbl, ambCol) ->
                                                 val activeAmb = (ambKey == "RAIN" && settings.ambientRain > 0.1f) ||
                                                     (ambKey == "BROWN" && settings.ambientNoise > 0.1f) ||
@@ -2044,11 +2056,15 @@ private fun NeoBrutalVerticalFader(
             color = tokens.palette.ink,
             maxLines = 1
         )
+        val isTabletFader = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 680
+        val railHeight = if (isTabletFader) 204.dp else 168.dp
+        val thumbTravelDp = railHeight - 24.dp
         Box(
             modifier = Modifier
+                .widthIn(max = 28.dp)
                 .fillMaxWidth()
                 .padding(horizontal = 1.dp)
-                .height(168.dp)
+                .height(railHeight)
                 .clip(RoundedCornerShape(50))
                 .background(if (tokens.palette.isDark) Color(0xFF23232C) else Color(0xFFF6F2EC))
                 .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(50))
@@ -2089,7 +2105,7 @@ private fun NeoBrutalVerticalFader(
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = (frac * 144f).dp)
+                    .padding(bottom = thumbTravelDp * frac)
                     .fillMaxWidth()
                     .padding(horizontal = 2.dp)
                     .height(16.dp)

@@ -10,6 +10,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -527,38 +528,38 @@ fun YouTubeMusicHubScreen(
         if (heroSpotlight != null) displayedItems.drop(1) else displayedItems
     }
 
-    val ytScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    val ytIsCompact = ytScreenWidthDp < 395
-    val ytIsTablet = ytScreenWidthDp >= 640
-    val ytUseTwoColTracks = ytScreenWidthDp >= 780
-    val ytTabCols = when {
-        ytScreenWidthDp >= 840 -> 5
-        ytScreenWidthDp >= 600 -> 4
-        else -> 3
-    }
-    val ytCatalogCols = when {
-        ytScreenWidthDp >= 960 -> 4
-        ytScreenWidthDp >= 640 -> 3
-        else -> 2
-    }
-    val ytMoodCols = when {
-        ytScreenWidthDp >= 960 -> 6
-        ytScreenWidthDp >= 640 -> 4
-        else -> 3
-    }
+    BoxWithConstraints(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
+        val availWidthDp = maxWidth.value.toInt()
+        val ytIsCompact = availWidthDp < 395
+        val ytIsTablet = availWidthDp >= 640
+        val ytUseTwoColTracks = availWidthDp >= 820
+        val ytTabCols = when {
+            availWidthDp >= 840 -> 5
+            availWidthDp >= 600 -> 4
+            else -> 3
+        }
+        val ytCatalogCols = when {
+            availWidthDp >= 960 -> 4
+            availWidthDp >= 640 -> 3
+            else -> 2
+        }
+        val ytMoodCols = when {
+            availWidthDp >= 960 -> 6
+            availWidthDp >= 640 -> 4
+            else -> 3
+        }
 
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
+            .widthIn(max = 1160.dp)
             .fillMaxSize()
-            .widthIn(max = 1440.dp)
             .brutalElasticOverscroll()
             .testTag("youtube_music_hub"),
         contentPadding = PaddingValues(
             start = if (ytIsTablet) 22.dp else 14.dp,
             end = if (ytIsTablet) 22.dp else 14.dp,
             top = 10.dp,
-            bottom = navBarBottom + 140.dp
+            bottom = navBarBottom + if (ytIsTablet) 108.dp else 148.dp
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
@@ -2779,9 +2780,6 @@ fun YouTubeMusicTrackCard(
     onDownloadVideo: (() -> Unit)? = null
 ) {
     val tokens = LocalOrngTokens.current
-    val screenW = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
-    // Use 2-tier layout on compact phones (< 410dp) so track titles NEVER get squished by 4 action icons!
-    val useTwoTierCompact = screenW < 410
     val hasDownloadAction = !saveIconIsDelete && (onDownloadAudio != null || onDownloadVideo != null)
     val triggerDownload: () -> Unit = {
         if (item.isVideo && onDownloadVideo != null && !isVideoDownloaded) {
@@ -2793,7 +2791,9 @@ fun YouTubeMusicTrackCard(
         }
     }
 
-    Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+    // Measure ACTUAL card width (fixes 51dp title squish in 2-column tablet grids!)
+    BoxWithConstraints(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+        val useTwoTierCompact = maxWidth < 405.dp
         Box(
             modifier = Modifier
                 .matchParentSize()

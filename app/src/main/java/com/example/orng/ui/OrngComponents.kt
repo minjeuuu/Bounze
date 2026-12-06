@@ -1788,6 +1788,9 @@ fun PowerampRotaryKnob(
  */
 val LocalShareTrackWithLrc = staticCompositionLocalOf<((TrackEntity, Boolean) -> Unit)?> { null }
 
+/** App-wide hook to launch the ultra-fast BOUNZE! IT swipe-up launcher / Wi-Fi catcher modal. */
+val LocalOpenBounzeDrop = staticCompositionLocalOf<((TrackEntity?) -> Unit)?> { null }
+
 @Composable
 fun MiniPlayerBar(
     track: TrackEntity?,
@@ -1812,7 +1815,6 @@ fun MiniPlayerBar(
     val shadowDp = if (tokens.shadowOffset > 0.dp) 3.5.dp else 2.dp
     var dragAccumY by remember { mutableFloatStateOf(0f) }
     var dragAccumX by remember { mutableFloatStateOf(0f) }
-    val isTabletWidth = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp >= 600
 
     val isLiveRadio = remember(track.id) {
         track.id.startsWith("stream_")
@@ -1826,10 +1828,20 @@ fun MiniPlayerBar(
         label = "miniDotAlpha"
     )
 
+    // Measure ACTUAL available width (not full screenWidthDp!) so 3-zone tablet bar NEVER clips on 600-740dp!
+    BoxWithConstraints(
+        modifier = modifier.fillMaxWidth(),
+        contentAlignment = Alignment.Center
+    ) {
+        val availWidth = maxWidth
+        val useTabletBar = availWidth >= 660.dp
+        val showPartyLabel = availWidth >= 820.dp
+
     Box(
-        modifier = modifier
+        modifier = Modifier
+            .widthIn(max = 1120.dp)
             .fillMaxWidth()
-            .padding(horizontal = if (isTabletWidth) 16.dp else 12.dp, vertical = if (isTabletWidth) 8.dp else 4.dp)
+            .padding(horizontal = if (useTabletBar) 16.dp else 12.dp, vertical = if (useTabletBar) 8.dp else 4.dp)
             .padding(end = shadowDp, bottom = shadowDp)
     ) {
         Box(
@@ -1880,7 +1892,7 @@ fun MiniPlayerBar(
             color = tokens.palette.surface,
             shape = shape
         ) {
-            if (isTabletWidth) {
+            if (useTabletBar) {
                 // SPOTIFY / APPLE MUSIC 3-ZONE TABLET DOCKED PLAYER BAR
                 Column {
                     Row(
@@ -2053,15 +2065,17 @@ fun MiniPlayerBar(
                                             tint = if (isPartyActive) Color(0xFF111111) else tokens.palette.ink,
                                             modifier = Modifier.size(16.dp)
                                         )
-                                        Text(
-                                            text = if (isPartyActive) "LIVE" else "PARTY",
-                                            style = MaterialTheme.typography.labelSmall.copy(
-                                                fontFamily = tokens.monoFont,
-                                                fontWeight = FontWeight.Black,
-                                                fontSize = 10.sp
-                                            ),
-                                            color = if (isPartyActive) Color(0xFF111111) else tokens.palette.ink
-                                        )
+                                        if (showPartyLabel) {
+                                            Text(
+                                                text = if (isPartyActive) "LIVE" else "PARTY",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = tokens.monoFont,
+                                                    fontWeight = FontWeight.Black,
+                                                    fontSize = 10.sp
+                                                ),
+                                                color = if (isPartyActive) Color(0xFF111111) else tokens.palette.ink
+                                            )
+                                        }
                                     }
                                 }
                                 Spacer(Modifier.width(6.dp))
@@ -2236,32 +2250,26 @@ fun MiniPlayerBar(
                         trailingBuddy()
                     }
                 }
-                BoxWithConstraints(
+                Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(5.dp)
+                        .height(4.dp)
                         .background(tokens.palette.surface2)
                 ) {
                     val clamped = progress.coerceIn(0f, 1f)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth(clamped)
-                            .height(5.dp)
+                            .height(4.dp)
                             .background(
                                 Brush.horizontalGradient(listOf(tokens.palette.accent, tokens.palette.cardHighlight))
                             )
-                    )
-                    Box(
-                        modifier = Modifier
-                            .offset(x = (maxWidth - 7.dp) * clamped, y = (-1).dp)
-                            .size(7.dp)
-                            .clip(CircleShape)
-                            .background(tokens.palette.ink)
                     )
                 }
             }
             }
         }
+    }
     }
 }
 

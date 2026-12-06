@@ -693,15 +693,21 @@ fun PlayerTabScreen(
     }
 
     // Real-Time 60fps Hybrid Vocal Syllable & Continuous Per-Phrase Drift Sync Engine
-    val playerVocalTracker = remember(safeTrackId, safeLrcText) { com.example.orng.lyrics.LiveVocalSyncTracker() }
-    var playerAutoVocalOffsetMs by remember(safeTrackId, safeLrcText) { mutableLongStateOf(0L) }
-    var playerActiveLinePlan by remember(safeTrackId, safeLrcText) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
-    var playerVocalSnap by remember(safeTrackId, safeLrcText) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
+    // Keyed on (safeTrackId, activeDisplayLrcText, videoSessionActive, activeVideoIdForLyrics) so switching
+    // to Video Mode or receiving async MV caption alignment NEVER leaves a stale local/studio offset active!
+    val vocalKey = remember(safeTrackId, activeDisplayLrcText, videoSessionActive, activeVideoIdForLyrics) {
+        "$safeTrackId|$videoSessionActive|$activeVideoIdForLyrics|${activeDisplayLrcText.hashCode()}"
+    }
+    val playerVocalTracker = remember(vocalKey) { com.example.orng.lyrics.LiveVocalSyncTracker() }
+    var playerAutoVocalOffsetMs by remember(vocalKey) { mutableLongStateOf(0L) }
+    var playerActiveLinePlan by remember(vocalKey) { mutableStateOf<com.example.orng.lyrics.TimedLyricLinePlan?>(null) }
+    var playerVocalSnap by remember(vocalKey) { mutableStateOf(com.example.orng.lyrics.LiveVocalSyncSnapshot()) }
     var liveSmoothLyricPosMs by remember(safeTrackId) { mutableLongStateOf(playback.positionMs.coerceAtLeast(0L)) }
     val offsetMs = lyricsEntity?.offsetMs ?: 0L
     val latestPlaybackPosMs by rememberUpdatedState(playback.positionMs)
     val latestIsPlaying by rememberUpdatedState(playback.isPlaying)
     val latestDurationMs by rememberUpdatedState(playback.durationMs)
+    val latestPlaybackSpeed by rememberUpdatedState(playback.speed.coerceIn(0.25f, 3.0f))
     val latestVideoSessionActive by rememberUpdatedState(videoSessionActive)
     val latestVideoPosMs by rememberUpdatedState(videoLivePosMs)
     val latestVideoPlaying by rememberUpdatedState(videoIsLivePlaying)
@@ -710,23 +716,32 @@ fun PlayerTabScreen(
     val latestRadioLocked by rememberUpdatedState(radioAutoSyncOn && (radioLockedByAudio || radioAnchorSongMs > 0L))
 
     // Pre-playback Full-Track Local Audio Vocal-to-LRC Offset Scanner (instant exact sync at 0:00 even for 25s+ offset local LRCs,
-    // AND confirms 0ms lock on already-accurate local LRCs so real-time heuristics never falsely drift them!)
-    LaunchedEffect(safeTrackId, safeLrcText, isRadioStream, videoSessionActive) {
+    // AND confirms 0ms lock on already-accurate local LRCs! Skips auto-offset if user already dialed a custom manual offsetMs.)
+    LaunchedEffect(vocalKey, isRadioStream, videoSessionActive, offsetMs) {
         if (!isRadioStream && !videoSessionActive && triLineBundle.parsed.isSynced && track != null) {
-            val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
-                context = context,
-                trackId = track.id,
-                uriString = track.uriString,
-                parsedLyrics = triLineBundle.parsed
-            )
-            if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
-                playerVocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
-                playerAutoVocalOffsetMs = scan.offsetMs
+            if (offsetMs != 0L) {
+                playerVocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
+                playerAutoVocalOffsetMs = 0L
+            } else {
+                val scan = com.example.orng.lyrics.LocalTrackVocalOffsetScanner.scanExactOffset(
+                    context = context,
+                    trackId = track.id,
+                    uriString = track.uriString,
+                    parsedLyrics = triLineBundle.parsed
+                )
+                if (scan != null && (scan.isSignificantShift || scan.isConfirmedZeroLock)) {
+                    playerVocalTracker.applyPreScannedLocalOffset(scan.offsetMs, isSignificantLock = true)
+                    playerAutoVocalOffsetMs = scan.offsetMs
+                }
             }
+        } else if (videoSessionActive && videoAlignedLyrics != null) {
+            // MV captions already warped the timeline piecewise -> lock macro drift at 0 so Stage 1/2 never double-shifts!
+            playerVocalTracker.applyPreScannedLocalOffset(0L, isSignificantLock = true)
+            playerAutoVocalOffsetMs = 0L
         }
     }
 
-    LaunchedEffect(safeTrackId, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
+    LaunchedEffect(vocalKey, triLineBundle, isRadioStream, offsetMs, lyricsLatencyPreset) {
         if (!triLineBundle.parsed.isSynced) {
             playerAutoVocalOffsetMs = 0L
             playerActiveLinePlan = null
@@ -763,14 +778,15 @@ fun PlayerTabScreen(
                 lastAnchorWallMs = nowWallMs
                 lastWasVideo = videoNow
             }
+            val speedNow = if (videoNow || isRadioStream) 1f else latestPlaybackSpeed
             val smoothPosMs = if (playingNow) {
-                polledPos + (nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L)
+                polledPos + ((nowWallMs - lastAnchorWallMs).coerceIn(0L, 180L) * speedNow).toLong()
             } else {
                 polledPos
             }
             liveSmoothLyricPosMs = smoothPosMs
             val embeddedOff = triLineBundle.parsed.embeddedOffsetMs
-            val appliedAutoOff = if (isRadioStream) 0L else playerAutoVocalOffsetMs
+            val appliedAutoOff = if (isRadioStream || offsetMs != 0L) 0L else playerAutoVocalOffsetMs
             val appliedLeadMs = if (isRadioStream) 0L else lyricsLatencyPreset.leadMs
             val basePos = when {
                 isRadioStream -> smoothPosMs.coerceAtLeast(0L)
@@ -778,7 +794,7 @@ fun PlayerTabScreen(
             }
             val curIdx = LrcParser.activeLineIndex(
                 parsed = triLineBundle.parsed,
-                positionMs = if (isRadioStream) basePos else (smoothPosMs + appliedLeadMs).coerceAtLeast(0L),
+                positionMs = if (isRadioStream) (basePos - embeddedOff).coerceAtLeast(0L) else (smoothPosMs + appliedLeadMs).coerceAtLeast(0L),
                 userOffsetMs = if (isRadioStream) 0L else offsetMs,
                 autoOffsetMs = appliedAutoOff
             )
@@ -803,33 +819,36 @@ fun PlayerTabScreen(
                 cachedPlanTs = -1L
                 null
             }
+            // Feed RAW audio clock (WITHOUT user offsetMs!) so AutoLrcOffsetCalibrator NEVER fights manual nudges!
             val rawTrackPosMs = when {
                 isRadioStream -> basePos
-                else -> (smoothPosMs + embeddedOff + offsetMs).coerceAtLeast(0L)
+                else -> (smoothPosMs + embeddedOff).coerceAtLeast(0L)
             }
             val snap = playerVocalTracker.step(
                 plan = plan,
                 positionMs = basePos,
                 telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
                 isPlaying = playingNow,
-                voiceSyncEnabled = true,
+                voiceSyncEnabled = (offsetMs == 0L),
                 parsedLyrics = triLineBundle.parsed,
                 isRadioMode = isRadioStream,
                 rawPositionMs = rawTrackPosMs
             )
             playerActiveLinePlan = plan
             playerVocalSnap = snap
-            if (!isRadioStream) {
+            if (!isRadioStream && offsetMs == 0L) {
                 val targetOff = snap.recommendedGlobalOffsetMs.coerceIn(-30_000L, 45_000L)
                 val deltaOff = targetOff - playerAutoVocalOffsetMs
                 val nextOff = when {
                     kotlin.math.abs(deltaOff) >= 900L -> targetOff
                     kotlin.math.abs(deltaOff) <= 25L -> targetOff
-                    else -> playerAutoVocalOffsetMs + (deltaOff * 0.28f).toLong()
+                    else -> playerAutoVocalOffsetMs + (deltaOff * 0.35f).toLong()
                 }
                 if (nextOff != playerAutoVocalOffsetMs) {
                     playerAutoVocalOffsetMs = nextOff
                 }
+            } else if (offsetMs != 0L && playerAutoVocalOffsetMs != 0L) {
+                playerAutoVocalOffsetMs = 0L
             }
             delay(if (playingNow) 16L else 85L)
         }
@@ -1014,15 +1033,22 @@ fun PlayerTabScreen(
             OrngBackdrop(modifier = Modifier.fillMaxSize()) {}
         }
 
-        val playerScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
+        val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+        val playerScreenWidthDp = cfg.screenWidthDp
+        val playerScreenHeightDp = cfg.screenHeightDp
         val isTabletPlayer = playerScreenWidthDp >= 680
-        val useTabletSplitDeck = playerScreenWidthDp >= 780 && mode == "DECK" && !isBorderlessVideoPip
+        // Only activate 2-pane split deck on landscape tablets or ultra-wide (>= 960dp) so 800x1280 Portrait tablets
+        // get a lush centered studio deck instead of a cramped 350dp column!
+        val useTabletSplitDeck = playerScreenWidthDp >= 840 &&
+            (playerScreenWidthDp > playerScreenHeightDp || playerScreenWidthDp >= 960) &&
+            mode == "DECK" &&
+            !isBorderlessVideoPip
         val playerMaxContentWidth = when {
             isBorderlessVideoPip -> Dp.Unspecified
             !isTabletPlayer -> Dp.Unspecified
-            useTabletSplitDeck -> 1480.dp
-            isFullScreenPanel -> 1240.dp
-            else -> 760.dp
+            useTabletSplitDeck -> 1320.dp
+            mode == "LYRICS" || mode == "QUEUE" || mode == "EQ" || mode == "INFO" -> 880.dp
+            else -> 640.dp
         }
 
         Column(
@@ -1040,8 +1066,8 @@ fun PlayerTabScreen(
                 ) {
                     Box(
                         modifier = Modifier
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1320.dp) else Modifier)
                             .fillMaxWidth()
-                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1480.dp) else Modifier)
                             .padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp, vertical = 8.dp)
                             .height(44.dp)
                             .pointerInput(Unit) {
@@ -1216,20 +1242,20 @@ fun PlayerTabScreen(
             // MAIN CONTENT AREA (True Spotify/Apple-Music 2-Pane Split Stage on Tablets — 100% borderless in PiP!)
             Row(
                 modifier = Modifier
-                    .fillMaxWidth()
                     .then(if (playerMaxContentWidth != Dp.Unspecified) Modifier.widthIn(max = playerMaxContentWidth) else Modifier)
+                    .fillMaxWidth()
                     .weight(1f)
                     .then(
                         if (mode == "LYRICS" || isBorderlessVideoPip) Modifier
                         else Modifier.padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp).padding(top = 4.dp)
                     ),
-                horizontalArrangement = Arrangement.spacedBy(if (useTabletSplitDeck) 22.dp else 0.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (useTabletSplitDeck) 24.dp else 0.dp)
             ) {
             Column(
                 modifier = Modifier
-                    .weight(if (useTabletSplitDeck) 0.48f else 1f)
+                    .weight(if (useTabletSplitDeck) 0.46f else 1f)
                     .fillMaxHeight(),
-                verticalArrangement = Arrangement.spacedBy(if (isBorderlessVideoPip) 0.dp else if (isDominantHeroStage) 7.dp else 9.dp)
+                verticalArrangement = Arrangement.spacedBy(if (isBorderlessVideoPip) 0.dp else if (useTabletSplitDeck || isDominantHeroStage) 6.dp else 8.dp)
             ) {
                 if (mode == "DECK" && !isBorderlessVideoPip) {
                     val activeStageLabel = when (settings.nowPlayingStageMode) {
@@ -1495,8 +1521,11 @@ fun PlayerTabScreen(
                                             radioAnchorSongMs = ts
                                             radioAnchorWallMs = System.currentTimeMillis()
                                             radioAutoSyncOn = true
+                                            radioLockedByAudio = true
                                         } else {
-                                            onSeekMs(ts)
+                                            val appliedAuto = if (offsetMs != 0L) 0L else playerAutoVocalOffsetMs
+                                            val seekTarget = (ts - triLineBundle.parsed.embeddedOffsetMs - offsetMs - appliedAuto).coerceAtLeast(0L)
+                                            onSeekMs(seekTarget)
                                         }
                                     }
                                 )
@@ -2113,10 +2142,10 @@ fun PlayerTabScreen(
                     }
                     Box(
                         modifier = Modifier
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 520.dp) else Modifier)
                             .fillMaxWidth()
-                            .then(if (isTabletPlayer) Modifier.widthIn(max = 560.dp) else Modifier)
                             .navigationBarsPadding()
-                            .padding(horizontal = 20.dp, vertical = 8.dp)
+                            .padding(horizontal = 20.dp, vertical = if (useTabletSplitDeck) 5.dp else 8.dp)
                             .padding(end = 3.dp, bottom = 3.dp)
                     ) {
                         Box(
@@ -3180,7 +3209,7 @@ private fun PlayerEqModePanel(
                 accentColor = Color(0xFFFFD84D)
             )
             BrutalRotaryKnob(
-                label = "LRC DELAY",
+                label = "LRC SYNC",
                 valueText = String.format(Locale.US, "%+.1fs", delaySec),
                 value = delaySec,
                 valueRange = -5f..5f,
@@ -3246,6 +3275,7 @@ private fun PlayerTrackMenuBottomSheet(
     val tokens = LocalOrngTokens.current
     val context = LocalContext.current
     val shareTrackWithLrc = LocalShareTrackWithLrc.current
+    val openBounzeDrop = LocalOpenBounzeDrop.current
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
@@ -3301,17 +3331,17 @@ private fun PlayerTrackMenuBottomSheet(
                     val rows = buildList {
                         add(
                             Triple(Icons.Rounded.Groups, "BOUNZE! Party") { onDismiss(); onCollapse(); onOpenParty() } to
-                                Triple(Icons.Rounded.Lyrics, "Lyrics") { onDismiss(); onSetMode("LYRICS") }
+                                Triple(Icons.Rounded.Bolt, "BOUNZE! It Fast") { onDismiss(); openBounzeDrop?.invoke(track) }
                         )
                         if (track.isLocalFile && shareTrackWithLrc != null) {
                             add(
-                                Triple(Icons.Rounded.Share, "Share File + LRC") { onDismiss(); shareTrackWithLrc(track, false) } to
+                                Triple(Icons.Rounded.Share, "Share Audio + LRC") { onDismiss(); shareTrackWithLrc(track, false) } to
                                     Triple(Icons.Rounded.CloudDownload, "Share .bounzepack") { onDismiss(); shareTrackWithLrc(track, true) }
                             )
                         }
                         add(
-                            Triple(Icons.Rounded.Edit, "Edit Tags") { onDismiss(); onEditTags(track) } to
-                                Triple(Icons.Rounded.Download, "Save Audio") { onDismiss(); onDownloadCurrentTrack(false) }
+                            Triple(Icons.Rounded.Lyrics, "Lyrics") { onDismiss(); onSetMode("LYRICS") } to
+                                Triple(Icons.Rounded.Edit, "Edit Tags") { onDismiss(); onEditTags(track) }
                         )
                         add(
                             Triple(Icons.Rounded.OndemandVideo, "Save Video") { onDismiss(); onDownloadCurrentTrack(true) } to
@@ -4724,7 +4754,7 @@ private fun PlayerPersistentVideoSlot(
                         isBorderlessPip -> Modifier.fillMaxSize()
                         isHiddenBackgroundVideo -> Modifier.size(1.dp)
                         isMiniDocked -> Modifier.fillMaxWidth().height(132.dp)
-                        else -> Modifier.fillMaxWidth().aspectRatio(16f / 10.2f)
+                        else -> Modifier.widthIn(max = 640.dp).fillMaxWidth().aspectRatio(16f / 9f)
                     }
                 )
             }
@@ -5469,10 +5499,11 @@ private fun PlayerTabletSidePanel(
                                 ) {
                                     Text(
                                         text = item.line1Original,
-                                        style = (if (isActive) MaterialTheme.typography.titleMedium else MaterialTheme.typography.bodyLarge).copy(
+                                        style = (if (isActive) MaterialTheme.typography.titleLarge else MaterialTheme.typography.bodyLarge).copy(
                                             fontFamily = if (isActive) tokens.displayFont else tokens.bodyFont,
+                                            fontSize = if (isActive) 21.sp else 16.sp,
                                             fontWeight = FontWeight.Black,
-                                            lineHeight = if (isActive) 25.sp else 21.sp
+                                            lineHeight = if (isActive) 28.sp else 22.sp
                                         ),
                                         color = when {
                                             isActive -> Color(0xFFCCFF00)

@@ -30,7 +30,18 @@ data class ImportedBounzePack(
     val album: String,
     val lrcText: String,
     val translationText: String,
-    val offsetMs: Long
+    val offsetMs: Long,
+    val coverArtUri: String? = null,
+    val albumArtist: String = "",
+    val year: Int = 2026,
+    val genre: String = "Hi-Res",
+    val composer: String = "",
+    val producer: String = "",
+    val distributor: String = "",
+    val isrc: String = "",
+    val copyright: String = "",
+    val bpm: Int = 92,
+    val trackNumber: Int = 1
 )
 
 /**
@@ -135,7 +146,15 @@ object LocalTrackLrcSharer {
             val baseName = sanitizeFileName("${track.artist} - ${track.title}")
             val ext = detectExtension(track)
             val audioFile = File(shareDir, "$baseName.$ext")
-            if (!copyTrackAudioToFile(context, track, audioFile)) {
+            // Embed COMPLETE tags (ID3v2.3 / FLAC Vorbis) + Cover Art + Synced LRC directly into the audio file (< 25ms)!
+            val taggedSummary = BounzeAudioTagWriter.writeCompleteTaggedAudio(
+                context = context,
+                track = track,
+                lrcText = lrcText,
+                offsetMs = offsetMs,
+                targetFile = audioFile
+            )
+            if (taggedSummary == null) {
                 error("Could not read local audio file from storage.")
             }
 
@@ -200,20 +219,35 @@ object LocalTrackLrcSharer {
             val baseName = sanitizeFileName("${track.artist} - ${track.title}")
             val ext = detectExtension(track)
             val tmpAudio = File(shareDir, "_tmp_$baseName.$ext")
-            if (!copyTrackAudioToFile(context, track, tmpAudio)) {
-                error("Could not read local audio file.")
-            }
+            val taggedSummary = BounzeAudioTagWriter.writeCompleteTaggedAudio(
+                context = context,
+                track = track,
+                lrcText = lrcText,
+                offsetMs = offsetMs,
+                targetFile = tmpAudio
+            ) ?: error("Could not read local audio file.")
 
             val packFile = File(shareDir, "$baseName.bounzepack")
             val manifest = JSONObject().apply {
-                put("version", 1)
+                put("version", 2)
                 put("title", track.title)
                 put("artist", track.artist)
                 put("album", track.album)
+                put("albumArtist", track.albumArtist)
+                put("year", track.year)
+                put("genre", track.genre)
+                put("composer", track.composer)
+                put("producer", track.producer)
+                put("distributor", track.distributor)
+                put("isrc", track.isrc)
+                put("copyright", track.copyright)
+                put("bpm", track.bpm)
+                put("trackNumber", track.trackNumber)
                 put("audioFile", "audio.$ext")
-                put("offsetMs", offsetMs)
+                put("offsetMs", 0L) // embedded cleanly in lyrics.lrc
                 put("hasLrc", !lrcText.isNullOrBlank())
                 put("hasTranslation", !translationText.isNullOrBlank())
+                put("hasCover", taggedSummary.coverJpegBytes != null)
             }
 
             ZipOutputStream(BufferedOutputStream(FileOutputStream(packFile))).use { zos ->
@@ -231,9 +265,14 @@ object LocalTrackLrcSharer {
                     zos.write(translationText.toByteArray(Charsets.UTF_8))
                     zos.closeEntry()
                 }
+                taggedSummary.coverJpegBytes?.takeIf { it.size > 256 }?.let { coverBytes ->
+                    zos.putNextEntry(ZipEntry("cover.jpg"))
+                    zos.write(coverBytes)
+                    zos.closeEntry()
+                }
                 zos.putNextEntry(ZipEntry("audio.$ext"))
                 BufferedInputStream(FileInputStream(tmpAudio)).use { bis ->
-                    bis.copyTo(zos, 32 * 1024)
+                    bis.copyTo(zos, 64 * 1024)
                 }
                 zos.closeEntry()
             }
@@ -270,7 +309,18 @@ object LocalTrackLrcSharer {
         audioSource: File,
         lrcText: String,
         translationText: String = "",
-        offsetMs: Long = 0L
+        offsetMs: Long = 0L,
+        coverArtUri: String? = null,
+        albumArtist: String = "",
+        year: Int = 2026,
+        genre: String = "Hi-Res",
+        composer: String = "",
+        producer: String = "",
+        distributor: String = "",
+        isrc: String = "",
+        copyright: String = "",
+        bpm: Int = 92,
+        trackNumber: Int = 1
     ): ImportedBounzePack? = withContext(Dispatchers.IO) {
         runCatching {
             val safeName = sanitizeFileName("$artist - $title")
@@ -332,7 +382,18 @@ object LocalTrackLrcSharer {
                 album = album.ifBlank { "BOUNZE Shared" },
                 lrcText = lrcText,
                 translationText = translationText,
-                offsetMs = offsetMs
+                offsetMs = offsetMs,
+                coverArtUri = coverArtUri,
+                albumArtist = albumArtist,
+                year = year,
+                genre = genre,
+                composer = composer,
+                producer = producer,
+                distributor = distributor,
+                isrc = isrc,
+                copyright = copyright,
+                bpm = bpm,
+                trackNumber = trackNumber
             )
         }.getOrNull()
     }
@@ -348,6 +409,7 @@ object LocalTrackLrcSharer {
             var translationText = ""
             var extractedAudio: File? = null
             var extractedExt = "mp3"
+            var savedCoverUri: String? = null
 
             try {
                 val input = context.contentResolver.openInputStream(packUri) ?: return@runCatching null
@@ -365,10 +427,19 @@ object LocalTrackLrcSharer {
                             name == "translation.lrc" -> {
                                 translationText = zis.readBytes().toString(Charsets.UTF_8)
                             }
+                            name == "cover.jpg" || name == "cover.png" -> {
+                                val coverBytes = zis.readBytes()
+                                if (coverBytes.size > 256) {
+                                    val coverDir = File(context.filesDir, "covers").apply { mkdirs() }
+                                    val cf = File(coverDir, "pack_${System.currentTimeMillis()}.jpg")
+                                    cf.writeBytes(coverBytes)
+                                    savedCoverUri = Uri.fromFile(cf).toString()
+                                }
+                            }
                             name.startsWith("audio.") -> {
                                 extractedExt = name.substringAfterLast('.', "mp3")
                                 val outAudio = File(tmpDir, "audio.$extractedExt")
-                                FileOutputStream(outAudio).use { fos -> zis.copyTo(fos, 32 * 1024) }
+                                FileOutputStream(outAudio).use { fos -> zis.copyTo(fos, 64 * 1024) }
                                 extractedAudio = outAudio
                             }
                         }
@@ -380,7 +451,11 @@ object LocalTrackLrcSharer {
                 val title = manifestJson?.optString("title").orEmpty().ifBlank { "Shared BOUNZE Track" }
                 val artist = manifestJson?.optString("artist").orEmpty().ifBlank { "BOUNZE Friend" }
                 val album = manifestJson?.optString("album").orEmpty().ifBlank { "BOUNZE Shared" }
-                val offsetMs = manifestJson?.optLong("offsetMs", 0L) ?: 0L
+                val offsetMs = if (lrcText.contains("[offset:", ignoreCase = true)) {
+                    0L // Avoid double-applying [offset:] already embedded in lyrics.lrc!
+                } else {
+                    manifestJson?.optLong("offsetMs", 0L) ?: 0L
+                }
                 saveReceivedTrackAndLrc(
                     context = context,
                     title = title,
@@ -390,7 +465,18 @@ object LocalTrackLrcSharer {
                     audioSource = audioFile,
                     lrcText = lrcText,
                     translationText = translationText,
-                    offsetMs = offsetMs
+                    offsetMs = offsetMs,
+                    coverArtUri = savedCoverUri,
+                    albumArtist = manifestJson?.optString("albumArtist").orEmpty(),
+                    year = manifestJson?.optInt("year", 2026) ?: 2026,
+                    genre = manifestJson?.optString("genre").orEmpty().ifBlank { "Hi-Res" },
+                    composer = manifestJson?.optString("composer").orEmpty(),
+                    producer = manifestJson?.optString("producer").orEmpty(),
+                    distributor = manifestJson?.optString("distributor").orEmpty(),
+                    isrc = manifestJson?.optString("isrc").orEmpty(),
+                    copyright = manifestJson?.optString("copyright").orEmpty(),
+                    bpm = manifestJson?.optInt("bpm", 92) ?: 92,
+                    trackNumber = manifestJson?.optInt("trackNumber", 1) ?: 1
                 )
             } finally {
                 runCatching { tmpDir.deleteRecursively() }

@@ -900,14 +900,22 @@ object CjkPhoneticLexicon {
     @Volatile
     private var icuTransliteratorClass: Class<*>? = null
     @Volatile
+    private var icuGetInstanceMethod: java.lang.reflect.Method? = null
+    @Volatile
+    private var icuTransliterateMethod: java.lang.reflect.Method? = null
+    @Volatile
     private var icuInitialized: Boolean = false
+    private val icuInstanceCache = java.util.concurrent.ConcurrentHashMap<String, Any>()
 
     private fun resolveIcuClass(): Class<*>? {
         if (!icuInitialized) {
             icuInitialized = true
-            icuTransliteratorClass = runCatching {
-                Class.forName("android.icu.text.Transliterator")
-            }.getOrNull()
+            val clazz = runCatching { Class.forName("android.icu.text.Transliterator") }.getOrNull()
+            icuTransliteratorClass = clazz
+            if (clazz != null) {
+                icuGetInstanceMethod = runCatching { clazz.getMethod("getInstance", String::class.java) }.getOrNull()
+                icuTransliterateMethod = runCatching { clazz.getMethod("transliterate", String::class.java) }.getOrNull()
+            }
         }
         return icuTransliteratorClass
     }
@@ -915,11 +923,14 @@ object CjkPhoneticLexicon {
     private fun runIcuTransliterator(id: String, text: String): String {
         if (text.isBlank()) return ""
         return runCatching {
-            val clazz = resolveIcuClass() ?: return ""
-            val getInstance = clazz.getMethod("getInstance", String::class.java)
-            val instance = getInstance.invoke(null, id) ?: return ""
-            val transliterate = clazz.getMethod("transliterate", String::class.java)
-            (transliterate.invoke(instance, text) as? String)?.trim().orEmpty()
+            resolveIcuClass() ?: return ""
+            val getInst = icuGetInstanceMethod ?: return ""
+            val transMethod = icuTransliterateMethod ?: return ""
+            val instance = icuInstanceCache.computeIfAbsent(id) {
+                getInst.invoke(null, id) ?: Any()
+            }
+            if (instance.javaClass == Any::class.java) return ""
+            (transMethod.invoke(instance, text) as? String)?.trim().orEmpty()
         }.getOrDefault("")
     }
 

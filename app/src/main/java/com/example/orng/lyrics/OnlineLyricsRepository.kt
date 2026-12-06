@@ -362,31 +362,117 @@ object OnlineLyricsRepository {
             }
         }
 
-        val chain = if (preferredProvider == LyricsProvider.AUTO) {
-            listOf(
-                LyricsProvider.APPLE_MUSIC,
-                LyricsProvider.MUSIXMATCH,
-                LyricsProvider.SPOTIFY,
-                LyricsProvider.BETTER_LYRICS,
-                LyricsProvider.LRCLIB,
-                LyricsProvider.NETEASE,
-                LyricsProvider.QQ_MUSIC,
-                LyricsProvider.KUGOU,
-                LyricsProvider.LYRIST,
-                LyricsProvider.LYRICS_OVH,
-                LyricsProvider.YOUTUBE_AI_CAPTIONS
-            )
-        } else {
-            listOf(preferredProvider)
-        }
-
         var bestSynced: OnlineLyricsResult? = null
         var bestPlain: OnlineLyricsResult? = null
 
-        for (provider in chain) {
-            onTryingProvider(provider)
+        fun evaluateCandidate(rawResult: OnlineLyricsResult?): OnlineLyricsResult? {
+            if (rawResult == null) return null
+            val cleanLrc = sanitizeLyricsText(rawResult.lrcText)
+            val cleanTrans = sanitizeLyricsText(rawResult.translationText)
+            if (cleanLrc.isBlank()) return null
+            val parsedCheck = LrcParser.parse(cleanLrc)
+            if (parsedCheck.lines.isEmpty()) return null
+            val estDurMs = if (parsedCheck.isSynced) {
+                (parsedCheck.lines.lastOrNull()?.timestampMs ?: 0L) + 4_000L
+            } else 0L
+            val matchScore = scoreCandidateMatch(
+                expectedTitle = cleanTitle,
+                expectedArtist = cleanArtist,
+                candidateTitle = rawResult.matchedTitle.ifBlank { cleanTitle },
+                candidateArtist = rawResult.matchedArtist.ifBlank { cleanArtist },
+                expectedDurationMs = durationMs,
+                candidateDurationMs = estDurMs,
+                isSynced = parsedCheck.isSynced,
+                isWordSynced = parsedCheck.isEnhanced
+            )
+            if (matchScore < 35 && preferredProvider == LyricsProvider.AUTO) return null
+            return rawResult.copy(
+                lrcText = cleanLrc,
+                translationText = cleanTrans,
+                isSynced = parsedCheck.isSynced,
+                isWordSynced = parsedCheck.isEnhanced,
+                confidenceScore = matchScore
+            )
+        }
+
+        fun absorbCandidate(sanitized: OnlineLyricsResult?) {
+            if (sanitized == null) return
+            if (sanitized.isSynced) {
+                if (bestSynced == null || sanitized.confidenceScore > bestSynced!!.confidenceScore) {
+                    bestSynced = sanitized
+                }
+            } else {
+                if (bestPlain == null || sanitized.confidenceScore > bestPlain!!.confidenceScore) {
+                    bestPlain = sanitized
+                }
+            }
+        }
+
+        if (preferredProvider == LyricsProvider.AUTO) {
+            // FAST PARALLEL TIER 1: Combined LyricsPlus (Apple/Musixmatch/Spotify in 1 call) + LRCLIB + BetterLyrics!
+            onTryingProvider(LyricsProvider.APPLE_MUSIC)
+            val tier1Results = kotlinx.coroutines.withTimeoutOrNull(4_800L) {
+                kotlinx.coroutines.coroutineScope {
+                    listOf(
+                        kotlinx.coroutines.async {
+                            runCatching {
+                                fetchViaLyricsPlus(
+                                    cleanTitle, cleanArtist, album, durationMs,
+                                    "apple,lyricsplus,musixmatch-word,musixmatch,spotify",
+                                    LyricsProvider.APPLE_MUSIC
+                                )
+                            }.getOrNull()
+                        },
+                        kotlinx.coroutines.async {
+                            runCatching { fetchLrclib(cleanTitle, cleanArtist, album, durationMs) }.getOrNull()
+                        },
+                        kotlinx.coroutines.async {
+                            runCatching { fetchBetterLyrics(cleanTitle, cleanArtist) }.getOrNull()
+                        }
+                    ).mapNotNull { runCatching { it.await() }.getOrNull() }
+                }
+            }.orEmpty()
+            tier1Results.forEach { absorbCandidate(evaluateCandidate(it)) }
+
+            if (bestSynced != null && bestSynced!!.confidenceScore >= 380) {
+                cache[cacheKey] = System.currentTimeMillis() to bestSynced!!
+                return@withContext bestSynced
+            }
+
+            // FAST PARALLEL TIER 2: Asian & Global Catalogs (NetEase + QQ Music + KuGou)
+            onTryingProvider(LyricsProvider.NETEASE)
+            val tier2Results = kotlinx.coroutines.withTimeoutOrNull(4_500L) {
+                kotlinx.coroutines.coroutineScope {
+                    listOf(
+                        kotlinx.coroutines.async { runCatching { fetchNetEase(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
+                        kotlinx.coroutines.async { runCatching { fetchQqMusic(cleanTitle, cleanArtist, durationMs) }.getOrNull() },
+                        kotlinx.coroutines.async { runCatching { fetchKuGou(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
+                    ).mapNotNull { runCatching { it.await() }.getOrNull() }
+                }
+            }.orEmpty()
+            tier2Results.forEach { absorbCandidate(evaluateCandidate(it)) }
+
+            if (bestSynced != null) {
+                cache[cacheKey] = System.currentTimeMillis() to bestSynced!!
+                return@withContext bestSynced
+            }
+
+            // TIER 3 FALLBACK: Lyrist + lyrics.ovh + YouTube Captions in parallel
+            onTryingProvider(LyricsProvider.YOUTUBE_AI_CAPTIONS)
+            val tier3Results = kotlinx.coroutines.withTimeoutOrNull(5_500L) {
+                kotlinx.coroutines.coroutineScope {
+                    listOf(
+                        kotlinx.coroutines.async { runCatching { fetchLyristGenius(cleanTitle, cleanArtist) }.getOrNull() },
+                        kotlinx.coroutines.async { runCatching { fetchLyricsOvh(cleanTitle, cleanArtist) }.getOrNull() },
+                        kotlinx.coroutines.async { runCatching { fetchYouTubeTimedCaptions(cleanTitle, cleanArtist, durationMs) }.getOrNull() }
+                    ).mapNotNull { runCatching { it.await() }.getOrNull() }
+                }
+            }.orEmpty()
+            tier3Results.forEach { absorbCandidate(evaluateCandidate(it)) }
+        } else {
+            onTryingProvider(preferredProvider)
             val rawResult = runCatching {
-                when (provider) {
+                when (preferredProvider) {
                     LyricsProvider.APPLE_MUSIC -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "apple,lyricsplus", LyricsProvider.APPLE_MUSIC)
                     LyricsProvider.MUSIXMATCH -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "musixmatch,musixmatch-word", LyricsProvider.MUSIXMATCH)
                     LyricsProvider.SPOTIFY -> fetchViaLyricsPlus(cleanTitle, cleanArtist, album, durationMs, "spotify", LyricsProvider.SPOTIFY)
@@ -400,66 +486,19 @@ object OnlineLyricsRepository {
                     LyricsProvider.YOUTUBE_AI_CAPTIONS -> fetchYouTubeTimedCaptions(cleanTitle, cleanArtist, durationMs)
                     LyricsProvider.AUTO -> null
                 }
-            }.getOrNull() ?: continue
-
-            val cleanLrc = sanitizeLyricsText(rawResult.lrcText)
-            val cleanTrans = sanitizeLyricsText(rawResult.translationText)
-            if (cleanLrc.isBlank()) continue
-
-            val parsedCheck = LrcParser.parse(cleanLrc)
-            if (parsedCheck.lines.isEmpty()) continue
-
-            val matchScore = scoreCandidateMatch(
-                expectedTitle = cleanTitle,
-                expectedArtist = cleanArtist,
-                candidateTitle = rawResult.matchedTitle.ifBlank { cleanTitle },
-                candidateArtist = rawResult.matchedArtist.ifBlank { cleanArtist },
-                expectedDurationMs = durationMs,
-                candidateDurationMs = 0L,
-                isSynced = parsedCheck.isSynced,
-                isWordSynced = parsedCheck.isEnhanced
-            )
-
-            // Reject low-confidence false matches (e.g., random unrelated song)
-            if (matchScore < 35 && preferredProvider == LyricsProvider.AUTO) continue
-
-            val sanitized = rawResult.copy(
-                lrcText = cleanLrc,
-                translationText = cleanTrans,
-                isSynced = parsedCheck.isSynced,
-                isWordSynced = parsedCheck.isEnhanced,
-                confidenceScore = matchScore
-            )
-
-            if (sanitized.isSynced) {
-                if (bestSynced == null || sanitized.confidenceScore > bestSynced.confidenceScore) {
-                    bestSynced = sanitized
-                }
-                // High-confidence synced match found — return immediately
-                if (sanitized.confidenceScore >= 520 || preferredProvider != LyricsProvider.AUTO) {
-                    cache[cacheKey] = System.currentTimeMillis() to sanitized
-                    return@withContext sanitized
-                }
-            } else {
-                if (bestPlain == null || sanitized.confidenceScore > bestPlain.confidenceScore) {
-                    bestPlain = sanitized
-                }
-                if (preferredProvider != LyricsProvider.AUTO) {
-                    cache[cacheKey] = System.currentTimeMillis() to sanitized
-                    return@withContext sanitized
-                }
-            }
+            }.getOrNull()
+            absorbCandidate(evaluateCandidate(rawResult))
         }
 
         val winner = bestSynced ?: bestPlain?.let { plainRes ->
-            // Auto-upgrade plain unsynced lyrics into syllable-weighted word-synced Enhanced LRC
-            // so VocalSyncLyricsEngine can lock every syllable to the singer's live voice!
+            // Auto-upgrade plain unsynced lyrics into line-timed LRC with isWordSynced = false
+            // so VocalSyncLyricsEngine runs FULL acoustic vocal tracking instead of freezing on fake word tags!
             val autoSynced = synthesizeEnhancedLrcFromPlain(plainRes.lrcText, durationMs)
             if (autoSynced.isNotBlank()) {
                 plainRes.copy(
                     lrcText = autoSynced,
                     isSynced = true,
-                    isWordSynced = true
+                    isWordSynced = false
                 )
             } else {
                 plainRes

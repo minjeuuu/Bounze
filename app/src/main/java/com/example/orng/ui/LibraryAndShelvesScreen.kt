@@ -78,6 +78,7 @@ import androidx.compose.material.icons.rounded.Album
 import androidx.compose.material.icons.rounded.ArrowDownward
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Bookmarks
 import androidx.compose.material.icons.rounded.CalendarToday
@@ -282,9 +283,9 @@ private fun viewModeLabel(mode: String, isShelfContext: Boolean = false): String
 }
 
 private fun resolveGridColumns(viewMode: String, isTablet: Boolean, isLargeTablet: Boolean): Int = when (viewMode) {
-    "GRID_4" -> if (isLargeTablet) 5 else if (isTablet) 4 else 4
-    "GRID_3" -> if (isLargeTablet) 4 else if (isTablet) 4 else 3
-    "GRID_2" -> if (isLargeTablet) 3 else if (isTablet) 3 else 2
+    "GRID_4" -> if (isLargeTablet) 6 else if (isTablet) 5 else 4
+    "GRID_3" -> if (isLargeTablet) 5 else if (isTablet) 4 else 3
+    "GRID_2" -> if (isLargeTablet) 4 else if (isTablet) 3 else 2
     else -> 1
 }
 
@@ -862,109 +863,68 @@ fun LibraryAndShelvesScreen(
                             }
                         }
                     } else {
-                        // Clean 6-Tab Neo-Brutalist Filing Index (no duplicate ID / DETECT pills)
+                        // Clean 6-Tab Neo-Brutalist Filing Index: 1 crisp 6-column hardware strip on tablets, 2x3 on phones!
                         item {
+                            val allIndexTabs = listOf(
+                                Triple("01", "ALL", Color(0xFFCCFF00)),
+                                Triple("02", "ALBUMS", Color(0xFFFFD84D)),
+                                Triple("03", "ARTISTS", Color(0xFFC7B8FF)),
+                                Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
+                                Triple("05", "SONGS", Color(0xFF7CD4FF)),
+                                Triple("06", "SHELVES", Color(0xFFFFB58A))
+                            )
+                            val tabRows = if (isTablet) listOf(allIndexTabs) else listOf(allIndexTabs.take(3), allIndexTabs.drop(3))
                             Column(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
-                                val topRowTabs = listOf(
-                                    Triple("01", "ALL", Color(0xFFCCFF00)),
-                                    Triple("02", "ALBUMS", Color(0xFFFFD84D)),
-                                    Triple("03", "ARTISTS", Color(0xFFC7B8FF))
-                                )
-                                val bottomRowTabs = listOf(
-                                    Triple("04", "FOLDERS", Color(0xFF4BE3B0)),
-                                    Triple("05", "SONGS", Color(0xFF7CD4FF)),
-                                    Triple("06", "SHELVES", Color(0xFFFFB58A))
-                                )
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    topRowTabs.forEach { (num, label, tabColor) ->
-                                        val active = activeIndexTab == num
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                                .background(if (active) tabColor else tokens.palette.surface)
-                                                .border(
-                                                    width = if (active) 2.4.dp else 1.6.dp,
-                                                    color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                                    shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
-                                                )
-                                                .bouncyClick {
-                                                    activeIndexTab = num
-                                                    selectedGroupKey = null
-                                                    selectedArtistAlbumKey = null
-                                                    when (num) {
-                                                        "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
-                                                        "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
-                                                        "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
+                                tabRows.forEach { rowTabs ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        rowTabs.forEach { (num, label, tabColor) ->
+                                            val active = activeIndexTab == num
+                                            Box(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
+                                                    .background(if (active) tabColor else tokens.palette.surface)
+                                                    .border(
+                                                        width = if (active) 2.4.dp else 1.6.dp,
+                                                        color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
+                                                        shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                                                    )
+                                                    .bouncyClick {
+                                                        activeIndexTab = num
+                                                        selectedGroupKey = null
+                                                        selectedArtistAlbumKey = null
+                                                        when (num) {
+                                                            "01" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = null }
+                                                            "02" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALBUMS }
+                                                            "03" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ARTISTS }
+                                                            "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
+                                                            "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
+                                                            "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
+                                                        }
                                                     }
-                                                }
-                                                .padding(horizontal = 6.dp, vertical = 7.dp)
-                                                .testTag("filing_tab_$num"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "$num // $label",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 10.sp
-                                                ),
-                                                color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
-                                    }
-                                }
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    bottomRowTabs.forEach { (num, label, tabColor) ->
-                                        val active = activeIndexTab == num
-                                        Box(
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp))
-                                                .background(if (active) tabColor else tokens.palette.surface)
-                                                .border(
-                                                    width = if (active) 2.4.dp else 1.6.dp,
-                                                    color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                                    shape = RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp, bottomStart = 3.dp, bottomEnd = 3.dp)
+                                                    .padding(horizontal = 6.dp, vertical = 8.dp)
+                                                    .testTag("filing_tab_$num"),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = "$num // $label",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontFamily = tokens.monoFont,
+                                                        fontWeight = FontWeight.Black,
+                                                        fontSize = if (isTablet) 10.5.sp else 9.5.sp
+                                                    ),
+                                                    color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                                    maxLines = 1,
+                                                    softWrap = false,
+                                                    overflow = TextOverflow.Ellipsis
                                                 )
-                                                .bouncyClick {
-                                                    activeIndexTab = num
-                                                    selectedGroupKey = null
-                                                    selectedArtistAlbumKey = null
-                                                    when (num) {
-                                                        "04" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.FOLDERS }
-                                                        "05" -> { rootShowcaseMode = "CATEGORIES"; activeCategory = LibraryFilterTab.ALL_SONGS }
-                                                        "06" -> { rootShowcaseMode = "SHELVES"; activeCategory = null }
-                                                    }
-                                                }
-                                                .padding(horizontal = 6.dp, vertical = 7.dp)
-                                                .testTag("filing_tab_$num"),
-                                            contentAlignment = Alignment.Center
-                                        ) {
-                                            Text(
-                                                text = "$num // $label",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 10.sp
-                                                ),
-                                                color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
+                                            }
                                         }
                                     }
                                 }
@@ -1257,7 +1217,7 @@ fun LibraryAndShelvesScreen(
                                                 PowerampCategoryGridTile(
                                                     meta = meta,
                                                     count = if (showTrackCounters) count else -1,
-                                                    dense = cols >= 3,
+                                                    dense = !isTablet && cols >= 3,
                                                     onClick = {
                                                         activeCategory = meta.tab
                                                         selectedGroupKey = null
@@ -3629,7 +3589,7 @@ private fun LazyListScope.RenderTracksByViewMode(
                     TrackGridTile(
                         track = track,
                         isCurrent = track.id == currentTrackId,
-                        dense = cols >= 3,
+                        dense = cols >= 5 || (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600 && cols >= 3),
                         selectMode = selectMode,
                         isSelected = selectedIds.contains(track.id),
                         onToggleSelect = { onToggleSelect(track.id) },
@@ -4838,7 +4798,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
                             pastelIndex = colorIdx,
                             isFolderMode = isFolderMode,
                             isArtistMode = isArtistMode,
-                            dense = cols >= 3,
+                            dense = cols >= 6 || (androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp < 600 && cols >= 3),
                             onOpen = { onSelectKey(title) },
                             onPlayAll = { onPlayTrack(list.first(), list) },
                             modifier = Modifier.weight(1f)
@@ -5281,6 +5241,7 @@ internal fun TrackRowCard(
                         .background(Color(0xFF111111))
                 )
                 val shareTrackWithLrc = LocalShareTrackWithLrc.current
+                val openBounzeDrop = LocalOpenBounzeDrop.current
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -5288,10 +5249,16 @@ internal fun TrackRowCard(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     buildList {
-                        add(Triple("Play Next in Queue", Icons.Rounded.PlaylistAdd, Color(0xFFCCFF00)) to { menuOpen = false; onPlayNext() })
+                        if (track.isLocalFile && openBounzeDrop != null) {
+                            add(Triple("BOUNZE! It (Instant Throw + Tags + LRC)", Icons.Rounded.Bolt, Color(0xFFCCFF00)) to {
+                                menuOpen = false
+                                openBounzeDrop(track)
+                            })
+                        }
+                        add(Triple("Play Next in Queue", Icons.Rounded.PlaylistAdd, Color(0xFFFFD84D)) to { menuOpen = false; onPlayNext() })
                         add(Triple("Add to End of Queue", Icons.Rounded.QueueMusic, Color(0xFF7CD4FF)) to { menuOpen = false; onAddToQueue() })
                         if (track.isLocalFile && shareTrackWithLrc != null) {
-                            add(Triple("Share Audio File + Synced LRC", Icons.Rounded.Share, Color(0xFF8CFF9B)) to {
+                            add(Triple("Quick Share Tagged Audio + .LRC", Icons.Rounded.Share, Color(0xFF8CFF9B)) to {
                                 menuOpen = false
                                 shareTrackWithLrc(track, false)
                             })

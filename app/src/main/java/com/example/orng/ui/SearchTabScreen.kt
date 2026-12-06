@@ -907,15 +907,15 @@ fun SearchTabScreen(
 
         LazyColumn(
             modifier = Modifier
+                .widthIn(max = 1160.dp)
                 .fillMaxSize()
-                .widthIn(max = 1440.dp)
                 .brutalElasticOverscroll(),
             // Generous bottom inset so Music Videos & bottom rows NEVER get covered by Now Playing bar
             contentPadding = PaddingValues(
                 start = horizPad,
                 end = horizPad,
                 top = statusBarTop + 10.dp,
-                bottom = navBarBottom + 220.dp
+                bottom = navBarBottom + if (isTablet) 112.dp else 210.dp
             ),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
@@ -2135,15 +2135,14 @@ fun SearchTabScreen(
                                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                                         ) {
                                             rowArtists.forEach { art ->
-                                                Box(modifier = Modifier.weight(1f)) {
-                                                    CatalogArtistChipCard(
-                                                        artist = art,
-                                                        onClick = {
-                                                            recordRecent(query)
-                                                            activeOnlineArtist = art
-                                                        }
-                                                    )
-                                                }
+                                                CatalogArtistChipCard(
+                                                    artist = art,
+                                                    onClick = {
+                                                        recordRecent(query)
+                                                        activeOnlineArtist = art
+                                                    },
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                             }
                                             repeat((artistCols - rowArtists.size).coerceAtLeast(0)) {
                                                 Spacer(Modifier.weight(1f))

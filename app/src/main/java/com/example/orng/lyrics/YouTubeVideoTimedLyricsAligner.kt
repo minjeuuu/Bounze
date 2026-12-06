@@ -155,11 +155,11 @@ object YouTubeVideoTimedLyricsAligner {
             }
         }
 
-        // 2. Fallback: Explicit YouTube music-chapter start offset (e.g. "0:24 Song Starts" in JESC/MV descriptions!)
+        // 2. Fallback: Explicit YouTube music-chapter start offset (e.g. "0:24 Song Starts" marks studio t=0:00!)
         if (syncedLines.isNotEmpty() && meta.musicChapterStartMs in 3_000L..90_000L) {
             val firstLyricMs = syncedLines.first().timestampMs
-            val shiftMs = (meta.musicChapterStartMs - min(firstLyricMs, 12_000L)).coerceIn(2_000L, 90_000L)
-            val singleAnchor = listOf(AlignmentAnchor(studioMs = firstLyricMs, videoMs = firstLyricMs + shiftMs, confidence = 0.75f))
+            val shiftMs = meta.musicChapterStartMs.coerceIn(2_000L, 90_000L)
+            val singleAnchor = listOf(AlignmentAnchor(studioMs = firstLyricMs, videoMs = firstLyricMs + shiftMs, confidence = 0.78f))
             val res = VideoAlignedLyricsResult(
                 videoId = cleanVid,
                 alignedLrc = warpLrcWithAnchors(studioLrc, singleAnchor),
@@ -536,8 +536,11 @@ object YouTubeVideoTimedLyricsAligner {
 
         val lineTsRegex = Regex("""\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?]""")
         val wordTsRegex = Regex("""<(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?>""")
+        val offsetTagRegex = Regex("""(?im)^\s*\[offset\s*:[^\]]*]\s*\r?\n?""")
 
-        val step1 = lineTsRegex.replace(lrcText) { m ->
+        // Strip original [offset:xxx] since timestamps are now warped onto exact video timeline!
+        val stripped = offsetTagRegex.replace(lrcText, "")
+        val step1 = lineTsRegex.replace(stripped) { m ->
             val origMs = parseTagMs(m.groupValues[1], m.groupValues[2], m.groupValues[3])
             formatLrcTimestamp(mapTimestamp(origMs))
         }

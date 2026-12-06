@@ -1543,7 +1543,7 @@ private object KoreanPhonologicalEngine {
 
     private val initials = arrayOf("g", "kk", "n", "d", "tt", "r", "m", "b", "pp", "s", "ss", "", "j", "jj", "ch", "k", "t", "p", "h")
     private val medials = arrayOf("a", "ae", "ya", "yae", "eo", "e", "yeo", "ye", "o", "wa", "wae", "oe", "yo", "u", "wo", "we", "wi", "yu", "eu", "ui", "i")
-    private val finals = arrayOf("", "k", "k", "k", "n", "n", "n", "t", "l", "l", "l", "l", "l", "l", "l", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t")
+    private val finals = arrayOf("", "k", "k", "k", "n", "n", "n", "t", "l", "k", "m", "l", "l", "l", "p", "l", "m", "p", "p", "t", "t", "ng", "t", "t", "k", "t", "p", "t")
 
     // Mapping single batchim index -> initial index when resyllabified before 'ㅇ'
     private val singleBatchimToInitial = mapOf(
@@ -4321,16 +4321,26 @@ object LyricsTranslator {
         val effectiveTarget = targetLangCode.ifBlank { activeTargetLanguageCode }
         activeTargetLanguageCode = effectiveTarget
 
-        // Auto-detect artist's actual Country of Origin via cached MusicBrainz lookup when ISRC/country is absent!
-        val enrichedContext = if (trackContext.countryCode.isBlank() && trackContext.isrc.isBlank() && trackContext.artist.isNotBlank()) {
-            val resolvedCountry = resolveArtistCountryOnline(trackContext.artist)
+        // 1. Check translation cache FIRST (before any network / MusicBrainz call!)
+        val baseMetaSig = if (trackContext.isEmpty) 0 else trackContext.hashCode()
+        val fastCacheKey = "v35_fast_ctx|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$baseMetaSig"
+        translationCache[fastCacheKey]?.let { return@withContext it }
+
+        // 2. Only call MusicBrainz country lookup for ambiguous PURE-LATIN songs (never stall on Korean/Japanese/Armenian/etc.!)
+        val enrichedContext = if (
+            !hasNonLatinScript(lrcText) &&
+            trackContext.countryCode.isBlank() &&
+            trackContext.isrc.isBlank() &&
+            trackContext.artist.isNotBlank()
+        ) {
+            val resolvedCountry = withTimeoutOrNull(1_200L) { resolveArtistCountryOnline(trackContext.artist) }.orEmpty()
             if (resolvedCountry.isNotBlank()) trackContext.copy(countryCode = resolvedCountry) else trackContext
         } else {
             trackContext
         }
 
         val metaSig = if (enrichedContext.isEmpty) 0 else enrichedContext.hashCode()
-        val cacheKey = "v34_universal_context_aware|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
+        val cacheKey = "v35_fast_ctx|${lrcText.hashCode()}|${lrcText.length}|$effectiveTarget|$metaSig"
         translationCache[cacheKey]?.let { return@withContext it }
 
         val parsed = LrcParser.parse(lrcText)
@@ -5153,48 +5163,32 @@ object LyricsTranslator {
             return !TranslationQualityValidator.isSuspicious(text, candidate, targetLang, strongEnglishWords, ::hasNonLatinScript)
         }
 
-        val fastWinner = withTimeoutOrNull(4200L) {
-            coroutineScope {
-                val ch = Channel<String>(capacity = Channel.UNLIMITED)
-                val jobs = buildList {
-                    if (!TranslationEndpointTracker.isCoolingDown("gtx")) {
-                        add(launch(Dispatchers.IO) {
-                            val res = translateViaGtx(text, sourceLang, targetLang)
-                            if (res == null) {
-                                // Only penalize endpoint on genuine network/HTTP failure, NEVER on valid copy-through
-                                TranslationEndpointTracker.recordFailure("gtx")
-                            } else if (isAcceptable(res)) {
-                                TranslationEndpointTracker.recordSuccess("gtx")
-                                ch.trySend(res)
-                            }
-                        })
-                    }
-                    if (!TranslationEndpointTracker.isCoolingDown("clients5")) {
-                        add(launch(Dispatchers.IO) {
-                            val res = translateViaClients5(text, sourceLang, targetLang)
-                            if (res == null) {
-                                TranslationEndpointTracker.recordFailure("clients5")
-                            } else if (isAcceptable(res)) {
-                                TranslationEndpointTracker.recordSuccess("clients5")
-                                ch.trySend(res)
-                            }
-                        })
-                    }
-                }
-                val watcher = launch {
-                    jobs.forEach { it.join() }
-                    ch.close()
-                }
-                val won = ch.receiveCatching().getOrNull()
-                watcher.cancel()
-                jobs.forEach { it.cancel() }
-                won
+        // Primary fast path: Google GTX POST (supports up to 5000+ chars with ZERO 414 URL overflow and halves 429 rate burn!)
+        if (!TranslationEndpointTracker.isCoolingDown("gtx")) {
+            val gtxRes = withTimeoutOrNull(4_500L) { translateViaGtxAsync(text, sourceLang, targetLang) }
+            if (gtxRes == null) {
+                TranslationEndpointTracker.recordFailure("gtx")
+            } else if (isAcceptable(gtxRes)) {
+                TranslationEndpointTracker.recordSuccess("gtx")
+                return gtxRes
             }
         }
-        if (!fastWinner.isNullOrBlank()) return fastWinner
 
-        val gtxRetry = translateViaGtx(text, "auto", targetLang)
-        if (isAcceptable(gtxRetry)) return gtxRetry
+        // Fast failover #1: Google clients5 (cancellable async)
+        if (!TranslationEndpointTracker.isCoolingDown("clients5")) {
+            val c5Res = withTimeoutOrNull(4_000L) { translateViaClients5Async(text, sourceLang, targetLang) }
+            if (c5Res == null) {
+                TranslationEndpointTracker.recordFailure("clients5")
+            } else if (isAcceptable(c5Res)) {
+                TranslationEndpointTracker.recordSuccess("clients5")
+                return c5Res
+            }
+        }
+
+        if (sourceLang != "auto") {
+            val gtxRetry = withTimeoutOrNull(3_800L) { translateViaGtxAsync(text, "auto", targetLang) }
+            if (isAcceptable(gtxRetry)) return gtxRetry
+        }
 
         val mobileWeb = translateViaGoogleMobileWeb(text, sourceLang, targetLang)
         if (isAcceptable(mobileWeb)) return mobileWeb
@@ -5205,27 +5199,86 @@ object LyricsTranslator {
         return translateViaMyMemory(text, sourceLang, targetLang)?.takeIf { isAcceptable(it) }
     }
 
-    private fun translateViaGtx(text: String, sourceLang: String, targetLang: String): String? = runCatching {
-        val q = URLEncoder.encode(text, "UTF-8")
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sourceLang&tl=$targetLang&dt=t&q=$q"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/3.0")
-            .get()
+    private suspend fun executeHttpTextCancellable(req: Request): String? =
+        kotlinx.coroutines.suspendCancellableCoroutine { cont ->
+            val call = client.newCall(req)
+            cont.invokeOnCancellation { runCatching { call.cancel() } }
+            call.enqueue(object : okhttp3.Callback {
+                override fun onFailure(call: okhttp3.Call, e: java.io.IOException) {
+                    if (cont.isActive) cont.resumeWith(Result.success(null))
+                }
+                override fun onResponse(call: okhttp3.Call, response: okhttp3.Response) {
+                    val text = runCatching {
+                        response.use { r -> if (r.isSuccessful) r.body?.string() else null }
+                    }.getOrNull()
+                    if (cont.isActive) cont.resumeWith(Result.success(text))
+                }
+            })
+        }
+
+    private fun parseGtxSentences(body: String): String? = runCatching {
+        val root = JSONArray(body)
+        val sentences = root.optJSONArray(0) ?: return@runCatching null
+        buildString {
+            for (i in 0 until sentences.length()) {
+                val seg = sentences.optJSONArray(i)?.optString(0)
+                if (!seg.isNullOrEmpty()) append(seg)
+            }
+        }.trim().takeIf { it.isNotBlank() }
+    }.getOrNull()
+
+    private fun buildGtxPostRequest(text: String, sourceLang: String, targetLang: String, dtParam: String = "t"): Request {
+        val formBody = okhttp3.FormBody.Builder(Charsets.UTF_8)
+            .add("q", text)
             .build()
+        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=$sourceLang&tl=$targetLang&dt=$dtParam"
+        return Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/3.6")
+            .post(formBody)
+            .build()
+    }
+
+    private suspend fun translateViaGtxAsync(text: String, sourceLang: String, targetLang: String): String? {
+        val body = executeHttpTextCancellable(buildGtxPostRequest(text, sourceLang, targetLang, "t")) ?: return null
+        return parseGtxSentences(body)
+    }
+
+    private fun translateViaGtx(text: String, sourceLang: String, targetLang: String): String? = runCatching {
+        val req = buildGtxPostRequest(text, sourceLang, targetLang, "t")
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching null
             val body = resp.body?.string() ?: return@runCatching null
-            val root = JSONArray(body)
-            val sentences = root.optJSONArray(0) ?: return@runCatching null
-            buildString {
-                for (i in 0 until sentences.length()) {
-                    val seg = sentences.optJSONArray(i)?.optString(0)
-                    if (!seg.isNullOrEmpty()) append(seg)
-                }
-            }.trim().takeIf { it.isNotBlank() }
+            parseGtxSentences(body)
         }
     }.getOrNull()
+
+    private suspend fun translateViaClients5Async(text: String, sourceLang: String, targetLang: String): String? {
+        val sl = if (sourceLang.isBlank()) "auto" else sourceLang
+        val formBody = okhttp3.FormBody.Builder(Charsets.UTF_8).add("q", text).build()
+        val url = "https://clients5.google.com/translate_a/t?client=dict-chrome-ex&sl=$sl&tl=$targetLang"
+        val req = Request.Builder()
+            .url(url)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 Chrome/134.0.0.0 Mobile Safari/537.36")
+            .post(formBody)
+            .build()
+        val body = executeHttpTextCancellable(req)?.trim() ?: return null
+        return runCatching {
+            val root = JSONArray(body)
+            buildString {
+                for (i in 0 until root.length()) {
+                    val item = root.opt(i)
+                    when (item) {
+                        is String -> append(item)
+                        is JSONArray -> {
+                            val s = item.optString(0)
+                            if (!s.isNullOrEmpty()) append(s)
+                        }
+                    }
+                }
+            }.trim().takeIf { it.isNotBlank() }
+        }.getOrNull()
+    }
 
     private fun translateViaClients5(text: String, sourceLang: String, targetLang: String): String? = runCatching {
         val q = URLEncoder.encode(text, "UTF-8")
@@ -5387,7 +5440,7 @@ object LyricsTranslator {
     }
 
     private suspend fun romanizeBatchParallel(lines: List<String>): List<String> = coroutineScope {
-        val chunkSize = 18
+        val chunkSize = 10
         val sem = Semaphore(6)
         val chunks = (0 until lines.size step chunkSize).map { start ->
             start to (start + chunkSize).coerceAtMost(lines.size)
@@ -5404,6 +5457,20 @@ object LyricsTranslator {
                             val candidate = onlineLines[i].trim()
                             candidate.ifBlank { offlinePhoneticTransliterate(slice[i]) }
                         }
+                    } else if (slice.size > 3) {
+                        // Retry in halves so one mixed-English line doesn't discard all online romanizations
+                        val mid = slice.size / 2
+                        val left = slice.subList(0, mid)
+                        val right = slice.subList(mid, slice.size)
+                        val lLines = romanizeViaGtx(left.joinToString("\n"))?.split('\n')
+                        val rLines = romanizeViaGtx(right.joinToString("\n"))?.split('\n')
+                        val lRes = if (lLines != null && lLines.size == left.size) {
+                            left.indices.map { i -> lLines[i].trim().ifBlank { offlinePhoneticTransliterate(left[i]) } }
+                        } else left.map { offlinePhoneticTransliterate(it) }
+                        val rRes = if (rLines != null && rLines.size == right.size) {
+                            right.indices.map { i -> rLines[i].trim().ifBlank { offlinePhoneticTransliterate(right[i]) } }
+                        } else right.map { offlinePhoneticTransliterate(it) }
+                        lRes + rRes
                     } else {
                         slice.map { offlinePhoneticTransliterate(it) }
                     }
@@ -5413,13 +5480,7 @@ object LyricsTranslator {
     }
 
     private fun romanizeViaGtx(text: String): String? = runCatching {
-        val q = URLEncoder.encode(text, "UTF-8")
-        val url = "https://translate.googleapis.com/translate_a/single?client=gtx&sl=auto&tl=en&dt=rm&q=$q"
-        val req = Request.Builder()
-            .url(url)
-            .header("User-Agent", "Mozilla/5.0 (Android 15; Mobile) Bounze/3.0")
-            .get()
-            .build()
+        val req = buildGtxPostRequest(text, "auto", "en", "rm")
         client.newCall(req).execute().use { resp ->
             if (!resp.isSuccessful) return@runCatching null
             val body = resp.body?.string() ?: return@runCatching null
@@ -5479,9 +5540,13 @@ object LyricsTranslator {
             'わ' to "wa", 'を' to "wo", 'ん' to "n", 'ー' to "-"
         )
         val greekDigraphs = mapOf(
-            "ου" to "ou", "αι" to "e", "ει" to "i", "οι" to "i",
+            "ου" to "ou", "αι" to "e", "ει" to "i", "οι" to "i", "αυ" to "av", "ευ" to "ev", "υι" to "i",
             "μπ" to "b", "ντ" to "d", "γκ" to "g", "γγ" to "ng", "τσ" to "ts", "τζ" to "dz"
         )
+        fun stripGreekTonos(c: Char): Char = when (c) {
+            'ά' -> 'α'; 'έ' -> 'ε'; 'ή' -> 'η'; 'ί', 'ϊ', 'ΐ' -> 'ι'; 'ό' -> 'ο'; 'ύ', 'ϋ', 'ΰ' -> 'υ'; 'ώ' -> 'ω'
+            else -> c
+        }
         val cyrillicMap = mapOf(
             'а' to "a", 'ә' to "a", 'б' to "b", 'в' to "v", 'г' to "g", 'ғ' to "gh", 'ґ' to "g",
             'ѓ' to "gj", 'д' to "d", 'ђ' to "dj", 'е' to "e", 'є' to "ye", 'ё' to "yo", 'ж' to "zh",
@@ -5490,7 +5555,7 @@ object LyricsTranslator {
             'ң' to "ng", 'њ' to "nj", 'о' to "o", 'ө' to "o", 'п' to "p", 'р' to "r", 'с' to "s",
             'т' to "t", 'ћ' to "c", 'у' to "u", 'ў' to "w", 'ұ' to "u", 'ү' to "u", 'ф' to "f",
             'х' to "kh", 'һ' to "h", 'ц' to "ts", 'ч' to "ch", 'џ' to "dzh", 'ш' to "sh",
-            'щ' to "shch", 'ъ' to "a", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya",
+            'щ' to "shch", 'ъ' to "", 'ы' to "y", 'ь' to "", 'э' to "e", 'ю' to "yu", 'я' to "ya",
             'ӏ' to "'"
         )
         val greekMap = mapOf(
@@ -5550,11 +5615,17 @@ object LyricsTranslator {
             'ं' to "n", '्' to ""
         )
         val thaiMap = mapOf(
-            'ก' to "k", 'ข' to "kh", 'ค' to "kh", 'ง' to "ng", 'จ' to "ch", 'ช' to "ch",
-            'ซ' to "s", 'ด' to "d", 'ต' to "t", 'ท' to "th", 'น' to "n", 'บ' to "b",
-            'ป' to "p", 'ผ' to "ph", 'พ' to "ph", 'ฟ' to "f", 'ม' to "m", 'ย' to "y",
-            'ร' to "r", 'ล' to "l", 'ว' to "w", 'ส' to "s", 'ห' to "h", 'อ' to "o",
-            'ะ' to "a", 'า' to "aa", 'ิ' to "i", 'ี' to "ee", 'ุ' to "u", 'ู' to "oo",
+            'ก' to "k", 'ข' to "kh", 'ฃ' to "kh", 'ค' to "kh", 'ฅ' to "kh", 'ฆ' to "kh",
+            'ง' to "ng", 'จ' to "ch", 'ฉ' to "ch", 'ช' to "ch", 'ซ' to "s", 'ฌ' to "ch",
+            'ญ' to "y", 'ฎ' to "d", 'ฏ' to "t", 'ฐ' to "th", 'ฑ' to "th", 'ฒ' to "th",
+            'ณ' to "n", 'ด' to "d", 'ต' to "t", 'ถ' to "th", 'ท' to "th", 'ธ' to "th",
+            'น' to "n", 'บ' to "b", 'ป' to "p", 'ผ' to "ph", 'ฝ' to "f", 'พ' to "ph",
+            'ฟ' to "f", 'ภ' to "ph", 'ม' to "m", 'ย' to "y", 'ร' to "r", 'ล' to "l",
+            'ว' to "w", 'ศ' to "s", 'ษ' to "s", 'ส' to "s", 'ห' to "h", 'ฬ' to "l",
+            'อ' to "o", 'ฮ' to "h",
+            'ะ' to "a", 'ั' to "a", 'า' to "aa", 'ำ' to "am", 'ิ' to "i", 'ี' to "ee",
+            'ึ' to "ue", 'ื' to "ue", 'ุ' to "u", 'ู' to "oo", '็' to "", '่' to "",
+            '้' to "", '๊' to "", '๋' to "", '์' to "",
             'เ' to "e", 'แ' to "ae", 'โ' to "o", 'ไ' to "ai", 'ใ' to "ai"
         )
         val khmerMap = mapOf(
@@ -5775,12 +5846,52 @@ object LyricsTranslator {
                 if (matchedCompound) continue
             }
 
+            // Japanese Katakana long vowel 'ー': prolong previous vowel cleanly (ヒーロー -> hiiroo)
+            if (ch == 'ー') {
+                val prevVowel = out.lastOrNull()?.takeIf { it in "aeiouAEIOU" }
+                if (prevVowel != null) {
+                    changed = true
+                    out.append(prevVowel)
+                }
+                i++
+                continue
+            }
+
+            // Armenian digraph 'ու' -> 'u' (սիրում -> sirum, լույս -> luys) + word-initial ե->ye / ո->vo
+            if (lower == 'ո' && i + 1 < line.length && line[i + 1].lowercaseChar() == 'ւ') {
+                changed = true
+                out.append("u")
+                i += 2
+                continue
+            }
+            if ((lower == 'ե' || lower == 'ո') && (i == 0 || !line[i - 1].isLetter())) {
+                val isOv = lower == 'ո' && i + 1 < line.length && line[i + 1].lowercaseChar() == 'վ'
+                if (!isOv) {
+                    changed = true
+                    out.append(if (lower == 'ե') "ye" else "vo")
+                    i++
+                    continue
+                }
+            }
+
+            // Thai preposed vowels (เ แ โ ไ ใ) precede their consonant visually -> reorder phonetically (ไป -> pai, ใจ -> chai)!
+            if (ch in "เแโไใ" && i + 1 < line.length && line[i + 1].code in 0x0E01..0x0E2E) {
+                val cRom = thaiMap[line[i + 1]] ?: ""
+                val vRom = thaiMap[ch] ?: ""
+                if (cRom.isNotEmpty() && vRom.isNotEmpty()) {
+                    changed = true
+                    out.append(cRom).append(vRom)
+                    i += 2
+                    continue
+                }
+            }
+
             val h0 = toHira(ch)
             if (h0 == 'っ' && i + 1 < line.length) {
                 val nextRom = kanaMap[toHira(line[i + 1])]
                 if (!nextRom.isNullOrEmpty() && nextRom[0].isLetter()) {
                     changed = true
-                    out.append(nextRom[0])
+                    out.append(if (nextRom.startsWith("ch")) 't' else nextRom[0])
                     i++
                     continue
                 }
@@ -5794,7 +5905,7 @@ object LyricsTranslator {
                     i += 2
                     continue
                 }
-                val gPair = "$lower${line[i + 1].lowercaseChar()}"
+                val gPair = "${stripGreekTonos(lower)}${stripGreekTonos(line[i + 1].lowercaseChar())}"
                 val gDg = greekDigraphs[gPair]
                 if (gDg != null) {
                     changed = true

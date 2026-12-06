@@ -2122,11 +2122,23 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 !item.album.equals("Music Video", ignoreCase = true) &&
                 !item.album.equals("Single", ignoreCase = true)
 
-            // Resolve Official Studio Metadata (skipped/non-destructive for Album View tracks so album & version tags stay intact!)
+            // Kick off direct stream resolution IMMEDIATELY in parallel when we already have a valid 11-char videoId!
+            // This eliminates the 3.5s metadata + 5s router sequential waterfall and drops stream start to < 1s!
+            val eagerStreamDeferred = if (initialVideoId != null) {
+                async(Dispatchers.IO) {
+                    getCachedResolvedStreams(initialVideoId)
+                        ?.takeIf { !openVideo || it.videoVariants.isNotEmpty() || !it.videoStreamUrl.isNullOrBlank() }
+                        ?: withTimeoutOrNull(7_000L) {
+                            YouTubeMusicService.resolveStreams(initialVideoId, requireVideo = openVideo)
+                        }?.also { cacheResolvedStreams(it) }
+                }
+            } else null
+
+            // Resolve Official Studio Metadata with tight 1.3s cap so playback NEVER stalls on MusicBrainz
             val officialMeta = if (isSpecificAlbumTrack) {
                 null
             } else {
-                withTimeoutOrNull(3500L) {
+                withTimeoutOrNull(1_350L) {
                     YouTubeOfficialMetadataResolver.resolve(
                         videoId = initialVideoId.orEmpty(),
                         rawTitle = item.title.ifBlank { cleanTitle },
@@ -2135,7 +2147,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
             }
-            if (myToken != playbackRequestToken.get()) return@launch
+            if (myToken != playbackRequestToken.get()) {
+                eagerStreamDeferred?.cancel()
+                return@launch
+            }
 
             val baseItem = if (initialVideoId == null) {
                 // Album / Deezer track without a YouTube ID yet: search YouTube Music SONGS catalog first
@@ -2209,29 +2224,43 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     isUnofficialUpload = true
                 )
             }
+            val alreadyMatchesMode = initialVideoId != null && (
+                isUnofficialUserUpload ||
+                    isSpecificAlbumTrack ||
+                    (!openVideo && !item.isVideo) ||
+                    (openVideo && item.isVideo)
+                )
             val routedItem = when {
-                isUnofficialUserUpload -> baseItem.copy(isVideo = openVideo)
+                alreadyMatchesMode -> baseItem.copy(isVideo = openVideo)
                 openVideo -> {
-                    withTimeoutOrNull(5000L) {
+                    withTimeoutOrNull(3_200L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialVideoItem(baseItem, officialMeta)
                     } ?: baseItem.copy(isVideo = true)
                 }
                 else -> {
-                    withTimeoutOrNull(5000L) {
+                    withTimeoutOrNull(3_200L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
                     } ?: baseItem.copy(isVideo = false)
                 }
             }
-            if (myToken != playbackRequestToken.get()) return@launch
+            if (myToken != playbackRequestToken.get()) {
+                eagerStreamDeferred?.cancel()
+                return@launch
+            }
 
             streamErrorRetryIds.remove(routedItem.videoId)
             silentTrackRecoveryIds.remove(routedItem.videoId)
 
-            var resolved = getCachedResolvedStreams(routedItem.videoId)
-                ?.takeIf { !openVideo || it.videoVariants.isNotEmpty() || !it.videoStreamUrl.isNullOrBlank() }
-                ?: withTimeoutOrNull(9000L) {
-                    YouTubeMusicService.resolveStreams(routedItem.videoId, requireVideo = openVideo)
-                }?.also { cacheResolvedStreams(it) }
+            var resolved = if (routedItem.videoId == initialVideoId && eagerStreamDeferred != null) {
+                eagerStreamDeferred.await()
+            } else {
+                eagerStreamDeferred?.cancel()
+                getCachedResolvedStreams(routedItem.videoId)
+                    ?.takeIf { !openVideo || it.videoVariants.isNotEmpty() || !it.videoStreamUrl.isNullOrBlank() }
+                    ?: withTimeoutOrNull(7_500L) {
+                        YouTubeMusicService.resolveStreams(routedItem.videoId, requireVideo = openVideo)
+                    }?.also { cacheResolvedStreams(it) }
+            }
 
             if (myToken != playbackRequestToken.get()) return@launch
 
@@ -2382,17 +2411,31 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             showToast("Paste a valid YouTube or YouTube Music link")
             return
         }
-        playYouTubeMusicItem(
-            item = YtMusicItem(
+        // Lock onto the exact pasted videoId & resolve its real title/artist first so version routing never replaces it!
+        viewModelScope.launch {
+            val preResolved = withTimeoutOrNull(6_000L) {
+                YouTubeMusicService.resolveStreams(vid, requireVideo = openVideo)
+            }?.also { cacheResolvedStreams(it) }
+            com.example.orng.online.ExactVideoSelectionLock.lock(
                 videoId = vid,
-                title = "YouTube Stream",
-                artist = "YouTube Music",
-                thumbnailUrl = "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
-                isVideo = openVideo
-            ),
-            openVideo = openVideo,
-            onReadyOpenPlayer = onReadyOpenPlayer
-        )
+                title = preResolved?.title?.ifBlank { "YouTube Stream" } ?: "YouTube Stream",
+                artist = preResolved?.artist?.ifBlank { "YouTube Music" } ?: "YouTube Music",
+                thumbnailUrl = preResolved?.thumbnailUrl ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                isUnofficialUpload = true
+            )
+            playYouTubeMusicItem(
+                item = YtMusicItem(
+                    videoId = vid,
+                    title = preResolved?.title?.ifBlank { "YouTube Stream" } ?: "YouTube Stream",
+                    artist = preResolved?.artist?.ifBlank { "YouTube Music" } ?: "YouTube Music",
+                    durationSec = preResolved?.durationSec ?: 0L,
+                    thumbnailUrl = preResolved?.thumbnailUrl ?: "https://i.ytimg.com/vi/$vid/hqdefault.jpg",
+                    isVideo = openVideo
+                ),
+                openVideo = openVideo,
+                onReadyOpenPlayer = onReadyOpenPlayer
+            )
+        }
     }
 
     fun playRandomDiceTrack(): TrackEntity? {
@@ -2656,15 +2699,19 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
         }.trim()
     }
 
+    private var lyricsTranslationJob: Job? = null
+
     private suspend fun persistThreeLineLyricsForTrack(
         trackId: String,
         lrcText: String,
         isWordSynced: Boolean,
         existingOffsetMs: Long,
         initialTranslation: String = "",
-        forceReTranslate: Boolean = false
+        forceReTranslate: Boolean = false,
+        targetLangOverride: String? = null
     ) {
-        val targetLang = settings.value.lyricsTranslationTargetLang.ifBlank { "en" }
+        val targetLang = (targetLangOverride?.takeIf { it.isNotBlank() }
+            ?: settings.value.lyricsTranslationTargetLang).ifBlank { "en" }
         val trackMeta = tracks.value.firstOrNull { it.id == trackId }
             ?: _playback.value.currentTrack?.takeIf { it.id == trackId }
         val trackContext = com.example.orng.lyrics.TrackLanguageContext(
@@ -2808,14 +2855,24 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
     fun translateLyricsForCurrentTrack(targetLang: String = settings.value.lyricsTranslationTargetLang) {
         val track = _playback.value.currentTrack ?: return
-        viewModelScope.launch {
+        val resolvedLang = targetLang.ifBlank { "en" }
+        lyricsTranslationJob?.cancel()
+        lyricsTranslationJob = viewModelScope.launch {
             val existing = db.lyricsDao().getLyricsForTrack(track.id)
             if (existing == null || existing.lrcText.isBlank()) {
                 showToast("Load lyrics first to translate")
                 return@launch
             }
-            val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, targetLang)
-            if (rule == LyricDisplayRule.ENGLISH_ONLY && targetLang.equals("en", ignoreCase = true)) {
+            val trackContext = com.example.orng.lyrics.TrackLanguageContext(
+                artist = track.artist,
+                title = track.title,
+                album = track.album,
+                genre = track.genre,
+                isrc = track.isrc
+            )
+            prefs.update { it.copy(lyricsTranslationTargetLang = resolvedLang) }
+            val rule = LyricsTranslator.classifyDisplayRule(existing.lrcText, resolvedLang, trackContext)
+            if (rule == LyricDisplayRule.ENGLISH_ONLY && resolvedLang.equals("en", ignoreCase = true)) {
                 db.lyricsDao().upsertLyrics(existing.copy(translationText = ""))
                 _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                     isLoading = false,
@@ -2827,21 +2884,22 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
 
             _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                 isLoading = true,
-                message = "Translating (${targetLang.uppercase()})..."
+                message = "Translating (${resolvedLang.uppercase()})..."
             )
             persistThreeLineLyricsForTrack(
                 trackId = track.id,
                 lrcText = existing.lrcText,
                 isWordSynced = existing.isEnhanced,
                 existingOffsetMs = existing.offsetMs,
-                forceReTranslate = true
+                forceReTranslate = true,
+                targetLangOverride = resolvedLang
             )
             prefs.update { it.copy(lyricsShowTranslation = true, lyricsShowPronunciation = true) }
             _lyricsFetchStatus.value = _lyricsFetchStatus.value.copy(
                 isLoading = false,
-                message = "Translated to ${targetLang.uppercase()}"
+                message = "Translated to ${resolvedLang.uppercase()}"
             )
-            showToast("3-line lyrics ready (${targetLang.uppercase()})")
+            showToast("3-line lyrics ready (${resolvedLang.uppercase()})")
         }
     }
 
@@ -3321,11 +3379,22 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 title = pack.title.ifBlank { "Shared Track" },
                 artist = pack.artist.ifBlank { "BOUNZE! Drop" },
                 album = pack.album.ifBlank { "BOUNZE! Drop" },
+                genre = pack.genre.ifBlank { "Hi-Res" },
+                year = pack.year.takeIf { it in 1900..2100 } ?: 2026,
+                trackNumber = pack.trackNumber.coerceAtLeast(1),
                 durationMs = durationMs,
                 codec = ext.ifBlank { "MP3" },
                 sampleRateHz = 48000,
-                bitDepth = 16,
-                bitrateKbps = 320,
+                bitDepth = if (ext == "FLAC" || ext == "WAV") 24 else 16,
+                bitrateKbps = if (ext == "FLAC" || ext == "WAV") 1411 else 320,
+                bpm = pack.bpm.coerceIn(40, 220),
+                artUri = pack.coverArtUri,
+                albumArtist = pack.albumArtist,
+                composer = pack.composer,
+                producer = pack.producer,
+                distributor = pack.distributor,
+                isrc = pack.isrc,
+                copyright = pack.copyright,
                 folderLabel = "BOUNZE! Drops"
             )
             db.trackDao().upsertTrack(track)

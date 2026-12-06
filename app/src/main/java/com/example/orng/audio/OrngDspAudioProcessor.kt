@@ -750,6 +750,7 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     private var vocB0 = 0f; private var vocB2 = 0f; private var vocA1 = 0f; private var vocA2 = 0f
     private var vocMidX1 = 0f; private var vocMidX2 = 0f; private var vocMidY1 = 0f; private var vocMidY2 = 0f
     private var vocSideX1 = 0f; private var vocSideX2 = 0f; private var vocSideY1 = 0f; private var vocSideY2 = 0f
+    private var inputChannelCount = 2
     private var vocMidSqAcc = 0.0
     private var vocSideSqAcc = 0.0
     private var vocSampleAcc = 0
@@ -783,9 +784,10 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
     fun getTelemetrySnapshot(): DspTelemetrySnapshot = telemetrySnapshotRef.get()
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
-        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount != 2) {
+        if (inputAudioFormat.encoding != C.ENCODING_PCM_16BIT || inputAudioFormat.channelCount !in 1..2) {
             return AudioFormat.NOT_SET
         }
+        inputChannelCount = inputAudioFormat.channelCount
         sampleRate = inputAudioFormat.sampleRate.toFloat().coerceAtLeast(8000f)
         val srD = sampleRate.toDouble()
         dcBlockerL.configure(srD)
@@ -819,8 +821,11 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         }
 
         val out = replaceOutputBuffer(remaining)
-        val frameCount = remaining / 4
+        val chCount = inputChannelCount.coerceIn(1, 2)
+        val frameBytes = chCount * 2
+        val frameCount = remaining / frameBytes
         val srD = sampleRate.toDouble()
+        val telemetryThreshold = (sampleRate / 60f).toInt().coerceAtLeast(256)
 
         val totalPreampDb = (cfg.preampDb + cfg.loudnessGainDb + cfg.replayGainDb + cfg.dvcHeadroomDb).coerceIn(-18.0f, 15.0f)
         val targetPreampGain = 10.0.pow(totalPreampDb / 20.0)
@@ -860,8 +865,26 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             smoothedWidth += (targetWidth - smoothedWidth) * 0.004
             smoothedReverbWet += (targetReverbWet - smoothedReverbWet) * 0.003f
 
-            var l = (inputBuffer.short / 32768.0) * smoothedPreampGain
-            var r = (inputBuffer.short / 32768.0) * smoothedPreampGain
+            val rawL = inputBuffer.short / 32768.0
+            val rawR = if (chCount == 2) inputBuffer.short / 32768.0 else rawL
+
+            // Tap PRE-DSP raw audio for Vocal Sync & Song Detector so EQ, Bass Boost, 8D Auto-Pan,
+            // Reverb, or Mono Downmix NEVER corrupt center-vocal formant isolation!
+            val preMono = ((rawL + rawR) * 0.5).toFloat()
+            val preSide = if (chCount == 2) ((rawL - rawR) * 0.5).toFloat() else 0f
+            val ym = vocB0 * preMono + vocB2 * vocMidX2 - vocA1 * vocMidY1 - vocA2 * vocMidY2
+            vocMidX2 = vocMidX1; vocMidX1 = preMono; vocMidY2 = vocMidY1; vocMidY1 = ym
+            val ys = vocB0 * preSide + vocB2 * vocSideX2 - vocA1 * vocSideY1 - vocA2 * vocSideY2
+            vocSideX2 = vocSideX1; vocSideX1 = preSide; vocSideY2 = vocSideY1; vocSideY1 = ys
+            vocMidSqAcc += ym * ym
+            vocSideSqAcc += ys * ys
+            vocSampleAcc++
+            fftRing[fftWriteIdx] = preMono
+            fftWriteIdx = (fftWriteIdx + 1) and (FFT_SIZE - 1)
+            tapConsumer?.invoke(preMono, srInt)
+
+            var l = rawL * smoothedPreampGain
+            var r = rawR * smoothedPreampGain
 
             // 1. 10-Band Click-Free 64-Bit Peaking Equalizer
             if (eqOn) {
@@ -974,44 +997,32 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             rmsSqEnvR += (finalR * finalR - rmsSqEnvR) * 0.002f
             corrLR += (finalL * finalR - corrLR) * 0.002f
 
-            val monoSample = (finalL + finalR) * 0.5f
-            val sideSample = (finalL - finalR) * 0.5f
-            val ym = vocB0 * monoSample + vocB2 * vocMidX2 - vocA1 * vocMidY1 - vocA2 * vocMidY2
-            vocMidX2 = vocMidX1; vocMidX1 = monoSample; vocMidY2 = vocMidY1; vocMidY1 = ym
-            val ys = vocB0 * sideSample + vocB2 * vocSideX2 - vocA1 * vocSideY1 - vocA2 * vocSideY2
-            vocSideX2 = vocSideX1; vocSideX1 = sideSample; vocSideY2 = vocSideY1; vocSideY1 = ys
-            vocMidSqAcc += ym * ym
-            vocSideSqAcc += ys * ys
-            vocSampleAcc++
-            fftRing[fftWriteIdx] = monoSample
-            fftWriteIdx = (fftWriteIdx + 1) and (FFT_SIZE - 1)
-
-            // Feed internal PCM audio tap for Song Detector
-            tapConsumer?.invoke(monoSample, srInt)
-
             // 7. 1-LSB TPDF Triangular Dithering for pristine 16-bit PCM quantization
             val ditherL = nextTpdfDither()
-            val ditherR = nextTpdfDither()
             out.putShort((finalL * 32767f + ditherL).toInt().coerceIn(-32768, 32767).toShort())
-            out.putShort((finalR * 32767f + ditherR).toInt().coerceIn(-32768, 32767).toShort())
-        }
+            if (chCount == 2) {
+                val ditherR = nextTpdfDither()
+                out.putShort((finalR * 32767f + ditherR).toInt().coerceIn(-32768, 32767).toShort())
+            }
 
-        // Publish ~60 FPS telemetry to AudioAnalysisBus & DspTelemetrySnapshot
-        samplesSinceTelemetry += frameCount
-        val telemetryThreshold = (sampleRate / 60f).toInt().coerceAtLeast(256)
-        if (samplesSinceTelemetry >= telemetryThreshold && frameCount > 0) {
-            samplesSinceTelemetry = 0
-            vuEnvL = if (peakL > vuEnvL) vuEnvL * 0.35f + peakL * 0.65f else vuEnvL * 0.72f + peakL * 0.28f
-            vuEnvR = if (peakR > vuEnvR) vuEnvR * 0.35f + peakR * 0.65f else vuEnvR * 0.72f + peakR * 0.28f
-            peakHoldEnvL = max(peakL, peakHoldEnvL * 0.965f)
-            peakHoldEnvR = max(peakR, peakHoldEnvR * 0.965f)
-
-            runCatching {
-                publishTelemetry(
-                    leftVu = vuEnvL.coerceIn(0f, 1f),
-                    rightVu = vuEnvR.coerceIn(0f, 1f),
-                    isClipping = clipped
-                )
+            // Publish ~60 FPS telemetry inside sample loop so large ExoPlayer buffers never skip vocal onsets
+            samplesSinceTelemetry++
+            if (samplesSinceTelemetry >= telemetryThreshold) {
+                samplesSinceTelemetry = 0
+                vuEnvL = if (peakL > vuEnvL) vuEnvL * 0.35f + peakL * 0.65f else vuEnvL * 0.72f + peakL * 0.28f
+                vuEnvR = if (peakR > vuEnvR) vuEnvR * 0.35f + peakR * 0.65f else vuEnvR * 0.72f + peakR * 0.28f
+                peakHoldEnvL = max(peakL, peakHoldEnvL * 0.965f)
+                peakHoldEnvR = max(peakR, peakHoldEnvR * 0.965f)
+                runCatching {
+                    publishTelemetry(
+                        leftVu = vuEnvL.coerceIn(0f, 1f),
+                        rightVu = vuEnvR.coerceIn(0f, 1f),
+                        isClipping = clipped
+                    )
+                }
+                peakL = 0f
+                peakR = 0f
+                clipped = false
             }
         }
 
@@ -1045,15 +1056,18 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
 
         val bands = FloatArray(16)
         val half = FFT_SIZE / 2
+        // CRITICAL: Normalize 1024-pt Hann FFT magnitude by 1/(N/4) so bins span [0..1] cleanly
+        // instead of saturating to 1.0f and collapsing vocal tonality & onset flux!
+        val normScale = 1f / (FFT_SIZE * 0.25f)
         for (b in 0 until 16) {
             val startBin = (1 + (b * b * half) / 256).coerceIn(1, (half - 2).coerceAtLeast(1))
             val endBin = (1 + ((b + 1) * (b + 1) * half) / 256).coerceIn(startBin + 1, half)
             var magSum = 0f
             for (k in startBin until endBin) {
-                magSum += sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k])
+                magSum += sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k]) * normScale
             }
             val avg = magSum / (endBin - startBin).coerceAtLeast(1)
-            val rawLevel = (avg * 0.24f).coerceIn(0f, 1f)
+            val rawLevel = sqrt((avg * (1.25f + b * 0.06f)).coerceIn(0f, 1f)).coerceIn(0f, 1f)
             // Fast attack, smooth visual decay per spectrum band
             smoothBands[b] = if (rawLevel > smoothBands[b]) {
                 smoothBands[b] * 0.35f + rawLevel * 0.65f
@@ -1119,20 +1133,20 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
             var sumMag = 0f
             var peakMag = 0f
             for (k in loBin until hiBin) {
-                val m = sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k])
+                val m = sqrt(fftReal[k] * fftReal[k] + fftImag[k] * fftImag[k]) * normScale
                 sumMag += m
                 if (m > peakMag) peakMag = m
             }
             val avgMag = sumMag / (hiBin - loBin).coerceAtLeast(1)
             val blended = avgMag * 0.65f + peakMag * 0.35f
             val freqTilt = when {
-                b < 4 -> 0.14f
-                b < 10 -> 0.24f
-                b < 17 -> 0.34f
-                b < 24 -> 0.44f
-                else -> 0.52f
+                b < 4 -> 0.85f
+                b < 10 -> 1.15f
+                b < 17 -> 1.45f
+                b < 24 -> 1.75f
+                else -> 2.0f
             }
-            val rawBin = (blended * freqTilt).coerceIn(0f, 1f)
+            val rawBin = sqrt((blended * freqTilt).coerceIn(0f, 1f)).coerceIn(0f, 1f)
             // Nimble attack/release preserves sharp vocal syllable onsets while avoiding flicker
             smoothBins32[b] = if (rawBin > smoothBins32[b]) {
                 smoothBins32[b] * 0.22f + rawBin * 0.78f
@@ -1156,8 +1170,14 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         val midVocalRms = if (vocSampleAcc > 0) sqrt(vocMidSqAcc / vocSampleAcc).toFloat() else 0f
         val sideVocalRms = if (vocSampleAcc > 0) sqrt(vocSideSqAcc / vocSampleAcc).toFloat() else 0f
         vocMidSqAcc = 0.0; vocSideSqAcc = 0.0; vocSampleAcc = 0
-        val centerIso = ((midVocalRms - sideVocalRms * 0.64f).coerceAtLeast(midVocalRms * 0.12f) * 3.8f).coerceIn(0f, 1f)
-        val stereoDom = if (midVocalRms + sideVocalRms > 1e-4f) {
+        val centerIso = if (inputChannelCount == 1) {
+            -1f // Signal mono track so VocalFormantAnalyzer uses formant + tonality instead of Mid-Side
+        } else {
+            ((midVocalRms - sideVocalRms * 0.64f).coerceAtLeast(midVocalRms * 0.12f) * 3.8f).coerceIn(0f, 1f)
+        }
+        val stereoDom = if (inputChannelCount == 1) {
+            0.5f
+        } else if (midVocalRms + sideVocalRms > 1e-4f) {
             (midVocalRms / (midVocalRms + sideVocalRms)).coerceIn(0f, 1f)
         } else 0.5f
 
@@ -1371,6 +1391,10 @@ class OrngDspAudioProcessor : BaseAudioProcessor() {
         smoothBands.fill(0f)
         smoothBins32.fill(0f)
         fftWriteIdx = 0
+        samplesSinceTelemetry = 0
+        vocMidX1 = 0f; vocMidX2 = 0f; vocMidY1 = 0f; vocMidY2 = 0f
+        vocSideX1 = 0f; vocSideX2 = 0f; vocSideY1 = 0f; vocSideY2 = 0f
+        vocMidSqAcc = 0.0; vocSideSqAcc = 0.0; vocSampleAcc = 0
         vuEnvL = 0f
         vuEnvR = 0f
         peakHoldEnvL = 0f

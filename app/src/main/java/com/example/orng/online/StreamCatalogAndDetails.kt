@@ -12,6 +12,8 @@ import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -2545,21 +2547,23 @@ fun StreamAlbumDetailScreen(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                 Row(
                     modifier = Modifier
+                        .widthIn(max = 1180.dp)
                         .fillMaxSize()
-                        .widthIn(max = 1440.dp)
                         .padding(horizontal = 24.dp, vertical = 12.dp),
                     horizontalArrangement = Arrangement.spacedBy(24.dp)
                 ) {
-                    // LEFT STICKY ALBUM HERO PANE
+                    // LEFT STICKY ALBUM HERO PANE (scrollable + 300dp cover cap so Play/Shuffle NEVER clip on 1280x800!)
                     Column(
                         modifier = Modifier
                             .weight(0.38f)
                             .fillMaxHeight()
+                            .verticalScroll(rememberScrollState())
                             .padding(bottom = navBarBottom + 96.dp),
-                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
                             modifier = Modifier
+                                .widthIn(max = 296.dp)
                                 .fillMaxWidth()
                                 .aspectRatio(1f)
                                 .padding(end = 6.dp, bottom = 6.dp)
@@ -3145,7 +3149,7 @@ fun StreamArtistDetailScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(tokens.palette.surface)
-
+            .statusBarsPadding()
     ) {
         Row(
             modifier = Modifier
@@ -4252,7 +4256,9 @@ fun CatalogArtistChipCard(
     ) {
         Box(
             modifier = Modifier
-                .size(72.dp)
+                .widthIn(min = 68.dp, max = 104.dp)
+                .fillMaxWidth(0.68f)
+                .aspectRatio(1f)
                 .clip(CircleShape)
                 .background(Color(0xFF14151C))
                 .border(2.2.dp, tokens.palette.ink, CircleShape),

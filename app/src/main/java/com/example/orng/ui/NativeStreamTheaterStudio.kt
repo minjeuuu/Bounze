@@ -262,10 +262,35 @@ fun NativeStreamTheaterOverlay(
     val parsedTheaterLyrics = remember(theaterLyricsLrc) {
         if (theaterLyricsLrc.isBlank()) null else com.example.orng.lyrics.LrcParser.parse(theaterLyricsLrc)
     }
-    val activeTheaterLyricIdx = remember(parsedTheaterLyrics, theaterVideoPosMs) {
+    val theaterVocalTracker = remember(activeVid, theaterLyricsLrc) { com.example.orng.lyrics.LiveVocalSyncTracker() }
+    var theaterAutoOffsetMs by remember(activeVid, theaterLyricsLrc) { mutableLongStateOf(0L) }
+    var theaterMvAligned by remember(activeVid, theaterLyricsLrc) { mutableStateOf(false) }
+
+    LaunchedEffect(activeVid, parsedTheaterLyrics, showFullLyricsOverlay, theaterMvAligned) {
+        val p = parsedTheaterLyrics ?: return@LaunchedEffect
+        if (!showFullLyricsOverlay || !p.isSynced || theaterMvAligned) {
+            if (theaterMvAligned) theaterAutoOffsetMs = 0L
+            return@LaunchedEffect
+        }
+        while (isActive) {
+            val snap = theaterVocalTracker.step(
+                plan = null,
+                positionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L),
+                telemetry = com.example.orng.audio.AudioAnalysisBus.telemetry.value,
+                isPlaying = true,
+                voiceSyncEnabled = true,
+                parsedLyrics = p,
+                rawPositionMs = (theaterVideoPosMs + p.embeddedOffsetMs).coerceAtLeast(0L)
+            )
+            theaterAutoOffsetMs = snap.recommendedGlobalOffsetMs.coerceIn(-25_000L, 45_000L)
+            delay(45L)
+        }
+    }
+
+    val activeTheaterLyricIdx = remember(parsedTheaterLyrics, theaterVideoPosMs, theaterAutoOffsetMs) {
         val p = parsedTheaterLyrics ?: return@remember -1
         if (!p.isSynced || p.lines.isEmpty()) 0
-        else com.example.orng.lyrics.LrcParser.activeLineIndex(p, theaterVideoPosMs, 0L).coerceAtLeast(0)
+        else com.example.orng.lyrics.LrcParser.activeLineIndex(p, theaterVideoPosMs, 0L, theaterAutoOffsetMs)
     }
 
     LaunchedEffect(showFullLyricsOverlay, activeVid, displayTitle, displayArtist) {
@@ -279,8 +304,23 @@ fun NativeStreamTheaterOverlay(
                 )
             }.getOrNull()
             if (res != null && res.lrcText.isNotBlank()) {
-                theaterLyricsLrc = res.lrcText
-                theaterLyricsSource = res.provider.badge
+                var finalLrc = res.lrcText
+                var badge = res.provider.badge
+                if (activeVid.length == 11) {
+                    val mvAligned = runCatching {
+                        com.example.orng.lyrics.YouTubeVideoTimedLyricsAligner.alignForMusicVideo(
+                            videoId = activeVid,
+                            studioLrc = res.lrcText
+                        )
+                    }.getOrNull()
+                    if (mvAligned != null && mvAligned.alignedLrc.isNotBlank()) {
+                        finalLrc = mvAligned.alignedLrc
+                        badge = mvAligned.strategyLabel
+                        theaterMvAligned = true
+                    }
+                }
+                theaterLyricsLrc = finalLrc
+                theaterLyricsSource = badge
             }
             theaterLyricsLoading = false
         }

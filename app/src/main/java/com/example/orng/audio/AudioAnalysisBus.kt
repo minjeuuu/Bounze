@@ -113,6 +113,22 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
         return inputAudioFormat
     }
 
+    override fun onFlush() {
+        ringMono.fill(0f)
+        smoothBins.fill(0f)
+        ringIdx = 0
+        samplesSincePublish = 0
+        prevBass = 0f
+        smoothedBeat = 0f
+        mX1 = 0f; mX2 = 0f; mY1 = 0f; mY2 = 0f
+        sX1 = 0f; sX2 = 0f; sY1 = 0f; sY2 = 0f
+        midVocalSqAcc = 0.0; sideVocalSqAcc = 0.0; vocalAccCount = 0
+    }
+
+    override fun onReset() {
+        onFlush()
+    }
+
     override fun queueInput(inputBuffer: ByteBuffer) {
         val remaining = inputBuffer.remaining()
         if (remaining <= 0) return
@@ -175,27 +191,43 @@ class VideoAudioTelemetryProcessor : BaseAudioProcessor() {
         fftRadix2(real, imag)
 
         val half = fftSize / 2
-        val nyquist = sampleRateHz * 0.5f
-        val minHz = 40f
-        val maxHz = min(14_000f, nyquist * 0.95f)
-        val ratio = (maxHz / minHz).toDouble()
-
+        // Use the EXACT same 32-band vocal-formant-aligned Hz edges as OrngDspAudioProcessor
+        // so VocalFormantAnalyzer reads F1 (250-900 Hz), F2 (900-3200 Hz), and Sibilance (3.2-7.5 kHz) accurately!
+        val hzPerBin = (sampleRateHz / fftSize.toFloat()).coerceAtLeast(1f)
+        val bandEdgesHz = floatArrayOf(
+            30f, 60f, 105f, 170f, 250f,
+            330f, 430f, 540f, 660f, 780f, 900f,
+            1100f, 1340f, 1620f, 1950f, 2320f, 2740f, 3200f,
+            3750f, 4350f, 5000f, 5700f, 6500f, 7500f,
+            8600f, 9800f, 11200f, 12600f, 14100f, 15600f, 17000f, 18500f, 20000f
+        )
+        val normScale = 1f / (fftSize * 0.25f)
         val binsOut = ArrayList<Float>(32)
         for (b in 0 until 32) {
-            val f0 = minHz * ratio.pow(b / 32.0).toFloat()
-            val f1 = minHz * ratio.pow((b + 1) / 32.0).toFloat()
-            val k0 = ((f0 / nyquist) * half).toInt().coerceIn(1, half - 1)
-            val k1 = ((f1 / nyquist) * half).toInt().coerceIn(k0, half - 1)
+            val loBin = (bandEdgesHz[b] / hzPerBin).toInt().coerceIn(1, (half - 2).coerceAtLeast(1))
+            val hiBin = (bandEdgesHz[b + 1] / hzPerBin).toInt().coerceIn(loBin + 1, half)
             var sum = 0f
-            var cnt = 0
-            for (k in k0..k1) {
-                val mag = sqrt(real[k] * real[k] + imag[k] * imag[k]) / (fftSize * 0.25f)
+            var peakMag = 0f
+            for (k in loBin until hiBin) {
+                val mag = sqrt(real[k] * real[k] + imag[k] * imag[k]) * normScale
                 sum += mag
-                cnt++
+                if (mag > peakMag) peakMag = mag
             }
-            val rawMag = if (cnt > 0) (sum / cnt).coerceIn(0f, 1f) else 0f
-            val shaped = sqrt(rawMag).coerceIn(0f, 1f)
-            val sm = smoothBins[b] * 0.42f + shaped * 0.58f
+            val avg = sum / (hiBin - loBin).coerceAtLeast(1)
+            val blended = avg * 0.65f + peakMag * 0.35f
+            val freqTilt = when {
+                b < 4 -> 0.85f
+                b < 10 -> 1.15f
+                b < 17 -> 1.45f
+                b < 24 -> 1.75f
+                else -> 2.0f
+            }
+            val shaped = sqrt((blended * freqTilt).coerceIn(0f, 1f)).coerceIn(0f, 1f)
+            val sm = if (shaped > smoothBins[b]) {
+                smoothBins[b] * 0.24f + shaped * 0.76f
+            } else {
+                smoothBins[b] * 0.56f + shaped * 0.44f
+            }
             smoothBins[b] = sm
             binsOut.add(sm)
         }

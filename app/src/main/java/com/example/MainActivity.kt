@@ -717,6 +717,8 @@ private fun RetroMuseRootApp(
 
     var showGlobalSongDetector by remember { mutableStateOf(false) }
     var showGlobalFullScreenVis by remember { mutableStateOf(false) }
+    var bounzeDropTrack by remember { mutableStateOf<TrackEntity?>(null) }
+    var showBounzeDropModal by remember { mutableStateOf(false) }
 
     // Sync live playback state to Android 11+ Device Controls
     LaunchedEffect(playback.currentTrack?.id, playback.isPlaying, settings.karaokeStrength) {
@@ -1206,6 +1208,10 @@ private fun RetroMuseRootApp(
         LocalOrngVisualizerBackdropState provides visualizerBackdropState,
         com.example.orng.ui.LocalShareTrackWithLrc provides { trk, asPack ->
             vm.shareLocalTrackWithLrc(trk, asBounzePack = asPack)
+        },
+        com.example.orng.ui.LocalOpenBounzeDrop provides { trk ->
+            bounzeDropTrack = trk ?: playback.currentTrack
+            showBounzeDropModal = true
         }
     ) {
     OrngTheme(
@@ -1497,12 +1503,14 @@ private fun RetroMuseRootApp(
                             containerColor = Color.Transparent,
                             contentWindowInsets = WindowInsets(0, 0, 0, 0),
                             snackbarHost = {
+                                val hasMini = playback.currentTrack != null && !isNowPlayingOpen && !isVideoTheaterVisible
+                                val snackbarBottom = (if (isCompact) 76.dp else 0.dp) + (if (hasMini) 92.dp else 14.dp)
                                 SnackbarHost(
                                     hostState = snackbarHostState,
                                     modifier = Modifier
                                         .navigationBarsPadding()
                                         .padding(horizontal = 14.dp)
-                                        .padding(bottom = if (isCompact) 92.dp else 20.dp),
+                                        .padding(bottom = snackbarBottom),
                                     snackbar = { data ->
                                         NeoBrutalToastBanner(data = data)
                                     }
@@ -1542,8 +1550,8 @@ private fun RetroMuseRootApp(
                             ) {
                                 Box(
                                     modifier = Modifier
+                                        .widthIn(max = if (isCompact) 780.dp else 1200.dp)
                                         .fillMaxSize()
-                                        .widthIn(max = if (isCompact) 780.dp else 1480.dp)
                                 ) {
                                     AnimatedContent(
                                         targetState = selectedTab,
@@ -2062,8 +2070,8 @@ private fun RetroMuseRootApp(
                     ) {
                         Box(
                             modifier = Modifier
+                                .widthIn(max = if (isCompact) 740.dp else 1440.dp)
                                 .fillMaxSize()
-                                .widthIn(max = if (isCompact) 740.dp else 1600.dp)
                         ) {
                             PlayerTabScreen(
                                 playback = playback,
@@ -2290,8 +2298,8 @@ private fun RetroMuseRootApp(
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxSize()
                                 .widthIn(max = if (widthSizeClass == WindowWidthSizeClass.Expanded) 1240.dp else 740.dp)
+                                .fillMaxSize()
                         ) {
                             NativeStreamTheaterOverlay(
                                 session = nativeStreamSession,
@@ -2985,6 +2993,26 @@ private fun TabletDockedStudioDeckPane(
                     }
                 }
             }
+
+            // BOUNZE! IT — Ultra-Fast Swipe-Up Audio + Complete Tags + Art + Synced LRC Thrower & Catcher!
+            if (showBounzeDropModal) {
+                val targetDropTrack = bounzeDropTrack ?: playback.currentTrack
+                val dropLyrics = remember(targetDropTrack?.id, allLyrics) {
+                    targetDropTrack?.let { t -> allLyrics.firstOrNull { it.trackId == t.id } }
+                }
+                com.example.orng.ui.BounzeDropModalScreen(
+                    track = targetDropTrack,
+                    lrcText = dropLyrics?.lrcText.orEmpty(),
+                    translationText = dropLyrics?.translationText.orEmpty(),
+                    lrcOffsetMs = dropLyrics?.offsetMs ?: 0L,
+                    defaultDisplayName = account.displayName.ifBlank { "Bounzer" },
+                    onImportedTrack = { pack ->
+                        vm.importReceivedBounzePack(pack, playImmediately = false)
+                    },
+                    onShowToast = { vm.showToast(it) },
+                    onDismiss = { showBounzeDropModal = false }
+                )
+            }
         }
         }
     }
@@ -2996,8 +3024,8 @@ private fun NeoBrutalToastBanner(data: SnackbarData) {
     val shape = RoundedCornerShape(14.dp)
     Box(
         modifier = Modifier
+            .widthIn(max = 480.dp)
             .fillMaxWidth()
-            .widthIn(max = 520.dp)
             .padding(end = 4.dp, bottom = 4.dp)
     ) {
         Box(

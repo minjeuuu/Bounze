@@ -742,22 +742,22 @@ class AutoLrcOffsetCalibrator {
                 val stdDev = introPresenceHistory.stdDev(mean).coerceAtLeast(0.018f)
                 val adaptiveEntryThresh = max(mean + stdDev * 2.45f, mean * 1.68f + 0.045f).coerceIn(0.095f, 0.48f)
 
-                val centerConfirmed = !hasCenter || (features.centerVocalEnergy > 0.11f && features.stereoVocalDominance >= 0.56f)
+                val centerConfirmed = !hasCenter || (features.centerVocalEnergy > 0.22f && features.stereoVocalDominance >= 0.68f)
                 val isVocalEntryNow = !features.isPercussionDominant &&
                     centerConfirmed &&
                     vocalCue > adaptiveEntryThresh &&
-                    features.f2PresenceEnergy > 0.055f &&
-                    features.vocalBandRatio > 0.38f &&
-                    features.harmonicClarity > 0.24f &&
-                    features.spectralTonality > 0.25f
+                    features.f2PresenceEnergy > 0.085f &&
+                    features.vocalBandRatio > 0.42f &&
+                    features.harmonicClarity > 0.28f &&
+                    features.spectralTonality > 0.28f
 
                 if (isVocalEntryNow) {
                     if (candidateVocalStartMs < 0L) candidateVocalStartMs = positionMs
                     sustainedVocalMs += dtMs
-                    if (sustainedVocalMs >= 360L) {
+                    if (sustainedVocalMs >= 650L) {
                         val delta = firstLineMs - candidateVocalStartMs
                         // Only apply provisional jump if it's genuinely offset (not normal synced intro)
-                        if (abs(delta) in 750L..35_000L && candidateVocalStartMs >= 1_500L) {
+                        if (abs(delta) in 1_000L..35_000L && candidateVocalStartMs >= 1_800L) {
                             lockedGlobalOffsetMs = delta.coerceIn(-25_000L, 45_000L)
                             recentLagEstimatesMs.add(lockedGlobalOffsetMs)
                             isLocked = true
@@ -820,46 +820,55 @@ class AutoLrcOffsetCalibrator {
     private fun scoreLag(
         fp: SongVocalFingerprint,
         wLen: Int,
-        wMean: Float,
-        wVar: Float,
+        wMeanUnused: Float,
+        wVarUnused: Float,
         lag: Int
     ): Float {
         val prof = fp.activityProfile
         val ent = fp.entryProfile
         val deriv = fp.derivativeProfile
+        val sil = fp.silenceProfile
         var sMean = 0f
+        var subWMean = 0f
         var validCount = 0
         for (i in 0 until wLen) {
             val idx = scratchPos[i] + lag
             if (idx in prof.indices) {
                 sMean += prof[idx]
+                subWMean += scratchNorm[i]
                 validCount++
             }
         }
         if (validCount < wLen * 0.72f) return -1f
         sMean /= validCount
+        subWMean /= validCount
 
         var num = 0f
+        var subWVar = 0f
         var sVar = 0f
         var onsetAlign = 0f
         var derivAlign = 0f
+        var silAlign = 0f
         for (i in 0 until wLen) {
             val idx = scratchPos[i] + lag
             if (idx in prof.indices) {
-                val dw = scratchNorm[i] - wMean
+                val dw = scratchNorm[i] - subWMean
                 val ds = prof[idx] - sMean
                 num += dw * ds
+                subWVar += dw * dw
                 sVar += ds * ds
                 onsetAlign += scratchNormOnset[i] * ent[idx]
                 derivAlign += scratchNormOnset[i] * deriv[idx]
+                if (scratchNorm[i] < 0.22f) silAlign += sil[idx]
             }
         }
-        val denom = sqrt(wVar * sVar)
+        val denom = sqrt(subWVar * sVar)
         if (denom <= 0.001f) return -1f
         val pearson = num / denom
         val onsetBonus = (onsetAlign / validCount).coerceIn(0f, 0.28f)
         val derivBonus = (derivAlign / validCount).coerceIn(0f, 0.22f)
-        return pearson * 0.74f + onsetBonus * 0.65f + derivBonus * 0.45f
+        val silBonus = (silAlign / validCount).coerceIn(0f, 0.25f)
+        return pearson * 0.72f + onsetBonus * 0.62f + derivBonus * 0.42f + silBonus * 0.34f
     }
 
     private fun runCoarseToFineLagCorrelation(fp: SongVocalFingerprint) {
@@ -2649,6 +2658,10 @@ class LiveVocalSyncTracker {
             }
             silenceHoldMs = 0L
             continuousVoiceMs = (continuousVoiceMs + dtMs).coerceAtMost(8_000L)
+            // Clear microDipDurationMs after the initial attack frame consumes it so it never stays stuck true!
+            if (continuousVoiceMs > 48L) {
+                microDipDurationMs = 0L
+            }
             if (features.vocalOnsetFlux < 0.018f && features.agcNormalizedVocal > 0.26f) {
                 sustainHoldMs = (sustainHoldMs + dtMs).coerceAtMost(4_000L)
             } else {
@@ -2695,11 +2708,21 @@ class LiveVocalSyncTracker {
                 SongVocalFingerprint.build(parsedLyrics, xcorrBucketMs).also { xcorrFingerprint = it }
             }
 
-            if (features.hasValidSignal && (xcorrLastSampleWallMs == 0L || nowWall - xcorrLastSampleWallMs >= xcorrBucketMs)) {
+            val curXcorrBucketPosMs = (rawSmoothPosMs + macroDriftMs).coerceAtLeast(0L)
+            val songStepMs = curXcorrBucketPosMs - xcorrTailPosMs
+            if (features.hasValidSignal && (xcorrLastSampleWallMs == 0L || songStepMs >= xcorrBucketMs || songStepMs < -xcorrBucketMs * 8L)) {
+                if (songStepMs < -xcorrBucketMs * 8L || songStepMs > xcorrBucketMs * 16L) {
+                    xcorrLiveVocal.clear()
+                    xcorrLiveOnset.clear()
+                }
                 xcorrLastSampleWallMs = nowWall
-                // Strict human vocal formant prominence (suppresses solo piano/strings/percussion!)
+                // Strict human vocal formant prominence fused with real center-vocal stereo isolation!
                 val vocalProm = if (features.isPercussionDominant || features.vocalBandRatio < 0.24f) {
                     features.f2PresenceEnergy * 0.14f
+                } else if (features.centerVocalEnergy >= 0f) {
+                    val centerW = (0.35f + features.stereoVocalDominance * 0.65f)
+                    ((features.centerVocalEnergy * 0.62f + features.f2PresenceEnergy * 0.38f) *
+                        centerW * (0.40f + features.spectralTonality * 0.60f)).coerceIn(0f, 1f)
                 } else {
                     (features.f2PresenceEnergy * (0.35f + features.spectralTonality * 0.65f) *
                         (0.35f + features.vocalBandRatio * 0.65f) * (0.65f + features.harmonicClarity * 0.35f)).coerceIn(0f, 1f)
@@ -2708,7 +2731,7 @@ class LiveVocalSyncTracker {
                 xcorrPrevProminence = vocalProm
                 xcorrLiveVocal.add(vocalProm)
                 xcorrLiveOnset.add(onsetPulse)
-                xcorrTailPosMs = (rawSmoothPosMs + macroDriftMs).coerceAtLeast(0L)
+                xcorrTailPosMs = curXcorrBucketPosMs
             }
 
             // Require at least 40 buckets (5.0 seconds) of real vocal phrasing before proposing a shift
@@ -2903,17 +2926,19 @@ class LiveVocalSyncTracker {
             // 3. Learns gentle ±420ms median entry offset ONLY after 3+ consistent phrase entries AND NEVER overwrites a confirmed xcorr lock!
             if (!lineVocalEntered && isVoiceActive) {
                 lineVocalEntered = true
-                if (!isRadioMode && xcorrRecentLags.size < 2 && abs(effectivePosMs - plan.startMs) <= 550L) {
-                    val entryDeltaMs = (plan.startMs - smoothPositionMs).toFloat()
-                    if (abs(entryDeltaMs) <= 450f) {
+                // Only use symmetric micro-entry hint when xcorr hasn't locked yet AND never double-count macroDriftMs
+                // (and reject pure post-entry breathing lags so lyrics never drift systematically late!).
+                if (!isRadioMode && !hasPreScannedLocalLock && xcorrRecentLags.size < 2 && abs(effectivePosMs - plan.startMs) <= 220L) {
+                    val entryDeltaMs = (plan.startMs - (smoothPositionMs + macroDriftMs)).toFloat()
+                    if (abs(entryDeltaMs) <= 220f) {
                         recentEntryDrifts.add(entryDeltaMs)
-                        if (recentEntryDrifts.size >= 3) {
+                        if (recentEntryDrifts.size >= 4) {
                             val med = recentEntryDrifts.median()
                             val spread = recentEntryDrifts.stdDev(recentEntryDrifts.mean())
-                            if (spread <= 240f) {
+                            if (spread <= 140f) {
                                 val dtDriftSec = if (lastDriftUpdateWallMs == 0L) 1.0f else ((nowWall - lastDriftUpdateWallMs) / 1000f)
                                 lastDriftUpdateWallMs = nowWall
-                                calibratedDriftMs = lineDriftFilter.update(med, dtDriftSec).coerceIn(-450f, 450f)
+                                calibratedDriftMs = lineDriftFilter.update(med, dtDriftSec).coerceIn(-220f, 220f)
                             }
                         }
                     }

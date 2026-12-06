@@ -59,9 +59,14 @@ object StreamUserAgentRegistry {
 
     internal fun extractKey(url: String): String = runCatching {
         val uri = Uri.parse(url)
-        uri.getQueryParameter("id")
+        val baseId = uri.getQueryParameter("id")
             ?: uri.getQueryParameter("ei")
+            ?: Regex("""/id/([^/]+)""").find(uri.path.orEmpty())?.groupValues?.getOrNull(1)
             ?: uri.host.orEmpty()
+        val itag = uri.getQueryParameter("itag")
+            ?: Regex("""/itag/(\d+)""").find(uri.path.orEmpty())?.groupValues?.getOrNull(1)
+            ?: ""
+        if (itag.isNotBlank()) "$baseId|itag=$itag" else baseId
     }.getOrDefault("")
 }
 

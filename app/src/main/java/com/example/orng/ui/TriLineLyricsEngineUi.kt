@@ -535,8 +535,9 @@ fun TriLineKaraokeLyricsStage(
         isHealingMissing = false
     }
 
-    val appliedAutoDrift = if (voiceSyncEnabled) autoDriftCarryMs else 0L
-    val effectivePosMs = (positionMs + latencyPreset.leadMs + offsetMs + appliedAutoDrift).coerceAtLeast(0L)
+    val autoAllowed = voiceSyncEnabled && offsetMs == 0L
+    val appliedAutoDrift = if (autoAllowed) autoDriftCarryMs else 0L
+    val effectivePosMs = (positionMs + latencyPreset.leadMs + bundle.parsed.embeddedOffsetMs + offsetMs + appliedAutoDrift).coerceAtLeast(0L)
     val activeIdx = remember(bundle, positionMs, offsetMs, latencyPreset, appliedAutoDrift) {
         TriLineLyricsResolver.resolveActiveIndex(
             bundle = bundle,
@@ -556,12 +557,12 @@ fun TriLineKaraokeLyricsStage(
         nextLineStartMs = activeNextStartMs,
         positionMs = baseTrackPosMs,
         isPlaying = isPlaying,
-        voiceSyncEnabled = voiceSyncEnabled,
+        voiceSyncEnabled = autoAllowed,
         parsedLyrics = bundle.parsed
     )
 
-    LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, voiceSyncEnabled) {
-        if (voiceSyncEnabled) {
+    LaunchedEffect(vocalSnap.recommendedGlobalOffsetMs, autoAllowed) {
+        if (autoAllowed) {
             autoDriftCarryMs = vocalSnap.recommendedGlobalOffsetMs.coerceIn(-30_000L, 45_000L)
         } else {
             autoDriftCarryMs = 0L
@@ -1427,7 +1428,7 @@ fun RadioTriLineLyricsCard(
 
     val activeIdx = remember(bundle, radioClockMs, radioAutoScrollOn, hasAutoLockedRadio, userManuallyAnchored) {
         if (!radioAutoScrollOn || !bundle.parsed.isSynced || (!hasAutoLockedRadio && !userManuallyAnchored)) -1
-        else LrcParser.activeLineIndex(bundle.parsed, radioClockMs, 0L)
+        else LrcParser.activeLineIndex(bundle.parsed, (radioClockMs - bundle.parsed.embeddedOffsetMs).coerceAtLeast(0L), 0L)
     }
 
     val activeRadioLine = bundle.parsed.lines.getOrNull(activeIdx)

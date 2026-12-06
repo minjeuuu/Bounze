@@ -484,7 +484,7 @@ class OrngPlaybackService : MediaSessionService() {
         val loadControl = StreamPlaybackModeController.buildAntiStallAudioLoadControl()
 
         streamOkHttpClient = OkHttpClient.Builder()
-            .protocols(listOf(Protocol.HTTP_1_1, Protocol.HTTP_2))
+            .protocols(listOf(Protocol.HTTP_2, Protocol.HTTP_1_1))
             .connectTimeout(12, TimeUnit.SECONDS)
             .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
@@ -511,11 +511,17 @@ class OrngPlaybackService : MediaSessionService() {
 
         val resilientErrorPolicy = object : DefaultLoadErrorHandlingPolicy(MAX_STREAM_RETRIES) {
             override fun getRetryDelayMsFor(loadErrorInfo: LoadErrorHandlingPolicy.LoadErrorInfo): Long {
-                val base = super.getRetryDelayMsFor(loadErrorInfo)
-                if (base == C.TIME_UNSET) {
-                    return (loadErrorInfo.errorCount * 650L).coerceAtMost(4_000L)
+                // Fail fast on HTTP 401/403/404/410/429 so OrngViewModel refreshes the signed URL immediately
+                // instead of wasting 13+ seconds retrying an expired/blocked URL!
+                val ex = loadErrorInfo.exception
+                if (ex is androidx.media3.datasource.HttpDataSource.InvalidResponseCodeException &&
+                    ex.responseCode in setOf(401, 403, 404, 410, 429)
+                ) {
+                    return C.TIME_UNSET
                 }
-                return base.coerceAtMost(4_000L)
+                val base = super.getRetryDelayMsFor(loadErrorInfo)
+                if (base == C.TIME_UNSET) return C.TIME_UNSET
+                return base.coerceAtMost(3_500L)
             }
         }
 
@@ -906,8 +912,11 @@ class OrngPlaybackService : MediaSessionService() {
                 val currentItem = player.currentMediaItem
                 val uriStr = currentItem?.localConfiguration?.uri?.toString().orEmpty()
                 val isNetworkStream = uriStr.startsWith("http://") || uriStr.startsWith("https://")
+                val isYouTubeSignedStream = uriStr.contains("googlevideo.com", ignoreCase = true) ||
+                    currentItem?.mediaId?.startsWith("yt_") == true
 
-                if (isNetworkStream && streamRetryCount < MAX_STREAM_RETRIES) {
+                // Let OrngViewModel handle fresh signed-URL re-resolution for YouTube streams (avoid blind-retrying dead URLs)
+                if (isNetworkStream && !isYouTubeSignedStream && streamRetryCount < MAX_STREAM_RETRIES) {
                     streamRetryCount++
                     val resumePos = player.currentPosition.coerceAtLeast(0L)
                     val isLive = player.isCurrentMediaItemLive

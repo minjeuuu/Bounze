@@ -138,11 +138,13 @@ object LocalTrackVocalOffsetScanner {
             codec.start()
 
             val targetScanMs = if (durationUs > 0L) {
-                min(MAX_SCAN_DURATION_MS, durationUs / 1000L)
+                min(90_000L, durationUs / 1000L)
             } else {
-                MAX_SCAN_DURATION_MS
+                90_000L
             }
             val totalBuckets = (targetScanMs / BUCKET_MS).toInt().coerceIn(120, 900)
+            var pcmEncoding = android.media.AudioFormat.ENCODING_PCM_16BIT
+            var firstPtsMs = -1L
             val bucketEnergySum = DoubleArray(totalBuckets)
             val bucketSideSum = DoubleArray(totalBuckets)
             val bucketFullSum = DoubleArray(totalBuckets)
@@ -212,6 +214,11 @@ object LocalTrackVocalOffsetScanner {
                         if (outFmt.containsKey(MediaFormat.KEY_CHANNEL_COUNT)) {
                             channelCount = outFmt.getInteger(MediaFormat.KEY_CHANNEL_COUNT).coerceIn(1, 8)
                         }
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.N &&
+                            outFmt.containsKey(MediaFormat.KEY_PCM_ENCODING)
+                        ) {
+                            pcmEncoding = outFmt.getInteger(MediaFormat.KEY_PCM_ENCODING)
+                        }
                     }
                     outIdx >= 0 -> {
                         idleSpins = 0
@@ -219,41 +226,64 @@ object LocalTrackVocalOffsetScanner {
                         if (outBuf != null && info.size > 0) {
                             outBuf.position(info.offset)
                             outBuf.limit(info.offset + info.size)
-                            val shortBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN).asShortBuffer()
-                            val totalShorts = shortBuf.remaining()
                             val ch = channelCount.coerceAtLeast(1)
-                            val frames = totalShorts / ch
-                            val basePtsMs = if (info.presentationTimeUs >= 0L) {
+                            val bytesPerSample = when (pcmEncoding) {
+                                android.media.AudioFormat.ENCODING_PCM_FLOAT,
+                                android.media.AudioFormat.ENCODING_PCM_32BIT -> 4
+                                android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> 3
+                                else -> 2
+                            }
+                            val leBuf = outBuf.order(ByteOrder.LITTLE_ENDIAN)
+                            val frames = info.size / (ch * bytesPerSample)
+                            val rawPtsMs = if (info.presentationTimeUs >= 0L) {
                                 info.presentationTimeUs / 1000L
                             } else {
                                 (decodedFrameIndex * 1000L) / sampleRate.coerceAtLeast(8_000)
+                            }
+                            if (firstPtsMs < 0L) firstPtsMs = rawPtsMs
+                            val basePtsMs = if (firstPtsMs > 150L) (rawPtsMs - firstPtsMs).coerceAtLeast(0L) else rawPtsMs
+
+                            fun readSampleNorm(frameIdx: Int, chIdx: Int): Double {
+                                val bytePos = info.offset + (frameIdx * ch + chIdx) * bytesPerSample
+                                if (bytePos + bytesPerSample > info.offset + info.size) return 0.0
+                                return when (pcmEncoding) {
+                                    android.media.AudioFormat.ENCODING_PCM_FLOAT ->
+                                        leBuf.getFloat(bytePos).toDouble().coerceIn(-1.0, 1.0)
+                                    android.media.AudioFormat.ENCODING_PCM_32BIT ->
+                                        leBuf.getInt(bytePos) / 2147483648.0
+                                    android.media.AudioFormat.ENCODING_PCM_24BIT_PACKED -> {
+                                        val b0 = leBuf.get(bytePos).toInt() and 0xFF
+                                        val b1 = leBuf.get(bytePos + 1).toInt() and 0xFF
+                                        val b2 = leBuf.get(bytePos + 2).toInt()
+                                        ((b2 shl 16) or (b1 shl 8) or b0) / 8388608.0
+                                    }
+                                    else -> leBuf.getShort(bytePos) / 32768.0
+                                }
                             }
 
                             // Anti-aliased 2x boxcar decimation matched cleanly to decStride's biquad rate!
                             val stride = decStride
                             var f = 0
                             while (f < frames) {
-                                val pos = f * ch
                                 val mid: Double
                                 val side: Double
                                 if (stride == 2 && f + 1 < frames) {
-                                    val pos2 = (f + 1) * ch
-                                    if (ch >= 2 && pos2 + 1 < totalShorts) {
-                                        val l = (shortBuf.get(pos) + shortBuf.get(pos2)) / 65536.0
-                                        val r = (shortBuf.get(pos + 1) + shortBuf.get(pos2 + 1)) / 65536.0
+                                    if (ch >= 2) {
+                                        val l = (readSampleNorm(f, 0) + readSampleNorm(f + 1, 0)) * 0.5
+                                        val r = (readSampleNorm(f, 1) + readSampleNorm(f + 1, 1)) * 0.5
                                         mid = (l + r) * 0.5
                                         side = (l - r) * 0.5
                                     } else {
-                                        mid = (shortBuf.get(pos) + shortBuf.get(pos2)) / 65536.0
+                                        mid = (readSampleNorm(f, 0) + readSampleNorm(f + 1, 0)) * 0.5
                                         side = 0.0
                                     }
-                                } else if (ch >= 2 && pos + 1 < totalShorts) {
-                                    val l = shortBuf.get(pos) / 32768.0
-                                    val r = shortBuf.get(pos + 1) / 32768.0
+                                } else if (ch >= 2) {
+                                    val l = readSampleNorm(f, 0)
+                                    val r = readSampleNorm(f, 1)
                                     mid = (l + r) * 0.5
                                     side = (l - r) * 0.5
                                 } else {
-                                    mid = shortBuf.get(pos) / 32768.0
+                                    mid = readSampleNorm(f, 0)
                                     side = 0.0
                                 }
 
@@ -404,20 +434,22 @@ object LocalTrackVocalOffsetScanner {
             val pearson = (num / denom).toFloat()
             val onsetScore = (onsetMatch / overlap).toFloat().coerceIn(0f, 0.25f)
             val silScore = (silMatch / overlap).toFloat().coerceIn(0f, 0.35f)
-            // Mild preference for closer offsets ONLY to break near-identical repeated-chorus ties
+            // Overlap confidence prevents short 10s edge overlaps from outscoring full 90s alignments
+            val fullSpan = min(audLen, lrcAct.size).coerceAtLeast(100)
+            val overlapWeight = (overlap.toFloat() / (fullSpan * 0.65f)).coerceIn(0.45f, 1.0f)
             val distPenalty = (abs(lagBuckets) * (BUCKET_MS / 1000f) * 0.0012f).coerceAtMost(0.035f)
-            return (pearson * 0.72f + onsetScore * 0.75f + silScore * 0.32f) - distPenalty
+            return ((pearson * 0.72f + onsetScore * 0.75f + silScore * 0.32f) * overlapWeight) - distPenalty
         }
 
         val totalLags = maxLagBuckets - minLagBuckets + 1
-        // Detect first genuine sustained vocal onset bucket in audio to break repeated-chorus ties cleanly!
+        // Detect first genuine sustained vocal onset bucket (used strictly to break close repeated-chorus ties)
         var firstAudioVocalBucket = -1
         var runSustained = 0
         for (i in 0 until audLen) {
-            if (acoustic.vocal[i] >= 0.34f) {
+            if (acoustic.vocal[i] >= 0.42f) {
                 runSustained++
-                if (runSustained >= 4) {
-                    firstAudioVocalBucket = (i - 3).coerceAtLeast(0)
+                if (runSustained >= 5) {
+                    firstAudioVocalBucket = (i - 4).coerceAtLeast(0)
                     break
                 }
             } else {
@@ -433,15 +465,7 @@ object LocalTrackVocalOffsetScanner {
         var bestIdx = -1
         var bestScore = -1f
         for (lag in minLagBuckets..maxLagBuckets) {
-            var sc = scoreLag(lag)
-            // First-vocal-entry alignment tie-breaker rewards lags whose first sung phrase lands right on LRC line 1!
-            if (sc > 0.12f && firstAudioVocalBucket >= 0 && firstLyricBucket >= 0) {
-                val predictedFirstLyric = firstAudioVocalBucket + embeddedBuckets + lag
-                val entryErrBuckets = abs(predictedFirstLyric - firstLyricBucket)
-                if (entryErrBuckets <= 6) {
-                    sc += (1f - entryErrBuckets / 7f) * 0.055f
-                }
-            }
+            val sc = scoreLag(lag)
             val idx = lag - minLagBuckets
             scores[idx] = sc
             if (sc > bestScore) {
@@ -450,6 +474,30 @@ object LocalTrackVocalOffsetScanner {
             }
         }
         if (bestIdx < 0 || bestScore < 0.22f) return null
+
+        // Only apply first-vocal-entry bonus if a competing peak is within 0.045 of bestScore (repeated-chorus tie)
+        if (firstAudioVocalBucket >= 0 && firstLyricBucket >= 0) {
+            val zeroIdxCheck = (0 - minLagBuckets).coerceIn(0, scores.lastIndex)
+            if (bestScore - scores[zeroIdxCheck] > 0.05f) {
+                var tieBestIdx = bestIdx
+                var tieBestScore = bestScore
+                for (lag in minLagBuckets..maxLagBuckets) {
+                    val idx = lag - minLagBuckets
+                    if (bestScore - scores[idx] <= 0.045f) {
+                        val predictedFirstLyric = firstAudioVocalBucket + embeddedBuckets + lag
+                        val entryErrBuckets = abs(predictedFirstLyric - firstLyricBucket)
+                        if (entryErrBuckets <= 5) {
+                            val boosted = scores[idx] + (1f - entryErrBuckets / 6f) * 0.035f
+                            if (boosted > tieBestScore) {
+                                tieBestScore = boosted
+                                tieBestIdx = idx
+                            }
+                        }
+                    }
+                }
+                bestIdx = tieBestIdx
+            }
+        }
 
         val zeroIdx = (0 - minLagBuckets).coerceIn(0, scores.lastIndex)
         val zeroScore = scores[zeroIdx]
