@@ -3127,7 +3127,7 @@ fun AdFreeYouTubeVideoStage(
         }
         exoPlayer.addListener(listener)
         onDispose {
-            val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId.ifBlank { directVideoUrl.orEmpty() }
+            val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId.orEmpty().ifBlank { directVideoUrl.orEmpty() }
             val livePos = runCatching { maxOf(exoPlayer.currentPosition, positionMs) }.getOrDefault(positionMs)
             val liveDur = runCatching { maxOf(exoPlayer.duration, durationMs) }.getOrDefault(durationMs)
             ActiveNativePlayerCoordinator.rememberVideoPosition(posKey, livePos, liveDur)

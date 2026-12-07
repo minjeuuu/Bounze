@@ -22,3 +22,6 @@ __pycache__/
 *.pyc
 *_dump.txt
 antigravity-account-switch-cli/
+
+# Ignore local helper shell scripts
+*.sh

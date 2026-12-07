@@ -4162,9 +4162,9 @@ fun StreamArtistDetailScreen(
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                 itemsIndexed(videos, key = { idx, it -> "art_vid_${idx}_${it.videoId}".replace("it.videoId", "it.item.videoId") }) { _, entry ->
                                 CatalogVideoCard(
-                                    video = entry.item,
-                                    badgeText = entry.kind.badge,
-                                    onClick = { onPlayVideo(entry.item) }
+                                    video = entry,
+                                    badgeText = "OFFICIAL",
+                                    onClick = { onPlayVideo(entry) }
                                 )
                             }
                             }
