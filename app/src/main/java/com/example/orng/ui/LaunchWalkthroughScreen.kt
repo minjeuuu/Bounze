@@ -27,7 +27,10 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
@@ -754,12 +757,14 @@ private fun WalkthroughThemeAndBackdropStep(
             }
 
             featuredThemes.chunked(2).forEach { pair ->
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                Row(modifier = Modifier.fillMaxWidth().height(IntrinsicSize.Min), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     pair.forEach { pal ->
                         val active = settings.activeThemeId == pal.id
                         Box(
                             modifier = Modifier
                                 .weight(1f)
+                                .fillMaxHeight()
+                                .heightIn(min = 84.dp)
                                 .padding(end = 3.dp, bottom = 3.dp)
                                 .bouncyClick { onSelectTheme(pal.id) }
                         ) {
@@ -772,7 +777,7 @@ private fun WalkthroughThemeAndBackdropStep(
                             )
                             Column(
                                 modifier = Modifier
-                                    .fillMaxWidth()
+                                    .fillMaxSize()
                                     .clip(RoundedCornerShape(12.dp))
                                     .background(pal.surface)
                                     .border(if (active) 2.8.dp else 1.8.dp, if (active) Color(0xFFCCFF00) else pal.borderColor, RoundedCornerShape(12.dp))

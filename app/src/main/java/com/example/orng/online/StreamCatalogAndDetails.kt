@@ -3615,52 +3615,7 @@ fun StreamArtistDetailScreen(
                                     }
                                 }
                             }
-                            if (allSongs.isNotEmpty()) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFFCCFF00))
-                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                            .clickable { onPlayTrack(allSongs.first(), allSongs) }
-                                            .padding(vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "PLAY TOP",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111)
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .background(Color(0xFFFF9DE2))
-                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
-                                            .clickable {
-                                                val shuf = allSongs.shuffled()
-                                                onPlayTrack(shuf.first(), shuf)
-                                            }
-                                            .padding(vertical = 10.dp),
-                                        horizontalArrangement = Arrangement.Center,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(
-                                            text = "SHUFFLE",
-                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
-                                            color = Color(0xFF111111)
-                                        )
-                                    }
+                            // Actions rendered cleanly in the Neo-Brutalist bar below hero
                                 }
                             }
                         }

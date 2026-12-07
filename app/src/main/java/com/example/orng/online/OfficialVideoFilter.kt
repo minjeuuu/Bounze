@@ -21,12 +21,12 @@ object OfficialVideoFilter {
             """amv|gmv|ai\s*cover|chipmunk|1\s*hour|10\s*hours|looped|""" +
             """tutorial|synthesia|guitar\s*tab|fingerstyle|piano\s*cover|""" +
             """guitar\s*cover|drum\s*cover|violin\s*cover|vocal\s*cover|""" +
-            """dance\s*cover|mirrored|fancam|full\s*album|playlist|compilation|""" +
+            """dance\s*cover|mirrored|fancam|fan\s*cam|solo\s*cam|focus\s*cam|member\s*cam|individual\s*cam|facecam|face\s*cam|eye\s*contact|cam\s*ver|full\s*album|playlist|compilation|""" +
             """audio\s*only|sub\s*español|sub\s*espanol|traducida)\b""",
         RegexOption.IGNORE_CASE
     )
 
-    private val hardUnofficialCjkRx = Regex("""(?:가사|歌詞|中字|繁中|简中|和訳|日本語字幕)""")
+    private val hardUnofficialCjkRx = Regex("""(?:가사|歌詞|中字|繁中|简中|和訳|日本語字幕|推しカメラ|チッケム|직캠|フォーカス|ソロカメラ|個人カメラ|メンバーカメラ)""")
 
     // Strictly reject non-music videos (podcasts, vlogs, gaming, news, interviews, movie clips, tutorials, sports, shorts)
     private val nonMusicVideoBlockRx = Regex(

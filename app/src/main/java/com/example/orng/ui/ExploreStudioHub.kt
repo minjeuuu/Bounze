@@ -2585,13 +2585,7 @@ private fun AestheticLiveTvScreen(
                 !url.contains("localhost", ignoreCase = true) &&
                 !url.contains("127.0.0.1")
         }
-        .sortedByDescending { ch ->
-            var score = 0
-            if (ch.streamUrl.startsWith("https://")) score += 30
-            if (ch.streamUrl.contains(".m3u8", ignoreCase = true)) score += 20
-            if (!ch.logoUrl.isNullOrBlank()) score += 10
-            score
-        }
+        .sortedBy { ch -> ch.name.trim().lowercase(Locale.US) }
 
     fun loadChannels() {
         scope.launch {

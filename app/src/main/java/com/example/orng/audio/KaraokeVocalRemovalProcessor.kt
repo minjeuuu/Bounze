@@ -756,7 +756,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val targetMakeup = if (autoMakeup && s > 0.04f && warmupHops >= 4 && preRmsEnv > 2e-5f) {
                 val refEnergy = preRmsEnv * (1f - 0.04f * s)
                 val ratio = sqrt((refEnergy + 4e-5f) / (postRmsEnv + 4e-5f))
-                (1f + (ratio - 1f) * 0.82f * s).coerceIn(0.96f, 1.78f)
+                (1f + (ratio - 1f) * 0.78f * s).coerceIn(0.98f, 1.65f)
             } else {
                 1f
             }
@@ -1062,7 +1062,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val freqSmoothed = m3 * 0.06f + m2 * 0.12f + m1 * 0.19f + c0 * 0.26f + p1 * 0.19f + p2 * 0.12f + p3 * 0.06f
 
             val alpha = if (mode == KaraokeEngineMode.INSTRUMENTAL) {
-                if (freqSmoothed < smoothMidMask[k]) 0.82f else 0.28f
+                if (freqSmoothed < smoothMidMask[k]) 0.56f else 0.24f
             } else {
                 0.34f
             }
@@ -1100,7 +1100,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
         // has EXACT unit magnitude |e^{j*phi}| == 1.000 at every single bin:
         // -> ZERO comb filtering, ZERO robotic phasing, FULL mono-speaker loudness (|1 - j| = 1.414 instead of 0),
         // -> and 100% ZERO-VOICE cancellation on both headphones and phone speakers!
-        val useQuadSide = mode == KaraokeEngineMode.INSTRUMENTAL && s > 0.05f
+        val useQuadSide = false
         for (k in 0 until HALF_BINS) {
             val freq = k * binHz
             val lRe = reL[k]; val lIm = imL[k]
@@ -1119,9 +1119,8 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 }
                 else -> panHighEstimate
             }
-            val kAngle = PI * 0.25 + bandPan.toDouble()
-            val kRotC = cos(kAngle).toFloat()
-            val kRotS = sin(kAngle).toFloat()
+            val kRotC = 0.70710678f
+            val kRotS = 0.70710678f
 
             val mRe = lRe * kRotC + rRe * kRotS
             val mIm = lIm * kRotC + rIm * kRotS

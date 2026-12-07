@@ -822,7 +822,7 @@ fun ThemeAndWidgetStudioScreen(
 
                             Spacer(Modifier.height(4.dp))
                             Text("Custom Local Font (.ttf / .otf)", style = MaterialTheme.typography.titleMedium, color = tokens.palette.ink)
-                            OutlinedButton(
+                            BrutalMechanicalButton(
                                 onClick = onImportTtBluescreensFont,
                                 modifier = Modifier
                                     .fillMaxWidth()

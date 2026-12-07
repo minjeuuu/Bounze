@@ -617,7 +617,7 @@ fun BounzeReplayStoryOverlay(
     val slideThemes = periodSpec.slideThemes
     val totalSlides = slideThemes.size
     val activeTheme = slideThemes[slideIndex.coerceIn(0, totalSlides - 1)]
-    val kineticPack = remember(slideIndex, data) { WrappedKineticDirector.buildThemePackForSlide(slideIndex, data) }
+    
 
     LaunchedEffect(packState, slideIndex, data.topTracks) {
         if (packState != "STORY_OPEN") return@LaunchedEffect
@@ -840,14 +840,6 @@ fun BounzeReplayStoryOverlay(
                         cap = StrokeCap.Square
                     )
                 }
-            }
-
-            if (packState == "STORY_OPEN") {
-                WrappedKineticBackdropLayer(
-                    pack = kineticPack,
-                    slideIndex = slideIndex,
-                    wavePhase = wavePhase
-                )
             }
             Column(
                 modifier = Modifier
@@ -1129,15 +1121,6 @@ fun BounzeReplayStoryOverlay(
                             onTapOpen = { triggerPackRip() }
                         )
                     } else {
-                        Column(
-                            modifier = Modifier.fillMaxSize(),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            WrappedKineticHeadlineBanner(
-                                pack = kineticPack,
-                                slideIndex = slideIndex
-                            )
-                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
                             targetState = slideIndex,
                             transitionSpec = {
@@ -1150,6 +1133,7 @@ fun BounzeReplayStoryOverlay(
                             label = "wrapped_slide_transition"
                         ) { idx ->
                             val theme = slideThemes[idx.coerceIn(0, totalSlides - 1)]
+                            WrappedSuspenseRevealGate(slideIndex = idx, data = data) {
                             when (idx) {
                                 0 -> WrappedMinutesSlide(data = data, theme = theme, pulseBeat = pulseBeat)
                                 1 -> WrappedTopAnthemSlide(data = data, theme = theme, slowSpin = slowSpin, pulseBeat = pulseBeat, onPlayTrack = onPlayTrack)
@@ -1171,7 +1155,6 @@ fun BounzeReplayStoryOverlay(
                                     onShareGeneric = { shareReplayToIg(selectedShareLayout, animatedVideo = false, preferIg = false) }
                                 )
                             }
-                        }
                             }
                         }
                     }

@@ -1099,7 +1099,7 @@ private fun LrcStudioPane(
                 Spacer(Modifier.width(4.dp))
                 Text("Save")
             }
-            OutlinedButton(
+            BrutalMechanicalButton(
                 onClick = {
                     val out = if (stamped.isNotEmpty()) LrcParser.exportLrc(stamped) else rawText
                     onExportLrc(out)

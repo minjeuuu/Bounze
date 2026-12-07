@@ -529,20 +529,30 @@ object LocalTrackVocalOffsetScanner {
         // Two clean outcomes:
         // 1. Significant genuine shift: locks instantly at 0:00 (handles repetitive songs cleanly via first-vocal tie-breaker!).
         // 2. Confirmed 0ms lock: local LRC is already accurate -> lock to 0ms so real-time heuristics never falsely drift it
-        val isSignificant = abs(exactOffsetMs) >= 220L &&
-            bestScore >= 0.28f &&
-            gainOverZero >= 0.065f &&
-            (peakMargin >= 0.032f || gainOverZero >= 0.14f)
+        val directOnsetDeltaMs = if (firstAudioVocalBucket >= 0 && firstLyricBucket >= 0) {
+            ((firstLyricBucket - firstAudioVocalBucket - embeddedBuckets) * BUCKET_MS)
+        } else 0L
+        val isSignificant = abs(exactOffsetMs) >= 180L &&
+            bestScore >= 0.18f &&
+            gainOverZero >= 0.028f &&
+            (peakMargin >= 0.014f || gainOverZero >= 0.07f)
+        val useDirectOnsetFallback = !isSignificant &&
+            abs(directOnsetDeltaMs) in 350L..24_000L &&
+            zeroScore < 0.34f
 
         val isConfirmedZero = !isSignificant && zeroScore >= 0.24f && gainOverZero < 0.065f
-        val finalOffsetMs = if (isSignificant) exactOffsetMs else 0L
+        val finalOffsetMs = when {
+            isSignificant -> exactOffsetMs
+            useDirectOnsetFallback -> directOnsetDeltaMs
+            else -> 0L
+        }
         val confidence = ((bestScore - 0.16f) * 1.55f + peakMargin * 1.6f).coerceIn(0f, 1f)
         return LocalVocalOffsetScanResult(
             offsetMs = finalOffsetMs,
             confidence = confidence,
             zeroScore = zeroScore,
             peakScore = bestScore,
-            isSignificantShift = isSignificant,
+            isSignificantShift = isSignificant || useDirectOnsetFallback,
             isConfirmedZeroLock = isConfirmedZero
         )
     }

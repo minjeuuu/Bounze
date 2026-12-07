@@ -1063,4 +1063,44 @@
     }
   })();
 
+
+  (function initReplaySuspenseSim() {
+    const btn = document.getElementById('launchReplaySimBtn');
+    const card = document.getElementById('replayCard');
+    const hours = document.getElementById('replayHours');
+    const track = document.getElementById('replayTopTrack');
+    const artist = document.getElementById('replayTopArtist');
+    const badge = document.getElementById('replayPeriodBadge');
+    if (!btn || !card) return;
+    let busy = false;
+    btn.addEventListener('click', (e) => {
+      if (busy) return;
+      busy = true;
+      spawnSparks(e.clientX, e.clientY);
+      const origH = hours ? hours.textContent : '18.4 HRS';
+      const origT = track ? track.textContent : 'Starlight Overdrive';
+      const origA = artist ? artist.textContent : 'Midnight Collective';
+      const origB = badge ? badge.textContent : 'WEEKLY REPLAY';
+      card.style.transform = 'scale(0.95) rotate(-1.5deg)';
+      if (badge) badge.textContent = 'COUNTING PLAYS...';
+      if (hours) hours.textContent = '3... 2... 1...';
+      if (track) track.textContent = 'HOLD EVERYTHING';
+      if (artist) artist.textContent = 'Loading your #1 obsession';
+      setTimeout(() => {
+        card.style.transform = 'scale(1.03) rotate(1.2deg)';
+        if (badge) badge.textContent = 'REVEALED!';
+        if (hours) hours.textContent = origH;
+        if (track) track.textContent = origT;
+        if (artist) artist.textContent = origA;
+        const rect = card.getBoundingClientRect();
+        spawnSparks(rect.left + rect.width * 0.5, rect.top + rect.height * 0.4);
+        setTimeout(() => {
+          card.style.transform = '';
+          if (badge) badge.textContent = origB;
+          busy = false;
+        }, 900);
+      }, 950);
+    });
+  })();
+
 })();

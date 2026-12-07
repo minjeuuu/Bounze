@@ -860,7 +860,7 @@ fun LibraryAndShelvesScreen(
                                             ) {
                                                 Text("Import")
                                             }
-                                            OutlinedButton(
+                                            BrutalMechanicalButton(
                                                 onClick = if (hasAudioPermission) onAutoRescan else onScanDevice,
                                                 modifier = Modifier.coachAnchor("coach_library_scan")
                                             ) {
@@ -4034,20 +4034,38 @@ private fun ShelfControlsBar(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            OutlinedButton(onClick = onToggleSpine, modifier = Modifier.testTag("toggle_spine_view")) {
-                Icon(
-                    imageVector = if (spineViewEnabled) Icons.Rounded.ViewModule else Icons.Rounded.ViewColumn,
-                    contentDescription = null,
-                    modifier = Modifier.size(18.dp)
-                )
-                Spacer(Modifier.width(6.dp))
-                Text(if (spineViewEnabled) "Cover View" else "Spine View")
+            BrutalMechanicalButton(
+                onClick = onToggleSpine,
+                containerColor = if (spineViewEnabled) Color(0xFFCCFF00) else tokens.palette.surface,
+                modifier = Modifier.testTag("toggle_spine_view")
+            ) {
+                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Icon(
+                        imageVector = if (spineViewEnabled) Icons.Rounded.ViewModule else Icons.Rounded.ViewColumn,
+                        contentDescription = null,
+                        tint = if (spineViewEnabled) Color(0xFF111111) else tokens.palette.ink,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Text(
+                        text = if (spineViewEnabled) "COVER VIEW" else "SPINE VIEW",
+                        style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                        color = if (spineViewEnabled) Color(0xFF111111) else tokens.palette.ink
+                    )
+                }
             }
             Box {
-                OutlinedButton(onClick = { showSortMenu = true }) {
-                    Icon(Icons.Rounded.Sort, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text("Auto-Sort")
+                BrutalMechanicalButton(
+                    onClick = { showSortMenu = true },
+                    containerColor = Color(0xFF7CD4FF)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Icon(Icons.Rounded.Sort, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(17.dp))
+                        Text(
+                            text = "AUTO-SORT",
+                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                            color = Color(0xFF111111)
+                        )
+                    }
                 }
                 DropdownMenu(expanded = showSortMenu, onDismissRequest = { showSortMenu = false }) {
                     listOf("artist" to "Artist", "year" to "Year", "color" to "Color Gradient", "title" to "Title").forEach { (key, label) ->
@@ -5091,7 +5109,7 @@ private fun LazyListScope.PastelGroupOrDrilldown(
     if (selectedKey != null && activeTracks != null) {
         if (isFolderMode && onBatchTagMoodRequest != null) {
             item {
-                OutlinedButton(onClick = { onBatchTagMoodRequest(selectedKey) }) {
+                BrutalMechanicalButton(onClick = { onBatchTagMoodRequest(selectedKey) }) {
                     Icon(Icons.Rounded.Label, contentDescription = "Tag Mood", modifier = Modifier.size(16.dp))
                     Spacer(Modifier.width(6.dp))
                     Text("Batch Tag Folder Mood")

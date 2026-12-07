@@ -734,58 +734,70 @@ fun BounzePartyScreen(
                                         Icon(Icons.Rounded.MusicNote, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(28.dp))
                                     }
                                 }
-                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                     Text(
                                         text = partyState.nowPlaying.title.ifBlank { "Play a track to sync everyone!" },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = tokens.displayFont,
+                                            fontWeight = FontWeight.Black
+                                        ),
                                         color = tokens.palette.ink,
+                                        maxLines = 2,
                                         softWrap = true
                                     )
                                     Text(
                                         text = partyState.nowPlaying.artist.ifBlank { "Waiting for host playback..." },
-                                        style = MaterialTheme.typography.labelMedium,
+                                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                         color = tokens.palette.inkMuted,
+                                        maxLines = 1,
                                         softWrap = true
                                     )
                                 }
-                                if (partyState.role == BounzePartyRole.HOST || partyState.allowGuestControl) {
-                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                        NeoBrutalCircleButton(
-                                            onClick = { BounzePartyEngine.sendGuestPlaybackControl("PREV") },
-                                            bgColor = tokens.palette.surface2,
-                                            size = 38.dp
-                                        ) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.SkipPrevious,
-                                                contentDescription = "Previous",
-                                                tint = tokens.palette.ink
+                            }
+                            if (partyState.role == BounzePartyRole.HOST || partyState.allowGuestControl) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(12.dp, Alignment.CenterHorizontally),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    NeoBrutalCircleButton(
+                                        onClick = { BounzePartyEngine.sendGuestPlaybackControl("PREV") },
+                                        bgColor = tokens.palette.surface2,
+                                        size = 42.dp
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipPrevious,
+                                            contentDescription = "Previous",
+                                            tint = tokens.palette.ink
+                                        )
+                                    }
+                                    NeoBrutalCircleButton(
+                                        onClick = {
+                                            BounzePartyEngine.sendGuestPlaybackControl(
+                                                if (partyState.nowPlaying.isPlaying) "PAUSE" else "PLAY"
                                             )
-                                        }
-                                        NeoBrutalCircleButton(
-                                            onClick = {
-                                                BounzePartyEngine.sendGuestPlaybackControl(
-                                                    if (partyState.nowPlaying.isPlaying) "PAUSE" else "PLAY"
-                                                )
-                                            },
-                                            bgColor = Color(0xFFCCFF00),
-                                            size = 42.dp
-                                        ) {
-                                            Icon(
-                                                imageVector = if (partyState.nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-                                                contentDescription = "Play Pause",
-                                                tint = Color(0xFF111111)
-                                            )
-                                        }
-                                        NeoBrutalCircleButton(
-                                            onClick = { BounzePartyEngine.sendGuestPlaybackControl("NEXT") },
-                                            bgColor = Color(0xFFFFD84D),
-                                            size = 38.dp
-                                        ) {
-                                            Icon(Icons.Rounded.SkipNext, contentDescription = "Next", tint = Color(0xFF111111))
-                                        }
+                                        },
+                                        bgColor = Color(0xFFCCFF00),
+                                        size = 48.dp
+                                    ) {
+                                        Icon(
+                                            imageVector = if (partyState.nowPlaying.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                                            contentDescription = "Play Pause",
+                                            tint = Color(0xFF111111)
+                                        )
+                                    }
+                                    NeoBrutalCircleButton(
+                                        onClick = { BounzePartyEngine.sendGuestPlaybackControl("NEXT") },
+                                        bgColor = Color(0xFFFFD84D),
+                                        size = 42.dp
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.SkipNext,
+                                            contentDescription = "Next",
+                                            tint = Color(0xFF111111)
+                                        )
                                     }
                                 }
-                            }
 
                             // Guest 1-Tap Save Host's Local Track + Synced LRC directly over Wi-Fi
                             if (partyState.role == BounzePartyRole.GUEST && partyState.nowPlaying.isLocalStreamable) {
