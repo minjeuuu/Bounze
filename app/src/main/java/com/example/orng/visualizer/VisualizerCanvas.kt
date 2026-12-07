@@ -1,7 +1,6 @@
 package com.example.orng.visualizer
 
 import androidx.compose.foundation.Canvas
-import com.example.orng.ui.NeoBrutalReactiveArtOverlay
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.Composable

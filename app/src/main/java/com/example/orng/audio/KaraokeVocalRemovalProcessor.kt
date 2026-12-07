@@ -650,7 +650,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcmShorts, 0, sampleCount)
                 inputBuffer.position(lim)
 
-                masteringEngine.strength = strength.toFloat().coerceIn(0f, 1f)
+                masteringEngine.strength = 1.0f
                 masteringEngine.processStereoShortInPlace(pcmShorts, sampleCount)
 
                 val outBuf = replaceOutputBuffer(remBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
