@@ -151,7 +151,6 @@ object LocalTrackVocalOffsetScanner {
             val bucketCounts = IntArray(totalBuckets)
 
             // 2nd-order Biquad Bandpass centered on human lead vocal formants (~1150 Hz, Q = 0.72 -> ~340–3200 Hz)
-            // IMPORTANT: Always design biquad at the exact decimated sample rate (sampleRate / stride) so the vocal band never shifts 2x
             var b0 = 0.0; var b1 = 0.0; var b2 = 0.0; var a1 = 0.0; var a2 = 0.0
             var decStride = if (sampleRate >= 40_000) 2 else 1
             fun configureBiquad(sr: Int) {

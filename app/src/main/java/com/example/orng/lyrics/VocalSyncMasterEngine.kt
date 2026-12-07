@@ -15,18 +15,6 @@ data class WordIntactSyllableSpan(
     val isWordBoundary: Boolean
 )
 
-/**
- * BOUNZE! Vocal Sync Precision Master Engine
- *
- * Solves out-of-sync vocals & broken mid-word syllable cuts:
- *  - Dynamically detects speaker (148ms), wired (125ms), USB DAC (115ms),
- *    BLE Audio (190ms), and Bluetooth A2DP (235ms) playback latency.
- *  - Computes linguistic vowel-nucleus, diphthong, East Asian mora (merging
- *    Japanese small kana & prolongation marks), and punctuation breath weights
- *    without ever inserting artificial spaces or splitting words across boxes.
- *  - Fuses real-time vocal energy & onset flux with timeline progress under a
- *    strict monotonic forward lock so highlighted syllables stay glued to the voice.
- */
 object VocalSyncMasterEngine {
 
     private val latinVowels = setOf(
@@ -42,39 +30,37 @@ object VocalSyncMasterEngine {
         'ャ', 'ュ', 'ョ', 'ァ', 'ィ', 'ゥ', 'ェ', 'ォ', 'ッ', 'ヮ', 'ー', '・'
     )
 
-    @Volatile private var cachedRouteLeadMs: Long = 148L
-    @Volatile private var lastRouteProbeMs: Long = 0L
+    @Volatile private var cachedVisualLeadMs: Long = 85L
+    @Volatile private var lastProbeMs: Long = 0L
 
-    fun getAudioOutputLeadMs(context: Context?): Long {
-        if (context == null) return cachedRouteLeadMs
+    fun getVisualAnticipationLeadMs(context: Context?): Long {
+        if (context == null) return cachedVisualLeadMs
         val now = System.currentTimeMillis()
-        if (now - lastRouteProbeMs < 2_500L) return cachedRouteLeadMs
-        lastRouteProbeMs = now
-        cachedRouteLeadMs = runCatching {
-            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching 148L
+        if (now - lastProbeMs < 2_500L) return cachedVisualLeadMs
+        lastProbeMs = now
+        cachedVisualLeadMs = runCatching {
+            val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager ?: return@runCatching 85L
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 val outs = am.getDevices(AudioManager.GET_DEVICES_OUTPUTS)
                 when {
-                    outs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } -> 235L
+                    outs.any { it.type == AudioDeviceInfo.TYPE_BLUETOOTH_A2DP } -> 165L
                     outs.any {
                         it.type == AudioDeviceInfo.TYPE_BLE_HEADSET ||
                             it.type == AudioDeviceInfo.TYPE_BLE_SPEAKER
-                    } -> 190L
+                    } -> 125L
                     outs.any {
                         it.type == AudioDeviceInfo.TYPE_USB_HEADSET ||
-                            it.type == AudioDeviceInfo.TYPE_USB_DEVICE
-                    } -> 115L
-                    outs.any {
-                        it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
+                            it.type == AudioDeviceInfo.TYPE_USB_DEVICE ||
+                            it.type == AudioDeviceInfo.TYPE_WIRED_HEADPHONES ||
                             it.type == AudioDeviceInfo.TYPE_WIRED_HEADSET
-                    } -> 125L
-                    else -> 148L
+                    } -> 65L
+                    else -> 85L
                 }
             } else {
-                148L
+                85L
             }
-        }.getOrDefault(148L)
-        return cachedRouteLeadMs
+        }.getOrDefault(85L)
+        return cachedVisualLeadMs
     }
 
     fun analyzeIntactSyllables(lineText: String): List<WordIntactSyllableSpan> {
@@ -94,7 +80,7 @@ object VocalSyncMasterEngine {
             while (i < n && !lineText[i].isWhitespace()) i++
             val wEnd = i
             val word = lineText.substring(wStart, wEnd)
-            val tailBreath = if (word.lastOrNull() in breathPunctuation) 0.58f else 0f
+            val tailBreath = if (word.lastOrNull() in breathPunctuation) 0.52f else 0f
 
             val hasEastAsian = word.any { ch ->
                 val c = ch.code
@@ -104,10 +90,8 @@ object VocalSyncMasterEngine {
                 var k = wStart
                 while (k < wEnd) {
                     var endK = k + 1
-                    while (endK < wEnd && lineText[endK] in smallKanaOrProlong) {
-                        endK++
-                    }
-                    val moraHold = if (endK - k > 1) 0.45f else 0f
+                    while (endK < wEnd && lineText[endK] in smallKanaOrProlong) endK++
+                    val moraHold = if (endK - k > 1) 0.40f else 0f
                     val isEnd = endK == wEnd
                     raw.add(RawSpan(k, endK, 1.0f + moraHold + (if (isEnd) tailBreath else 0f), isEnd))
                     k = endK
@@ -115,9 +99,9 @@ object VocalSyncMasterEngine {
                 continue
             }
 
-            val letterCount = word.count { it.isLetter() }
-            if (letterCount <= 3) {
-                raw.add(RawSpan(wStart, wEnd, 0.92f + tailBreath, true))
+            val letters = word.count { it.isLetter() }
+            if (letters <= 4) {
+                raw.add(RawSpan(wStart, wEnd, 0.95f + tailBreath, true))
                 continue
             }
 
@@ -126,14 +110,10 @@ object VocalSyncMasterEngine {
             while (idx < word.length) {
                 if (word[idx].lowercaseChar() in latinVowels) {
                     val vStart = idx
-                    while (idx + 1 < word.length && word[idx + 1].lowercaseChar() in latinVowels) {
-                        idx++
-                    }
+                    while (idx + 1 < word.length && word[idx + 1].lowercaseChar() in latinVowels) idx++
                     val vowelCluster = idx - vStart + 1
                     var nextV = idx + 1
-                    while (nextV < word.length && word[nextV].lowercaseChar() !in latinVowels) {
-                        nextV++
-                    }
+                    while (nextV < word.length && word[nextV].lowercaseChar() !in latinVowels) nextV++
                     if (nextV < word.length) {
                         val consCount = nextV - (idx + 1)
                         val splitAt = when {
@@ -142,7 +122,7 @@ object VocalSyncMasterEngine {
                             else -> idx + 1 + (consCount / 2)
                         }
                         if (splitAt > segStart && splitAt < word.length) {
-                            val w = 0.85f + (vowelCluster * 0.28f) + ((splitAt - segStart) * 0.055f)
+                            val w = 0.88f + (vowelCluster * 0.25f) + ((splitAt - segStart) * 0.05f)
                             raw.add(RawSpan(wStart + segStart, wStart + splitAt, w, false))
                             segStart = splitAt
                             idx = splitAt
@@ -155,18 +135,14 @@ object VocalSyncMasterEngine {
             if (segStart < word.length) {
                 val tail = word.substring(segStart)
                 val vCount = tail.count { it.lowercaseChar() in latinVowels }.coerceAtLeast(1)
-                val w = 0.95f + (vCount * 0.30f) + tailBreath
-                raw.add(RawSpan(wStart + segStart, wEnd, w, true))
+                raw.add(RawSpan(wStart + segStart, wEnd, 0.96f + (vCount * 0.26f) + tailBreath, true))
             }
         }
 
         if (raw.isEmpty()) return emptyList()
-
-        // Slight phrase-final sustain on the final syllable of every vocal phrase
         val last = raw.lastIndex
         val weighted = raw.mapIndexed { idx, seg ->
-            val endHold = if (idx == last) 1.24f else 1.0f
-            seg.copy(weight = seg.weight * endHold)
+            seg.copy(weight = seg.weight * if (idx == last) 1.18f else 1.0f)
         }
         val total = weighted.sumOf { it.weight.toDouble() }.toFloat().coerceAtLeast(0.01f)
         var acc = 0f
@@ -178,31 +154,27 @@ object VocalSyncMasterEngine {
         }
     }
 
-    fun computeLockedCursor(
-        baselineFrac: Float,
+    fun computeExactCursor(
+        lineProgressFrac: Float,
         previousCursor: Float,
         vocalEnergy: Float,
         vocalOnset: Float,
         isPlaying: Boolean,
         seekedBackward: Boolean
     ): Float {
-        val base = baselineFrac.coerceIn(0f, 1f)
-        if (!isPlaying || seekedBackward) return base
+        val base = lineProgressFrac.coerceIn(0f, 1f)
+        if (!isPlaying || seekedBackward || abs(base - previousCursor) > 0.16f) return base
 
-        val energyOffset = when {
-            vocalEnergy < 0.13f -> -0.032f
-            vocalOnset > 0.42f -> +0.036f
-            else -> ((vocalEnergy.coerceIn(0f, 1f) - 0.35f) * 0.062f).coerceIn(-0.048f, 0.058f)
+        val microNudge = when {
+            vocalOnset > 0.46f -> +0.024f
+            vocalEnergy < 0.11f -> -0.014f
+            else -> ((vocalEnergy.coerceIn(0f, 1f) - 0.36f) * 0.036f).coerceIn(-0.025f, 0.030f)
         }
-        val clamped = (base + energyOffset).coerceIn(
-            (base - 0.060f).coerceAtLeast(0f),
-            (base + 0.060f).coerceAtMost(1f)
+        val target = (base + microNudge).coerceIn(
+            (base - 0.035f).coerceAtLeast(0f),
+            (base + 0.038f).coerceAtMost(1f)
         )
-        val smooth = previousCursor + (clamped - previousCursor) * 0.36f
-        return if (abs(base - previousCursor) > 0.20f) {
-            base
-        } else {
-            smooth.coerceAtLeast(previousCursor).coerceIn(0f, 1f)
-        }
+        val blended = previousCursor + (target - previousCursor) * 0.52f
+        return blended.coerceAtLeast(previousCursor).coerceIn(0f, 1f)
     }
 }

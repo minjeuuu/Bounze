@@ -6,12 +6,6 @@
 package com.example.orng.ui
 
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -23,11 +17,13 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.basicMarquee
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -42,12 +38,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.LibraryMusic
 import androidx.compose.material.icons.rounded.Movie
 import androidx.compose.material.icons.rounded.Share
-import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -59,7 +53,6 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.rotate
-import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -76,15 +69,20 @@ import androidx.compose.ui.unit.sp
 import kotlinx.coroutines.delay
 import kotlin.math.abs
 
-/**
- * Comfortable, cinematic pacing constants so Replay slides NEVER rush past the user.
- */
 object BounzeReplayPacing {
-    const val INTRO_SLIDE_MS: Long = 7_800L
-    const val STAT_SLIDE_MS: Long = 8_600L
-    const val TOP_LIST_SLIDE_MS: Long = 9_500L
-    const val FINALE_SLIDE_MS: Long = 16_000L
-    const val WORD_SWAP_INTERVAL_MS: Long = 2_100L
+    const val INTRO_SLIDE_MS: Long = 9_200L
+    const val STAT_SLIDE_MS: Long = 9_800L
+    const val TOP_LIST_SLIDE_MS: Long = 10_600L
+    const val FINALE_SLIDE_MS: Long = 60_000L
+    const val WORD_SWAP_MS: Long = 2_400L
+}
+
+enum class ReplayPosterEdition(val label: String) {
+    VINYL_ZINE("VINYL ZINE"),
+    CARTOON_POP("CARTOON POP"),
+    HOLO_TCG("HOLO TCG"),
+    ZINE_RECEIPT("ZINE RECEIPT"),
+    AUDIO_DNA("AUDIO DNA")
 }
 
 data class ReplayVisualPalette(
@@ -113,23 +111,20 @@ data class ReplayCollectorSummaryData(
     val totalPlays: Int,
     val uniqueArtistsCount: Int,
     val topGenre: String,
-    val topTracks: List<Pair<String, String>>,   // title to artist
-    val topArtists: List<Pair<String, String>>,  // artist to playCountLabel
+    val topTracks: List<Pair<String, String>>,
+    val topArtists: List<Pair<String, String>>,
+    val avgBpm: Int = 104,
+    val hiResPercent: Int = 100,
     val peakHourLabel: String = "LATE NIGHT",
     val streakDays: Int = 7,
     val seedHash: Int = 0
 )
 
-/**
- * Dynamic Replay Theme & Personality Brain:
- * Every Replay timeframe and user record generates distinct Neo-Brutalist color schemes,
- * kinetic word-swapping headlines, archetype stamps, and witty Bounzy commentary.
- */
 object BounzeReplayCreativeBrain {
 
-    private val palettePool = listOf(
+    private val slideWorlds = listOf(
         ReplayVisualPalette(
-            editionLabel = "ACID TAPE EDITION",
+            editionLabel = "ACID OBSIDIAN",
             canvasBg = Color(0xFF0A0B10),
             cardSurface = Color(0xFF151824),
             primaryAccent = Color(0xFFCCFF00),
@@ -139,7 +134,7 @@ object BounzeReplayCreativeBrain {
             marqueeText = "BOUNZE! REPLAY  ★  ZERO SKIPS  ★  PURE DECIBELS  ★  CERTIFIED ROTATION  ★  "
         ),
         ReplayVisualPalette(
-            editionLabel = "SOLAR RISO EDITION",
+            editionLabel = "SOLAR RISO",
             canvasBg = Color(0xFFF6EFE2),
             cardSurface = Color(0xFFFFFFFF),
             primaryAccent = Color(0xFFFF5A1F),
@@ -149,150 +144,140 @@ object BounzeReplayCreativeBrain {
             marqueeText = "BOUNZE! WRAPPED  ✦  LOUD & UNFILTERED  ✦  MAIN CHARACTER TAPE  ✦  ALL HITS  ✦  "
         ),
         ReplayVisualPalette(
-            editionLabel = "CYBER VELVET EDITION",
-            canvasBg = Color(0xFF110B1E),
-            cardSurface = Color(0xFF1E1433),
+            editionLabel = "CYBER VELVET",
+            canvasBg = Color(0xFF120B21),
+            cardSurface = Color(0xFF201538),
             primaryAccent = Color(0xFF5CE1FF),
-            secondaryAccent = Color(0xFFFF5E9C),
+            secondaryAccent = Color(0xFFFF5C9E),
             tertiaryAccent = Color(0xFFCCFF00),
             inkOnBg = Color(0xFFF9F7FF),
             marqueeText = "NIGHT OWL REWIND  ◆  SYNTH & SOUL  ◆  NONSTOP LOOP  ◆  BOUNZE! ARCHIVE  ◆  "
         ),
         ReplayVisualPalette(
-            editionLabel = "HYPER POP EDITION",
-            canvasBg = Color(0xFF180A12),
-            cardSurface = Color(0xFF291220),
+            editionLabel = "HYPER MAGENTA",
+            canvasBg = Color(0xFF1C0A15),
+            cardSurface = Color(0xFF2F1224),
             primaryAccent = Color(0xFFFF5C9E),
             secondaryAccent = Color(0xFFCCFF00),
             tertiaryAccent = Color(0xFFFFD447),
-            inkOnBg = Color(0xFFFFF5FA),
+            inkOnBg = Color(0xFFFFF6FA),
             marqueeText = "HEAVY ROTATION  ♥  REPLAY CERTIFIED  ♥  NO BAD TRACKS  ♥  BOUNZE! DECK  ♥  "
         ),
         ReplayVisualPalette(
-            editionLabel = "SWISS GOLD EDITION",
-            canvasBg = Color(0xFF0E1311),
-            cardSurface = Color(0xFF17211C),
+            editionLabel = "EMERALD GOLD",
+            canvasBg = Color(0xFF0D1512),
+            cardSurface = Color(0xFF17241E),
             primaryAccent = Color(0xFFFFD447),
             secondaryAccent = Color(0xFF6EF5B5),
             tertiaryAccent = Color(0xFFFF6B57),
             inkOnBg = Color(0xFFF5FAF7),
             marqueeText = "AUDIOPHILE TAPE  ■  HI-RES ARCHIVE  ■  TOP ROTATION  ■  BOUNZE! STUDIO  ■  "
+        ),
+        ReplayVisualPalette(
+            editionLabel = "ELECTRIC COBALT",
+            canvasBg = Color(0xFF0C142B),
+            cardSurface = Color(0xFF162247),
+            primaryAccent = Color(0xFFCCFF00),
+            secondaryAccent = Color(0xFF5CE1FF),
+            tertiaryAccent = Color(0xFFFF7A45),
+            inkOnBg = Color(0xFFF4F7FF),
+            marqueeText = "SONIC HALL OF FAME  ▲  24-BIT LOSSLESS  ▲  BOUNZE! COLLECTOR  ▲  "
         )
     )
 
+    fun paletteForSlide(slideIndex: Int, seedHash: Int = 0): ReplayVisualPalette {
+        return slideWorlds[abs(slideIndex + seedHash) % slideWorlds.size]
+    }
+
     fun paletteFor(editionTitle: String, seedHash: Int): ReplayVisualPalette {
         val key = editionTitle.lowercase()
-        val baseIdx = when {
+        val base = when {
+            "week" in key -> 3
             "month" in key -> 0
             "mid" in key || "quarter" in key -> 2
-            "week" in key -> 3
             "all" in key -> 4
             "year" in key || "wrapped" in key -> 1
-            else -> abs(seedHash) % palettePool.size
+            else -> abs(seedHash) % slideWorlds.size
         }
-        val shifted = (baseIdx + (abs(seedHash) % 2)) % palettePool.size
-        return palettePool[shifted]
+        return slideWorlds[(base + abs(seedHash) % 2) % slideWorlds.size]
     }
 
     fun analyzePersona(data: ReplayCollectorSummaryData): ReplayListeningPersona {
         val topArtist = data.topArtists.firstOrNull()?.first?.ifBlank { "Your #1 Artist" } ?: "Your #1 Artist"
         val topTrack = data.topTracks.firstOrNull()?.first?.ifBlank { "that #1 anthem" } ?: "that #1 anthem"
         return when {
-            data.totalMinutes >= 25_000L -> ReplayListeningPersona(
+            data.totalMinutes >= 20_000L -> ReplayListeningPersona(
                 archetypeTitle = "THE SONIC ARCHITECT",
                 badgeCode = "TIER S+ • AUDIOPHILE",
-                wittyMascotQuote = "$topArtist owes you royalties at this point. ${data.totalMinutes} mins?! Iconic.",
-                rotatingHeadlines = listOf("UNSTOPPABLE.", "PURE DECIBELS.", "CERTIFIED LEGEND."),
+                wittyMascotQuote = "$topArtist owes you royalties. ${data.totalMinutes} mins on repeat is legendary.",
+                rotatingHeadlines = listOf("UNSTOPPABLE.", "PURE DECIBELS.", "HALL OF FAME."),
                 auraTag = "HIGH VOLTAGE"
             )
-            data.totalMinutes >= 8_000L -> ReplayListeningPersona(
+            data.totalMinutes >= 5_000L -> ReplayListeningPersona(
                 archetypeTitle = "THE LOOP ALCHEMIST",
                 badgeCode = "TIER A+ • NO SKIPS",
-                wittyMascotQuote = "You played \"$topTrack\" like it was paying rent—and honestly, taste.",
+                wittyMascotQuote = "You spun \"$topTrack\" like it was paying rent—elite taste.",
                 rotatingHeadlines = listOf("ZERO SKIPS.", "ELITE TASTE.", "LOUD & CLEAR."),
                 auraTag = "MAIN CHARACTER"
             )
-            data.uniqueArtistsCount >= 35 -> ReplayListeningPersona(
+            data.uniqueArtistsCount >= 25 -> ReplayListeningPersona(
                 archetypeTitle = "THE GENRE VOYAGER",
-                badgeCode = "EXPLORER • ${data.uniqueArtistsCount} ARTISTS",
-                wittyMascotQuote = "Passport stamped across ${data.uniqueArtistsCount} artists. Not a single boring queue.",
+                badgeCode = "CURATOR • ${data.uniqueArtistsCount} ARTISTS",
+                wittyMascotQuote = "Stamped across ${data.uniqueArtistsCount} artists with zero filler in the queue.",
                 rotatingHeadlines = listOf("BORDERLESS.", "CURATED.", "ALWAYS FRESH."),
                 auraTag = "CURATOR AURA"
             )
             else -> ReplayListeningPersona(
                 archetypeTitle = "THE VELVET REPEATER",
-                badgeCode = "BOUNZE! ORIGINAL",
-                wittyMascotQuote = "Quality over noise. $topArtist practically lives in your headphones right now.",
-                rotatingHeadlines = listOf("ALL KILLER.", "NO FILLER.", "PURE VIBE."),
+                badgeCode = "BOUNZE! COLLECTOR",
+                wittyMascotQuote = "All killer, no filler. $topArtist owns your headphones right now.",
+                rotatingHeadlines = listOf("ALL KILLER.", "PURE VIBE.", "CERTIFIED."),
                 auraTag = "GOLDEN EAR"
             )
         }
     }
 }
 
-/**
- * Completely redesigned Grand Finale Collector's Slide for BounzeReplayStudio.
- *
- * Clean, magazine-grade Neo-Brutalist poster layout — NO cluttered quick-exit or
- * timeframe switcher chrome — built to feel like Spotify Wrapped + Git-Wrapped + Apple Replay
- * fused with BOUNZE!'s signature mascot & tactile brutalist aesthetics.
- */
 @Composable
 fun BounzeReplayGrandFinaleSlide(
     summary: ReplayCollectorSummaryData,
     onSaveAutoPlaylist: () -> Unit,
-    onSavePosterImage: () -> Unit,
-    onExportStoryVideo: () -> Unit,
-    onShareStory: () -> Unit,
+    onSavePosterImage: (ReplayPosterEdition) -> Unit,
+    onExportStoryVideo: (ReplayPosterEdition) -> Unit,
+    onShareStory: (ReplayPosterEdition) -> Unit,
     modifier: Modifier = Modifier,
     displayFont: FontFamily = FontFamily.SansSerif,
     monoFont: FontFamily = FontFamily.Monospace
 ) {
-    val palette = remember(summary.editionTitle, summary.seedHash) {
-        BounzeReplayCreativeBrain.paletteFor(summary.editionTitle, summary.seedHash)
+    var selectedStyleIdx by remember { mutableIntStateOf(0) }
+    val selectedStyle = ReplayPosterEdition.entries[selectedStyleIdx]
+    val palette = remember(summary.editionTitle, summary.seedHash, selectedStyleIdx) {
+        BounzeReplayCreativeBrain.paletteForSlide(selectedStyleIdx, summary.seedHash)
     }
-    val persona = remember(summary) {
-        BounzeReplayCreativeBrain.analyzePersona(summary)
-    }
+    val persona = remember(summary) { BounzeReplayCreativeBrain.analyzePersona(summary) }
     val hardInk = Color(0xFF09090D)
-    val cardInk = remember(palette.cardSurface) {
-        if (palette.cardSurface.luminance() > 0.45f) hardInk else Color(0xFFFAF7F0)
-    }
 
-    // Kinetic word-replacing headline ticker
     var headlineIdx by remember { mutableIntStateOf(0) }
     LaunchedEffect(persona.rotatingHeadlines) {
         while (true) {
-            delay(BounzeReplayPacing.WORD_SWAP_INTERVAL_MS)
+            delay(BounzeReplayPacing.WORD_SWAP_MS)
             headlineIdx = (headlineIdx + 1) % persona.rotatingHeadlines.size
         }
     }
-
-    val inf = rememberInfiniteTransition(label = "finalePulse")
-    val stickerFloat by inf.animateFloat(
-        initialValue = -4f,
-        targetValue = 4f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(900, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse
-        ),
-        label = "finaleFloat"
-    )
 
     Box(
         modifier = modifier
             .fillMaxSize()
             .background(palette.canvasBg)
     ) {
-        // Halftone Neo-Brutalist poster texture background
         Canvas(modifier = Modifier.fillMaxSize()) {
-            val step = 20.dp.toPx()
+            val step = 22.dp.toPx()
             val dotColor = palette.primaryAccent.copy(alpha = 0.08f)
             var y = 0f
             while (y < size.height) {
                 var x = 0f
                 while (x < size.width) {
-                    drawCircle(dotColor, radius = 2.dp.toPx(), center = Offset(x, y))
+                    drawCircle(dotColor, 2.dp.toPx(), Offset(x, y))
                     x += step
                 }
                 y += step
@@ -305,15 +290,14 @@ fun BounzeReplayGrandFinaleSlide(
                 .statusBarsPadding()
                 .navigationBarsPadding()
                 .verticalScroll(rememberScrollState())
-                .padding(bottom = 18.dp),
+                .padding(bottom = 20.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // 1. Tilted Top Marquee Ribbon
             Box(
                 modifier = Modifier
-                    .padding(top = 8.dp)
+                    .padding(top = 6.dp)
                     .fillMaxWidth()
-                    .rotate(-1.6f)
+                    .rotate(-1.4f)
                     .background(palette.primaryAccent)
                     .border(2.5.dp, hardInk)
                     .padding(vertical = 6.dp)
@@ -324,261 +308,110 @@ fun BounzeReplayGrandFinaleSlide(
                     fontFamily = monoFont,
                     fontWeight = FontWeight.Black,
                     fontSize = 10.5.sp,
-                    letterSpacing = 1.2.sp,
+                    letterSpacing = 1.1.sp,
                     maxLines = 1,
                     modifier = Modifier.basicMarquee(iterations = Int.MAX_VALUE, velocity = 60.dp)
                 )
             }
 
-            // 2. Main Collector's Poster Sheet
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(horizontal = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
-                // Hero Header with Edition Stamp + Kinetic Replacing Headline
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(palette.secondaryAccent)
-                                .border(2.dp, hardInk, RoundedCornerShape(6.dp))
-                                .padding(horizontal = 8.dp, vertical = 3.dp)
-                        ) {
-                            Text(
-                                text = "${summary.editionTitle.uppercase()} • ${palette.editionLabel}",
-                                color = hardInk,
-                                fontFamily = monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.sp,
-                                letterSpacing = 0.7.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-                        Spacer(Modifier.height(6.dp))
+                        Text(
+                            text = "${summary.editionTitle.uppercase()} • COLLECTOR POSTER",
+                            color = palette.primaryAccent,
+                            fontFamily = monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp,
+                            letterSpacing = 1.0.sp
+                        )
                         AnimatedContent(
                             targetState = persona.rotatingHeadlines[headlineIdx],
                             transitionSpec = {
-                                (slideInVertically { it / 2 } + fadeIn(tween(260))) togetherWith
-                                    (slideOutVertically { -it / 2 } + fadeOut(tween(220)))
+                                (slideInVertically { it / 2 } + fadeIn(tween(240))) togetherWith
+                                    (slideOutVertically { -it / 2 } + fadeOut(tween(200)))
                             },
-                            label = "kineticHeadlineSwap"
+                            label = "finaleHeadlineSwap"
                         ) { headline ->
                             Text(
                                 text = headline,
                                 color = palette.inkOnBg,
                                 fontFamily = displayFont,
                                 fontWeight = FontWeight.Black,
-                                fontSize = 32.sp,
+                                fontSize = 30.sp,
                                 letterSpacing = (-0.8).sp
                             )
                         }
                     }
-
-                    // Mini Expressive Bounzy Mascot Stamp
                     Box(
                         modifier = Modifier
-                            .size(66.dp)
-                            .offset(y = stickerFloat.dp)
-                            .clip(RoundedCornerShape(16.dp))
-                            .background(palette.primaryAccent)
-                            .border(2.6.dp, hardInk, RoundedCornerShape(16.dp)),
-                        contentAlignment = Alignment.Center
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.secondaryAccent)
+                            .border(2.2.dp, hardInk, RoundedCornerShape(8.dp))
+                            .padding(horizontal = 10.dp, vertical = 5.dp)
                     ) {
-                        Canvas(modifier = Modifier.size(46.dp)) {
-                            val w = size.width; val h = size.height
-                            drawOval(hardInk, Offset(w * 0.22f, h * 0.26f), Size(w * 0.18f, h * 0.24f))
-                            val wink = Path().apply {
-                                moveTo(w * 0.58f, h * 0.30f)
-                                lineTo(w * 0.76f, h * 0.38f)
-                                lineTo(w * 0.58f, h * 0.46f)
-                            }
-                            drawPath(wink, hardInk, style = Stroke(3.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
-                            val smile = Path().apply {
-                                moveTo(w * 0.28f, h * 0.60f)
-                                quadraticTo(w * 0.50f, h * 0.84f, w * 0.72f, h * 0.60f)
-                                close()
-                            }
-                            drawPath(smile, hardInk)
-                        }
-                    }
-                }
-
-                // Bounzy Persona Speech Bubble Card
-                Box(modifier = Modifier.fillMaxWidth()) {
-                    Box(
-                        modifier = Modifier
-                            .matchParentSize()
-                            .offset(x = 4.dp, y = 4.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(hardInk)
-                    )
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(palette.cardSurface)
-                            .border(2.5.dp, hardInk, RoundedCornerShape(14.dp))
-                            .padding(14.dp),
-                        verticalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.tertiaryAccent)
-                                    .border(1.8.dp, hardInk, RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(
-                                    text = persona.archetypeTitle,
-                                    color = hardInk,
-                                    fontFamily = monoFont,
-                                    fontWeight = FontWeight.Black,
-                                    fontSize = 9.5.sp
-                                )
-                            }
-                            Text(
-                                text = persona.badgeCode,
-                                color = palette.primaryAccent,
-                                fontFamily = monoFont,
-                                fontWeight = FontWeight.Black,
-                                fontSize = 9.5.sp
-                            )
-                        }
                         Text(
-                            text = "“${persona.wittyMascotQuote}”",
-                            color = cardInk,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.5.sp,
-                            lineHeight = 19.sp
+                            text = "${selectedStyleIdx + 1}/5",
+                            color = hardInk,
+                            fontFamily = monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 11.sp
                         )
                     }
                 }
 
-                // 3-Column Bento Stat Stamps (Minutes / Plays / Top Genre)
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    ReplayStatStampTile(
-                        label = "MINUTES",
-                        value = summary.totalMinutes.toString(),
-                        fill = palette.primaryAccent,
-                        ink = hardInk,
-                        monoFont = monoFont,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ReplayStatStampTile(
-                        label = "SPINS",
-                        value = summary.totalPlays.toString(),
-                        fill = palette.secondaryAccent,
-                        ink = hardInk,
-                        monoFont = monoFont,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ReplayStatStampTile(
-                        label = "TOP VIBE",
-                        value = summary.topGenre.ifBlank { "POP" }.take(9).uppercase(),
-                        fill = palette.tertiaryAccent,
-                        ink = hardInk,
-                        monoFont = monoFont,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Dual Poster Roster: Top 5 Songs & Top 5 Artists
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    ReplayRankedRosterCard(
-                        header = "TOP TRACKS",
-                        badgeColor = palette.primaryAccent,
-                        cardBg = palette.cardSurface,
-                        cardInk = cardInk,
-                        hardInk = hardInk,
-                        items = summary.topTracks.take(5),
-                        monoFont = monoFont,
-                        modifier = Modifier.weight(1f)
-                    )
-                    ReplayRankedRosterCard(
-                        header = "TOP ARTISTS",
-                        badgeColor = palette.secondaryAccent,
-                        cardBg = palette.cardSurface,
-                        cardInk = cardInk,
-                        hardInk = hardInk,
-                        items = summary.topArtists.take(5),
-                        monoFont = monoFont,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-
-                // Authentic Collector Barcode + Edition Serial Strip
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.cardSurface)
-                        .border(2.2.dp, hardInk, RoundedCornerShape(10.dp))
-                        .padding(horizontal = 12.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Column {
-                        Text(
-                            text = "BOUNZE! COLLECTOR PRESSING",
-                            color = cardInk,
+                    ReplayPosterEdition.entries.forEachIndexed { idx, style ->
+                        val active = idx == selectedStyleIdx
+                        BounzeBrutalKeyButton(
+                            label = style.label,
+                            isActive = active,
+                            activeFill = palette.primaryAccent,
+                            inactiveFill = palette.cardSurface,
+                            borderInk = hardInk,
+                            shadowOffset = 2.5.dp,
+                            cornerRadius = 8.dp,
                             fontFamily = monoFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 9.5.sp
+                            onClick = { selectedStyleIdx = idx }
                         )
-                        Text(
-                            text = "${summary.periodSubtitle.uppercase()} • ${persona.auraTag} • ${summary.peakHourLabel}",
-                            color = cardInk.copy(alpha = 0.72f),
-                            fontFamily = monoFont,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 8.5.sp
-                        )
-                    }
-                    // Decorative Neo-Brutalist barcode bars
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        listOf(3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 1, 3).forEach { w ->
-                            Box(
-                                modifier = Modifier
-                                    .width(w.dp)
-                                    .height(24.dp)
-                                    .background(cardInk)
-                            )
-                        }
                     }
                 }
 
-                Spacer(Modifier.height(2.dp))
+                ReplayFullBleedPosterPreview(
+                    edition = selectedStyle,
+                    summary = summary,
+                    persona = persona,
+                    palette = palette,
+                    displayFont = displayFont,
+                    monoFont = monoFont
+                )
 
-                // Action Dock: Save Auto-Playlist + Save 1080x1920 Poster + Export Video + IG Story
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BounzeBrutalKeyButton(
-                        label = "SAVE PLAYLIST",
-                        icon = Icons.Rounded.LibraryMusic,
+                        label = "SAVE PNG",
+                        icon = Icons.Rounded.Download,
                         isActive = true,
                         activeFill = palette.primaryAccent,
                         borderInk = hardInk,
                         fontFamily = monoFont,
-                        onClick = onSaveAutoPlaylist,
+                        onClick = { onSavePosterImage(selectedStyle) },
                         modifier = Modifier.weight(1f)
                     )
                     BounzeBrutalKeyButton(
@@ -588,32 +421,33 @@ fun BounzeReplayGrandFinaleSlide(
                         activeFill = palette.secondaryAccent,
                         borderInk = hardInk,
                         fontFamily = monoFont,
-                        onClick = onShareStory,
+                        onClick = { onShareStory(selectedStyle) },
                         modifier = Modifier.weight(1f)
                     )
                 }
+
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     BounzeBrutalKeyButton(
-                        label = "SAVE POSTER",
-                        icon = Icons.Rounded.Download,
+                        label = "SAVE PLAYLIST",
+                        icon = Icons.Rounded.LibraryMusic,
                         isActive = false,
                         inactiveFill = palette.cardSurface,
                         borderInk = hardInk,
                         fontFamily = monoFont,
-                        onClick = onSavePosterImage,
+                        onClick = onSaveAutoPlaylist,
                         modifier = Modifier.weight(1f)
                     )
                     BounzeBrutalKeyButton(
-                        label = "SAVE VIDEO",
+                        label = "EXPORT REEL",
                         icon = Icons.Rounded.Movie,
                         isActive = true,
                         activeFill = palette.tertiaryAccent,
                         borderInk = hardInk,
                         fontFamily = monoFont,
-                        onClick = onExportStoryVideo,
+                        onClick = { onExportStoryVideo(selectedStyle) },
                         modifier = Modifier.weight(1f)
                     )
                 }
@@ -623,7 +457,232 @@ fun BounzeReplayGrandFinaleSlide(
 }
 
 @Composable
-private fun ReplayStatStampTile(
+private fun ReplayFullBleedPosterPreview(
+    edition: ReplayPosterEdition,
+    summary: ReplayCollectorSummaryData,
+    persona: ReplayListeningPersona,
+    palette: ReplayVisualPalette,
+    displayFont: FontFamily,
+    monoFont: FontFamily
+) {
+    val hardInk = Color(0xFF09090D)
+    val surfaceBg = when (edition) {
+        ReplayPosterEdition.VINYL_ZINE -> Color(0xFFF7F2E8)
+        ReplayPosterEdition.CARTOON_POP -> Color(0xFFFFD84D)
+        ReplayPosterEdition.HOLO_TCG -> Color(0xFF121024)
+        ReplayPosterEdition.ZINE_RECEIPT -> Color(0xFFFAF8F2)
+        ReplayPosterEdition.AUDIO_DNA -> Color(0xFF0B0E16)
+    }
+    val surfaceInk = if (surfaceBg.luminance() > 0.45f) hardInk else Color(0xFFFAF7F0)
+    val accentA = palette.primaryAccent
+    val accentB = palette.secondaryAccent
+    val accentC = palette.tertiaryAccent
+    val shape = RoundedCornerShape(18.dp)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(end = 5.dp, bottom = 5.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 5.dp, y = 5.dp)
+                .clip(shape)
+                .background(hardInk)
+        )
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(shape)
+                .background(surfaceBg)
+                .border(3.dp, hardInk, shape)
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(accentA)
+                            .border(2.dp, hardInk, RoundedCornerShape(6.dp))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "BOUNZE! ${edition.label}",
+                            color = hardInk,
+                            fontFamily = monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 9.5.sp,
+                            letterSpacing = 0.8.sp
+                        )
+                    }
+                    Spacer(Modifier.height(5.dp))
+                    Text(
+                        text = summary.editionTitle.uppercase(),
+                        color = surfaceInk,
+                        fontFamily = displayFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 22.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                Box(
+                    modifier = Modifier
+                        .size(52.dp)
+                        .clip(RoundedCornerShape(13.dp))
+                        .background(accentA)
+                        .border(2.2.dp, hardInk, RoundedCornerShape(13.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(modifier = Modifier.size(36.dp)) {
+                        val w = size.width; val h = size.height
+                        drawOval(hardInk, Offset(w * 0.22f, h * 0.26f), Size(w * 0.18f, h * 0.24f))
+                        val wink = Path().apply {
+                            moveTo(w * 0.58f, h * 0.30f)
+                            lineTo(w * 0.76f, h * 0.38f)
+                            lineTo(w * 0.58f, h * 0.46f)
+                        }
+                        drawPath(wink, hardInk, style = Stroke(2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round))
+                        val smile = Path().apply {
+                            moveTo(w * 0.28f, h * 0.60f)
+                            quadraticTo(w * 0.50f, h * 0.84f, w * 0.72f, h * 0.60f)
+                            close()
+                        }
+                        drawPath(smile, hardInk)
+                    }
+                }
+            }
+
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (surfaceBg.luminance() > 0.45f) Color.White else Color(0xFF1A1E2E))
+                    .border(2.2.dp, hardInk, RoundedCornerShape(12.dp))
+                    .padding(12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text(
+                        text = "${persona.archetypeTitle}  •  ${persona.badgeCode}",
+                        color = if (surfaceBg.luminance() > 0.45f) hardInk else accentA,
+                        fontFamily = monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 10.sp
+                    )
+                    Text(
+                        text = "“${persona.wittyMascotQuote}”",
+                        color = surfaceInk,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        lineHeight = 18.sp
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                MiniStatStamp("MINUTES", summary.totalMinutes.toString(), accentA, hardInk, monoFont, Modifier.weight(1f))
+                MiniStatStamp("AVG BPM", "${summary.avgBpm}", accentB, hardInk, monoFont, Modifier.weight(1f))
+                MiniStatStamp("HI-RES", "${summary.hiResPercent}%", accentC, hardInk, monoFont, Modifier.weight(1f))
+            }
+
+            val tracks = summary.topTracks.take(5).ifEmpty { listOf("Start Listening" to "BOUNZE!") }
+            val artists = summary.topArtists.take(5).ifEmpty { listOf("Your Favorite Artist" to "1x") }
+
+            when (edition) {
+                ReplayPosterEdition.AUDIO_DNA -> {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF141926))
+                            .border(2.2.dp, hardInk, RoundedCornerShape(12.dp))
+                            .padding(12.dp),
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Text(
+                            text = "SONIC SPECTRUM SIGNATURE • ${summary.topGenre.uppercase()}",
+                            color = accentA,
+                            fontFamily = monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 10.sp
+                        )
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(68.dp),
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            verticalAlignment = Alignment.Bottom
+                        ) {
+                            val heights = listOf(0.45f, 0.85f, 0.62f, 1.0f, 0.78f, 0.55f, 0.92f, 0.70f, 0.88f, 0.48f, 0.76f, 0.60f)
+                            val cols = listOf(accentA, accentB, accentC)
+                            heights.forEachIndexed { idx, frac ->
+                                Box(
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height((64f * frac).dp)
+                                        .clip(RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                        .background(cols[idx % cols.size])
+                                        .border(1.6.dp, hardInk, RoundedCornerShape(topStart = 5.dp, topEnd = 5.dp))
+                                )
+                            }
+                        }
+                        tracks.take(3).forEachIndexed { idx, (t, a) ->
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Text("0${idx + 1}", color = accentA, fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                                Spacer(Modifier.width(8.dp))
+                                Text("$t — $a", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 11.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            }
+                        }
+                    }
+                }
+                else -> {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        PosterRosterBox("TOP TRACKS", accentA, surfaceBg, surfaceInk, hardInk, tracks, monoFont, Modifier.weight(1f))
+                        PosterRosterBox("TOP ARTISTS", accentB, surfaceBg, surfaceInk, hardInk, artists, monoFont, Modifier.weight(1f))
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(if (surfaceBg.luminance() > 0.45f) Color.White else Color(0xFF171B2A))
+                    .border(2.dp, hardInk, RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column {
+                    Text("BOUNZE! OFFICIAL PRESSING", color = surfaceInk, fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp)
+                    Text("${summary.periodSubtitle.uppercase()} • ${persona.auraTag}", color = surfaceInk.copy(alpha = 0.72f), fontFamily = monoFont, fontWeight = FontWeight.Bold, fontSize = 8.5.sp)
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                    listOf(3, 1, 2, 4, 1, 3, 2, 1, 4, 2, 1, 3).forEach { w ->
+                        Box(Modifier.width(w.dp).height(22.dp).background(surfaceInk))
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniStatStamp(
     label: String,
     value: String,
     fill: Color,
@@ -631,121 +690,54 @@ private fun ReplayStatStampTile(
     monoFont: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.padding(end = 3.dp, bottom = 3.dp)) {
-        Box(
-            modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(RoundedCornerShape(12.dp))
-                .background(ink)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(12.dp))
-                .background(fill)
-                .border(2.3.dp, ink, RoundedCornerShape(12.dp))
-                .padding(horizontal = 10.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
-        ) {
-            Text(
-                text = label,
-                color = ink.copy(alpha = 0.78f),
-                fontFamily = monoFont,
-                fontWeight = FontWeight.Black,
-                fontSize = 8.5.sp,
-                letterSpacing = 0.6.sp
-            )
-            Text(
-                text = value,
-                color = ink,
-                fontFamily = monoFont,
-                fontWeight = FontWeight.Black,
-                fontSize = 18.sp,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(10.dp))
+            .background(fill)
+            .border(2.2.dp, ink, RoundedCornerShape(10.dp))
+            .padding(horizontal = 9.dp, vertical = 8.dp)
+    ) {
+        Text(label, color = ink.copy(alpha = 0.8f), fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp)
+        Text(value, color = ink, fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 17.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }
 
 @Composable
-private fun ReplayRankedRosterCard(
+private fun PosterRosterBox(
     header: String,
     badgeColor: Color,
-    cardBg: Color,
-    cardInk: Color,
+    parentBg: Color,
+    ink: Color,
     hardInk: Color,
     items: List<Pair<String, String>>,
     monoFont: FontFamily,
     modifier: Modifier = Modifier
 ) {
-    Box(modifier = modifier.padding(end = 3.dp, bottom = 3.dp)) {
+    val boxBg = if (parentBg.luminance() > 0.45f) Color.White else Color(0xFF171B2A)
+    Column(
+        modifier = modifier
+            .clip(RoundedCornerShape(12.dp))
+            .background(boxBg)
+            .border(2.2.dp, hardInk, RoundedCornerShape(12.dp))
+            .padding(10.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
         Box(
             modifier = Modifier
-                .matchParentSize()
-                .offset(x = 3.dp, y = 3.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(hardInk)
-        )
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(14.dp))
-                .background(cardBg)
-                .border(2.4.dp, hardInk, RoundedCornerShape(14.dp))
-                .padding(10.dp),
-            verticalArrangement = Arrangement.spacedBy(7.dp)
+                .clip(RoundedCornerShape(5.dp))
+                .background(badgeColor)
+                .border(1.5.dp, hardInk, RoundedCornerShape(5.dp))
+                .padding(horizontal = 6.dp, vertical = 2.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(5.dp))
-                    .background(badgeColor)
-                    .border(1.6.dp, hardInk, RoundedCornerShape(5.dp))
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
-            ) {
-                Text(
-                    text = header,
-                    color = hardInk,
-                    fontFamily = monoFont,
-                    fontWeight = FontWeight.Black,
-                    fontSize = 9.sp,
-                    letterSpacing = 0.5.sp
-                )
-            }
-            val safeItems = if (items.isEmpty()) listOf("Start Spinning" to "BOUNZE!") else items
-            safeItems.forEachIndexed { idx, (primary, secondary) ->
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    Text(
-                        text = "${idx + 1}",
-                        color = badgeColor,
-                        fontFamily = monoFont,
-                        fontWeight = FontWeight.Black,
-                        fontSize = 12.sp
-                    )
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = primary,
-                            color = cardInk,
-                            fontWeight = FontWeight.Black,
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        if (secondary.isNotBlank()) {
-                            Text(
-                                text = secondary,
-                                color = cardInk.copy(alpha = 0.65f),
-                                fontFamily = monoFont,
-                                fontWeight = FontWeight.Medium,
-                                fontSize = 9.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+            Text(header, color = hardInk, fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp)
+        }
+        items.forEachIndexed { idx, (primary, secondary) ->
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                Text("${idx + 1}", color = if (boxBg.luminance() > 0.45f) hardInk else badgeColor, fontFamily = monoFont, fontWeight = FontWeight.Black, fontSize = 11.sp)
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(primary, color = ink, fontWeight = FontWeight.Black, fontSize = 11.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (secondary.isNotBlank()) {
+                        Text(secondary, color = ink.copy(alpha = 0.65f), fontFamily = monoFont, fontSize = 8.5.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
             }

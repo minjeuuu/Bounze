@@ -641,7 +641,6 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private var wasBypassed = true
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        // === BOUNZE! 2048-PT STFT 5-ZONE STUDIO KARAOKE MASTERING ENGINE ===
         if (true && inputAudioFormat.channelCount == 2 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
             val remBytes = inputBuffer.remaining()
             if (remBytes >= 4) {

@@ -128,9 +128,7 @@ fun BounzeSplashScreen(
 ) {
     BounzeUltimateSplashStage(
         onFinished = onFinished,
-        darkTheme = true,
-        displayFont = androidx.compose.ui.text.font.FontFamily.SansSerif,
-        monoFont = androidx.compose.ui.text.font.FontFamily.Monospace
+        darkTheme = true
     )
 }
 

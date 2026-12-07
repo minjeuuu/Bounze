@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -46,14 +45,6 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * High-Craft 1:1 Neo-Brutalist Theme Preview Square for LaunchWalkthroughScreen.
- *
- * Instead of flat color blobs, each square renders a razor-sharp miniature BOUNZE!
- * player mockup (window bar dots, mini cover art card, equalizer bars, mini play stamp,
- * 3-swatch palette dots, thick ink border, solid offset shadow, spring-pop selection lift,
- * corner ACTIVE check stamp, and high-contrast nameplate bar).
- */
 @Composable
 fun BounzeWalkthroughThemeSquare(
     themeName: String,
@@ -74,16 +65,16 @@ fun BounzeWalkthroughThemeSquare(
     val shadowDp = if (isSelected) 5.dp else 3.dp
     val shift by animateDpAsState(
         targetValue = if (pressed) shadowDp else 0.dp,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 900f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 920f),
         label = "themeSqDepress"
     )
     val scale by animateFloatAsState(
         targetValue = if (isSelected) 1.03f else 1.0f,
-        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 540f),
+        animationSpec = spring(dampingRatio = Spring.DampingRatioMediumBouncy, stiffness = 560f),
         label = "themeSqScale"
     )
 
-    val labelInk = remember(accentColor, bgColor, isSelected) {
+    val labelInk = remember(accentColor, surfaceColor, isSelected) {
         val barBg = if (isSelected) accentColor else surfaceColor
         if (barBg.luminance() > 0.42f) hardInk else Color(0xFFFAF7F0)
     }
@@ -101,7 +92,6 @@ fun BounzeWalkthroughThemeSquare(
             }
             .padding(end = shadowDp, bottom = shadowDp)
     ) {
-        // Hard Neo-Brutalist offset shadow
         Box(
             modifier = Modifier
                 .matchParentSize()
@@ -111,20 +101,18 @@ fun BounzeWalkthroughThemeSquare(
                 .border(if (isSelected) 2.dp else 0.dp, hardInk, shape)
         )
 
-        // Main 1:1 Theme Preview Square Card
         Column(
             modifier = Modifier
                 .fillMaxSize()
                 .offset(x = shift, y = shift)
                 .clip(shape)
                 .background(bgColor)
-                .border(if (isSelected) 3.dp else 2.2.dp, hardInk, shape)
+                .border(if (isSelected) 3.dp else 2.3.dp, hardInk, shape)
                 .clickable(interactionSource = interaction, indication = null) {
                     haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onClick()
                 }
         ) {
-            // Top Miniature Window Bar + 3-Swatch Palette Dots
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -157,10 +145,8 @@ fun BounzeWalkthroughThemeSquare(
                 }
             }
 
-            // Divider rule
             Box(Modifier.fillMaxWidth().height(1.8.dp).background(hardInk))
 
-            // Miniature Live Player Card Preview inside the square
             Box(
                 modifier = Modifier
                     .weight(1f)
@@ -177,7 +163,6 @@ fun BounzeWalkthroughThemeSquare(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    // Mini album artwork square
                     Box(
                         modifier = Modifier
                             .size(28.dp)
@@ -195,14 +180,13 @@ fun BounzeWalkthroughThemeSquare(
                         )
                     }
 
-                    // Mini waveform + title skeleton lines
                     Column(
                         modifier = Modifier.weight(1f),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Box(
                             modifier = Modifier
-                                .fillMaxWidth(0.85f)
+                                .fillMaxWidth(0.86f)
                                 .height(5.dp)
                                 .clip(RoundedCornerShape(3.dp))
                                 .background(if (surfaceColor.luminance() > 0.45f) hardInk else Color.White)
@@ -211,7 +195,7 @@ fun BounzeWalkthroughThemeSquare(
                             horizontalArrangement = Arrangement.spacedBy(2.5.dp),
                             verticalAlignment = Alignment.Bottom
                         ) {
-                            listOf(6.dp, 11.dp, 8.dp, 13.dp, 7.dp).forEachIndexed { i, h ->
+                            listOf(6.dp, 12.dp, 8.dp, 14.dp, 7.dp).forEachIndexed { i, h ->
                                 Box(
                                     modifier = Modifier
                                         .width(3.5.dp)
@@ -223,7 +207,6 @@ fun BounzeWalkthroughThemeSquare(
                         }
                     }
 
-                    // Mini play button stamp
                     Box(
                         modifier = Modifier
                             .size(20.dp)
@@ -242,7 +225,6 @@ fun BounzeWalkthroughThemeSquare(
                 }
             }
 
-            // Bottom Nameplate Footer
             Box(Modifier.fillMaxWidth().height(1.8.dp).background(hardInk))
             Box(
                 modifier = Modifier

@@ -715,7 +715,6 @@ class AutoLrcOffsetCalibrator {
 
         val firstLineMs = firstLyricLine.timestampMs.coerceAtLeast(0L)
 
-        // Stage 1: provisional vocal-entry check for unaligned online/MV intros
         if (!introCalibrationDone && !hasEnhancedWordTimings) {
             val hasCenter = features.centerVocalEnergy >= 0f
             val vocalCue = if (hasCenter) {
@@ -772,7 +771,6 @@ class AutoLrcOffsetCalibrator {
             }
         }
 
-        // Stage 2: 8 Hz multi-phrase rolling cross-correlation
         val fp = fingerprint
         if (fp != null && fp.activityProfile.size >= 40 && (lastBucketWallMs == 0L || now - lastBucketWallMs >= bucketMs)) {
             lastBucketWallMs = now
@@ -2625,7 +2623,7 @@ class LiveVocalSyncTracker {
         // tightly to the exact millisecond the singer's voice hits speakers/headphones
         val alignedTelemetry = if (isPlaying) {
             telemetryDelayQueue.addLast(nowWall to telemetry)
-            val targetWall = nowWall - 148L
+            val targetWall = nowWall - 85L
             while (telemetryDelayQueue.size > 2 && telemetryDelayQueue[1].first <= targetWall) {
                 telemetryDelayQueue.removeFirst()
             }
@@ -2700,7 +2698,6 @@ class LiveVocalSyncTracker {
             sustainHoldMs = 0L
         }
 
-        // Stage 1 + 2: global intro and multi-phrase offset calibration
         // Bypassed completely for trusted user local/embedded LRCs or confirmed pre-scan locks.
         val macroDriftMs = when {
             !voiceSyncEnabled || isRadioMode || !allowAutoGlobalOffset -> 0L
@@ -2716,7 +2713,6 @@ class LiveVocalSyncTracker {
             else -> 0L
         }
 
-        // Stage 3: fine ±260ms cross-correlation polish (disabled for trusted local LRCs and pre-scanned locks)
         if (!allowAutoGlobalOffset || hasPreScannedLocalLock) {
             calibratedDriftMs = 0f
         } else if (voiceSyncEnabled && isPlaying && !isRadioMode && parsedLyrics != null && parsedLyrics.isSynced &&
@@ -3105,7 +3101,7 @@ class LiveVocalSyncTracker {
                 val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
                 // Clamp acoustic polish tightly around baselineFrac (±0.032) so karaoke bolding tracks the real voice crisply without racing or lagging
                 val rawComputedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
-                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.060f).coerceAtLeast(0f), (baselineFrac + 0.060f).coerceAtMost(1f))
+                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.032f).coerceAtLeast(0f), (baselineFrac + 0.036f).coerceAtMost(1f))
                 // Monotonic forward-only intra-line word fill unless user explicitly sought backward
                 voiceCursorFrac = if (userSeekedBackward) {
                     computedFrac

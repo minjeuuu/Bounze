@@ -51,15 +51,6 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 
-/**
- * Authentic Neo-Brutalist Hardware Key Stamp Button for SCAN, SPINE VIEW, AUTO SORT,
- * BOOKSHELF, SHUFFLE, PLAY ALL, and studio toolbar controls across the entire app.
- *
- * - Uniform 40.dp tactile height (eliminates uneven jagged pill rows)
- * - Crisp 2.5.dp solid ink outline + 3.5.dp hard offset shadow
- * - Spring depress-into-shadow tactile click + haptic snap
- * - Automatic WCAG ink contrast for both light & dark Neo-Brutalist themes
- */
 @Composable
 fun BounzeBrutalKeyButton(
     label: String,
@@ -84,7 +75,7 @@ fun BounzeBrutalKeyButton(
         targetValue = if (pressed) shadowOffset else 0.dp,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioMediumBouncy,
-            stiffness = 950f
+            stiffness = 960f
         ),
         label = "brutalKeyDepress"
     )

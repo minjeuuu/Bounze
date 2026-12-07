@@ -19,11 +19,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.sp
 import com.example.orng.lyrics.VocalSyncMasterEngine
 
-/**
- * Keeps EVERY word 100% intact inside a single Compose Text AnnotatedString while
- * smoothly bolding (FontWeight.Black + crisp glow) ONLY the currently sung syllable.
- * Words can NEVER break mid-word across separate chips or boxes.
- */
 @Composable
 fun WordIntactSyllableLine(
     lineText: String,
@@ -40,7 +35,7 @@ fun WordIntactSyllableLine(
         targetValue = if (isActiveLine) voiceCursorFrac.coerceIn(0f, 1.02f) else 0f,
         animationSpec = spring(
             dampingRatio = Spring.DampingRatioNoBouncy,
-            stiffness = 640f
+            stiffness = 780f
         ),
         label = "wordIntactSyllableCursor"
     )
@@ -70,7 +65,7 @@ fun WordIntactSyllableLine(
             }
 
             addStyle(
-                SpanStyle(color = unsungColor, fontWeight = FontWeight.Normal),
+                SpanStyle(color = unsungColor, fontWeight = FontWeight.Medium),
                 0,
                 lineText.length
             )
@@ -95,20 +90,20 @@ fun WordIntactSyllableLine(
                                 color = activeSyllableColor,
                                 fontWeight = FontWeight.Black,
                                 shadow = Shadow(
-                                    color = activeSyllableColor.copy(alpha = 0.44f),
+                                    color = activeSyllableColor.copy(alpha = 0.38f),
                                     offset = Offset.Zero,
-                                    blurRadius = 11f
+                                    blurRadius = 10f
                                 )
                             ),
                             s,
                             e
                         )
                     }
-                    idx < activeIdx || smoothCursor >= 0.995f -> {
+                    idx < activeIdx || smoothCursor >= 0.992f -> {
                         addStyle(
                             SpanStyle(
                                 color = sungColor,
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.Bold
                             ),
                             s,
                             e
