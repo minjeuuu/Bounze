@@ -744,7 +744,7 @@ private fun RetroMuseRootApp(
             artworkUrl = curTrack?.artUri.orEmpty(),
             isPlaying = playback.isPlaying,
             togglePlayPause = { vm.togglePlayPause() },
-            skipNext = { vm.nextTrack() },
+            skipNext = { vm.skipNext() },
             openNowPlaying = {
                 nowPlayingInitialMode = "DECK"
                 isNowPlayingOpen = true

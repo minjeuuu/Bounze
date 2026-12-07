@@ -1,3 +1,4 @@
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.example.orng.online
 
 import androidx.compose.animation.AnimatedVisibility
@@ -4126,7 +4127,7 @@ fun StreamArtistDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "OFFICIAL VIDEOS, PERFORMANCES & VISUALIZERS (${classifiedVideos.size})",
+                                    text = "MUSIC VIDEOS (${videos.size})",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -4159,7 +4160,7 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                itemsIndexed(classifiedVideos, key = { idx, it -> "art_vid_${idx}_${it.videoId}".replace("it.videoId", "it.item.videoId") }) { _, entry ->
+                                itemsIndexed(videos, key = { idx, it -> "art_vid_${idx}_${it.videoId}".replace("it.videoId", "it.item.videoId") }) { _, entry ->
                                 CatalogVideoCard(
                                     video = entry.item,
                                     badgeText = entry.kind.badge,
@@ -4575,7 +4576,6 @@ fun CatalogArtistChipCard(
 @Composable
 fun CatalogVideoCard(
     video: YtMusicItem,
-    badgeText: String = "OFFICIAL",
     onClick: () -> Unit,
     badgeText: String = ""
 ) {

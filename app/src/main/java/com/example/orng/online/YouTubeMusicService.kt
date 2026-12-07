@@ -2777,7 +2777,7 @@ fun AdFreeYouTubeVideoStage(
     }
 
     fun prepareNativeMedia(preservePosition: Boolean) {
-        val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId.ifBlank { directVideoUrl.orEmpty() }
+        val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId?.ifBlank { directVideoUrl.orEmpty() }
         val handoffMs = if (!preservePosition) StreamPlaybackModeController.consumePendingResumePositionMs() else 0L
         val savedRecentMs = if (handoffMs <= 0L && !preservePosition) ActiveNativePlayerCoordinator.getRecentVideoPosition(posKey) else 0L
         val resumePos = if (preservePosition) {

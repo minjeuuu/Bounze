@@ -3122,7 +3122,7 @@ private fun AestheticLiveTvScreen(
                         BrutalMechanicalButton(
                             onClick = {
                                 showFavoritesOnly = false
-                                httpsOnlyVerified = false
+/* removed httpsOnlyVerified toggle */
                                 searchQuery = ""
                                 selectedCountry = RadioCountryOption("ALL", "Worldwide")
                                 selectedCategory = "all"
