@@ -570,7 +570,7 @@ fun NeoBrutalArtStudioStage(
                         }
 
                         when (safeIdx) {
-                            // 01. SWISS GRID 01 — Josef Müller-Brockmann diagonal rhythmic monolith bars
+                            // 01. SWISS GRID 01 | Josef Müller-Brockmann diagonal rhythmic monolith bars
                             0 -> {
                                 val cols = 8
                                 rotate(-28f, Offset(cx, cy)) {
@@ -604,7 +604,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, 14f + beat * 8f, Offset(w - 44f, ruleY - 20f), style = Stroke(4f))
                             }
 
-                            // 02. RISO MISPRINT — Authentic offset Cyan/Magenta/Lime risograph ink plates
+                            // 02. RISO MISPRINT | Authentic offset Cyan/Magenta/Lime risograph ink plates
                             1 -> {
                                 val misreg = 6f + bass * 26f + beat * 14f
                                 val baseR = minD * (0.28f + mid * 0.06f)
@@ -640,7 +640,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 03. BAUHAUS MONOLITH — Asymmetric Kandinsky/Bayer primary geometry & pendulum
+                            // 03. BAUHAUS MONOLITH | Asymmetric Kandinsky/Bayer primary geometry & pendulum
                             2 -> {
                                 // Large off-center Ultramarine triangle
                                 val triShift = bass * 18f
@@ -685,7 +685,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, minD * 0.11f * (1f + beat * 0.15f), bob, style = Stroke(5f))
                             }
 
-                            // 04. OP-ART MOIRE — Bridget Riley warping high-contrast wave bands + offset window
+                            // 04. OP-ART MOIRE | Bridget Riley warping high-contrast wave bands + offset window
                             3 -> {
                                 val bands = 16
                                 val bandH = h / bands
@@ -730,7 +730,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 05. ZINE COLLAGE — Asymmetric brutalist paper cut strips, checker tape & stamp seal
+                            // 05. ZINE COLLAGE | Asymmetric brutalist paper cut strips, checker tape & stamp seal
                             4 -> {
                                 // Giant skewed cobalt card
                                 rotate(-7f + stereoPan * 4f, Offset(cx, cy)) {
@@ -779,7 +779,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 06. BRUTALIST ARCH — Deep concrete monolithic tunnels receding on sub-bass
+                            // 06. BRUTALIST ARCH | Deep concrete monolithic tunnels receding on sub-bass
                             5 -> {
                                 val layers = 6
                                 for (i in 0 until layers) {
@@ -811,7 +811,7 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(ink, Offset(16f, h - 22f), Size(w - 32f, 12f), style = Stroke(3.5f))
                             }
 
-                            // 07. MEMPHIS 1984 — Ettore Sottsass Milan graphic poster (zigzags, stripes, stepped block)
+                            // 07. MEMPHIS 1984 | Ettore Sottsass Milan graphic poster (zigzags, stripes, stepped block)
                             6 -> {
                                 // Diagonal black & white striped slab
                                 val slabTl = Offset(w * 0.12f, h * 0.20f)
@@ -860,7 +860,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, 24f + beat * 8f, Offset(w * 0.78f, h * 0.48f), style = Stroke(4.5f))
                             }
 
-                            // 08. KINETIC CHECKER — Perspective checker field + floating brutalist monolith
+                            // 08. KINETIC CHECKER | Perspective checker field + floating brutalist monolith
                             7 -> {
                                 val rows = 6; val cols = 8
                                 val cellW = w / cols; val cellH = h / rows
@@ -892,7 +892,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 09. SWISS CROSSES — 4x3 modular Swiss cross matrix rotating & scaling per bin
+                            // 09. SWISS CROSSES | 4x3 modular Swiss cross matrix rotating & scaling per bin
                             8 -> {
                                 val cols = 4; val rows = 3
                                 val dx = (w - 48f) / cols
@@ -917,7 +917,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 10. CONSTRUCTIVIST — El Lissitzky "Beat the Whites with the Red Wedge" kinetic poster
+                            // 10. CONSTRUCTIVIST | El Lissitzky "Beat the Whites with the Red Wedge" kinetic poster
                             9 -> {
                                 // Massive offset black circle on right
                                 val circC = Offset(w * 0.66f, h * 0.50f)
@@ -943,7 +943,7 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(spotA, Offset(w * 0.12f + mid * 24f, h * 0.14f), Size(54f, 14f))
                             }
 
-                            // 11. HALFTONE PULSE — Screen-print halftone matrix modulated by concentric audio wave
+                            // 11. HALFTONE PULSE | Screen-print halftone matrix modulated by concentric audio wave
                             10 -> {
                                 val cols = 12; val rows = 9
                                 val dx = w / (cols + 1)
@@ -969,7 +969,7 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(ink, Offset(18f, 18f), Size(w - 36f, h - 36f), style = Stroke(5f))
                             }
 
-                            // 12. HAZARD TELEMETRY — Industrial caution stripes + live brutalist oscilloscope slit
+                            // 12. HAZARD TELEMETRY | Industrial caution stripes + live brutalist oscilloscope slit
                             11 -> {
                                 // Top & bottom diagonal hazard bands
                                 val bandH = 32f
@@ -1007,7 +1007,7 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(scope, spotB, style = Stroke(6.5f, cap = StrokeCap.Square, join = StrokeJoin.Miter))
                             }
 
-                            // 13. ISOMETRIC STAIRS — Brutalist extruded 3D geometric blocks climbing diagonally
+                            // 13. ISOMETRIC STAIRS | Brutalist extruded 3D geometric blocks climbing diagonally
                             12 -> {
                                 val steps = 5
                                 val baseW = minD * 0.16f
@@ -1049,7 +1049,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 14. TE-FIELD SYNTH — Teenage Engineering OP-1 inspired minimalist industrial deck
+                            // 14. TE-FIELD SYNTH | Teenage Engineering OP-1 inspired minimalist industrial deck
                             13 -> {
                                 val deckW = w * 0.88f; val deckH = h * 0.70f
                                 val tl = Offset(cx - deckW * 0.5f, cy - deckH * 0.5f)
@@ -1094,7 +1094,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 15. PUNK CUTOUT — High-contrast ransom-note print geometry & bold X stamps
+                            // 15. PUNK CUTOUT | High-contrast ransom-note print geometry & bold X stamps
                             14 -> {
                                 val slabs = listOf(
                                     Triple(Offset(w * 0.08f, h * 0.14f), Size(w * 0.56f, h * 0.26f), spotA),
@@ -1116,7 +1116,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 16. KINETIC LOUVERS — Architectural dark blinds parting over vivid poster geometry
+                            // 16. KINETIC LOUVERS | Architectural dark blinds parting over vivid poster geometry
                             15 -> {
                                 // Underlying vivid geometric poster
                                 drawCircle(spotA, minD * (0.34f + bass * 0.08f), Offset(cx, cy))
@@ -1133,7 +1133,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 17. CMYK TARGET — Press-check calibration bullseye + 4 corner ink gauges
+                            // 17. CMYK TARGET | Press-check calibration bullseye + 4 corner ink gauges
                             16 -> {
                                 val rings = 5
                                 for (i in rings downTo 1) {
@@ -1163,7 +1163,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 18. MODULAR PATCH — Brutalist Eurorack synth panel with live-sagging patch cables
+                            // 18. MODULAR PATCH | Brutalist Eurorack synth panel with live-sagging patch cables
                             17 -> {
                                 val panelPad = 20f
                                 drawRect(Color(0xFF1A1C24), Offset(panelPad, panelPad), Size(w - panelPad * 2, h - panelPad * 2))
@@ -1199,7 +1199,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 19. ZIGGURAT ECLIPSE — Brutalist stepped pyramid silhouette + rising eclipse disc
+                            // 19. ZIGGURAT ECLIPSE | Brutalist stepped pyramid silhouette + rising eclipse disc
                             18 -> {
                                 // Rising eclipse sun disc behind stepped ziggurat
                                 val sunC = Offset(cx + stereoPan * 20f, h * 0.36f - bass * 26f)
@@ -1222,7 +1222,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 20. BARCODE TOTEM — Editorial oversized barcode monolith + sweeping red laser
+                            // 20. BARCODE TOTEM | Editorial oversized barcode monolith + sweeping red laser
                             19 -> {
                                 val padX = 28f; val padY = 34f
                                 val boxW = w - padX * 2f; val boxH = h - padY * 2f
@@ -1241,7 +1241,7 @@ fun NeoBrutalArtStudioStage(
                                 drawLine(spotA, Offset(padX - 6f, scanY), Offset(padX + boxW + 6f, scanY), 4.5f)
                             }
 
-                            // 21. RADIAL SHUTTER — Mechanical brutalist camera aperture iris clamping on beat
+                            // 21. RADIAL SHUTTER | Mechanical brutalist camera aperture iris clamping on beat
                             20 -> {
                                 val blades = 8
                                 val outerR = minD * 0.42f
@@ -1274,7 +1274,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, irisOpen * 0.72f, Offset(cx, cy), style = Stroke(4.5f))
                             }
 
-                            // 22. SPLIT-FLAP GRID — Mechanical station departure tiles flipping geometric glyphs on beat
+                            // 22. SPLIT-FLAP GRID | Mechanical station departure tiles flipping geometric glyphs on beat
                             21 -> {
                                 val cols = 4; val rows = 3
                                 val gap = 10f
@@ -1313,7 +1313,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 23. WIREFRAME PRISM — Stark vector 3D octahedron & perspective horizon
+                            // 23. WIREFRAME PRISM | Stark vector 3D octahedron & perspective horizon
                             22 -> {
                                 // Perspective floor grid
                                 val horizonY = h * 0.68f
@@ -1350,7 +1350,7 @@ fun NeoBrutalArtStudioStage(
                                 proj.forEach { pt -> drawCircle(paper, 6f + treble * 3f, pt) }
                             }
 
-                            // 24. DE STIJL GRID — Piet Mondrian live neoplastic composition shifting to Bass/Mid/Treble
+                            // 24. DE STIJL GRID | Piet Mondrian live neoplastic composition shifting to Bass/Mid/Treble
                             23 -> {
                                 val pad = 16f
                                 val innerW = w - pad * 2f
@@ -1376,7 +1376,7 @@ fun NeoBrutalArtStudioStage(
                                 drawRect(ink, Offset(pad, pad), Size(innerW, innerH), style = Stroke(beam))
                             }
 
-                            // 25. VINYL PRESSING — Clean Museum-Grade Glossy 180g Black Vinyl + Half-Pulled Sleeve
+                            // 25. VINYL PRESSING | Clean Museum-Grade Glossy 180g Black Vinyl + Half-Pulled Sleeve
                             24 -> {
                                 val sleeveS = minD * 0.68f
                                 val sleeveLeft = cx - sleeveS * 0.74f
@@ -1426,7 +1426,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, sleeveS * 0.16f * (1f + beat * 0.10f), Offset(sleeveLeft + sleeveS * 0.30f, sleeveTop + sleeveS * 0.72f), style = Stroke(4f))
                             }
 
-                            // 26. TAPE LOOP REEL — Minimalist brutalist studio schematic with live tape strand
+                            // 26. TAPE LOOP REEL | Minimalist brutalist studio schematic with live tape strand
                             25 -> {
                                 val hubR = minD * 0.25f
                                 val leftH = Offset(w * 0.30f, h * 0.44f)
@@ -1462,7 +1462,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 27. PRISM SPLIT — Stark dark print poster splitting beam into 5 brutalist ink bands
+                            // 27. PRISM SPLIT | Stark dark print poster splitting beam into 5 brutalist ink bands
                             26 -> {
                                 // Incoming white beam on left
                                 val beamInY = cy + 28f
@@ -1493,7 +1493,7 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(prism, paper, style = Stroke(6f, join = StrokeJoin.Miter))
                             }
 
-                            // 28. SAWTOOTH STRIPS — 5 stacked graphic wave ribbons shifting in phase
+                            // 28. SAWTOOTH STRIPS | 5 stacked graphic wave ribbons shifting in phase
                             27 -> {
                                 val strips = 5
                                 val stripH = (h - 32f) / strips
@@ -1522,7 +1522,7 @@ fun NeoBrutalArtStudioStage(
                                 }
                             }
 
-                            // 29. BRUTALIST TOWER — Architectural concrete facade whose window slots act as live VU
+                            // 29. BRUTALIST TOWER | Architectural concrete facade whose window slots act as live VU
                             28 -> {
                                 val tw = w * 0.62f; val th = h * 0.84f
                                 val tl = Offset(cx - tw * 0.5f, h - th - 10f)
@@ -1553,7 +1553,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(if (beat > 0.45f) spotA else spotB, 7f + treble * 4f, Offset(cx, 12f))
                             }
 
-                            // 30. PRINT PROOF 2x2 — Risograph contact sheet of 4 simultaneous graphic mini-posters
+                            // 30. PRINT PROOF 2x2 | Risograph contact sheet of 4 simultaneous graphic mini-posters
                             29 -> {
                                 val pad = 16f; val gap = 10f
                                 val qw = (w - pad * 2f - gap) * 0.5f
@@ -1594,7 +1594,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, r3, c3, style = Stroke(4f))
                                 drawCircle(ink, r3 * 0.32f, c3)
                             }
-                            // 31. COMIC HALFTONE POP — Hand-crafted Ben-Day comic halftone & action starburst
+                            // 31. COMIC HALFTONE POP | Hand-crafted Ben-Day comic halftone & action starburst
                             30 -> {
                                 drawRect(paper)
                                 val dotStep = 18f
@@ -1623,7 +1623,7 @@ fun NeoBrutalArtStudioStage(
                                 drawPath(starPath, ink, style = Stroke(5f))
                                 drawHardShadowRect(Offset(cx - minDim * 0.24f, cy - 26f), Size(minDim * 0.48f, 52f), spotD, ink, 4.5f, 6f)
                             }
-                            // 32. BRUTALIST BLUEPRINT — Architectural technical schematic with concentric callouts
+                            // 32. BRUTALIST BLUEPRINT | Architectural technical schematic with concentric callouts
                             31 -> {
                                 drawRect(Color(0xFF0E2954))
                                 val step = 22f
@@ -1650,7 +1650,7 @@ fun NeoBrutalArtStudioStage(
                                     drawRect(Color(0xFFCCFF00), Offset(32f + b * bw + 3f, h - 28f - bh), Size(bw - 6f, bh))
                                 }
                             }
-                            // 33. NEO-MEMPHIS TOTEM — Bold stacked 1980s Italian geometric totem with zigzag ribbons
+                            // 33. NEO-MEMPHIS TOTEM | Bold stacked 1980s Italian geometric totem with zigzag ribbons
                             32 -> {
                                 drawRect(paper)
                                 val zigPath = Path()
@@ -1665,7 +1665,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, 46f + bass * 16f, Offset(cx + stereoPan * 18f, cy + 20f), style = Stroke(4.5f))
                                 drawHardShadowRect(Offset(cx - 76f, cy + 68f), Size(152f, 34f), spotE, ink, 4.5f, 6f)
                             }
-                            // 34. RISOGRAPH SUNBURST — Offset two-ink print misregistration rays
+                            // 34. RISOGRAPH SUNBURST | Offset two-ink print misregistration rays
                             33 -> {
                                 drawRect(paper)
                                 val rayCount = 18
@@ -1684,7 +1684,7 @@ fun NeoBrutalArtStudioStage(
                                 drawCircle(ink, minDim * (0.18f + beat * 0.07f), Offset(cx, cy), style = Stroke(5f))
                                 drawCircle(spotD, minDim * 0.08f, Offset(cx + 5f, cy + 5f))
                             }
-                            // 35. KINETIC TAPE GRID — Brutalist studio patch matrix with pulsing LED cells
+                            // 35. KINETIC TAPE GRID | Brutalist studio patch matrix with pulsing LED cells
                             34 -> {
                                 drawRect(Color(0xFF14151E))
                                 val cols = 6
@@ -1710,7 +1710,7 @@ fun NeoBrutalArtStudioStage(
                                     }
                                 }
                             }
-                            // 36. BRUTAL GLITCH CHECKER — Skewed kinetic checkerboard with hard offset slices
+                            // 36. BRUTAL GLITCH CHECKER | Skewed kinetic checkerboard with hard offset slices
                             else -> {
                                 drawRect(paper)
                                 val cols = 8
@@ -3562,7 +3562,7 @@ fun NeonJukeboxStage(
 /**
  * Hand-crafted Authentic Bauhaus / Swiss Constructivist Neo-Brutal Stage ("BAUHAUS_GRID").
  * Pure bold ink geometry, asymmetric primary color blocks, live 16-bar audio kinetic sculpture,
- * and persistent-angle geometric disc — with geometric disc rendering
+ * and persistent-angle geometric disc | with geometric disc rendering
  */
 @Composable
 fun BauhausKineticGridStage(

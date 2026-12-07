@@ -1480,7 +1480,7 @@ private fun LiveWebRadioScreen(
         scope.launch {
             isFetchingRadioLyrics = true
             showRadioLyricsPanel = true
-            val parts = clean.split(" - ", " — ", limit = 2)
+            val parts = clean.split(" - ", " | ", limit = 2)
             val (qArtist, qTitle) = if (parts.size == 2) parts[0].trim() to parts[1].trim() else "" to clean
             val fetched = OnlineLyricsRepository.fetchLyrics(
                 title = qTitle,
@@ -2791,7 +2791,7 @@ private fun AestheticLiveTvScreen(
             }
         }
 
-        // Compact Live TV Header — channels are immediately visible right below
+        // Compact Live TV Header | channels are immediately visible right below
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(

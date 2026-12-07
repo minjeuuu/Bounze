@@ -555,7 +555,7 @@ private fun buildReplayPeriodThemeSpec(period: ReplayPeriod): ReplayPeriodThemeS
 /**
  * Full-Screen Spotify-Wrapped-Grade Editorial "BOUNZE! Replay" Experience:
  * Stage 1: Interactive Holographic Foil Booster Pack tear-open intro
- * Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides (zero bottom nav buttons — pure tap left/right!)
+ * Stage 2: 8 Full-Bleed Kinetic Editorial Story Slides (zero bottom nav buttons | pure tap left/right!)
  * Clean minimal top story progress bar + pause/close icons only
  * Dedicated Finale Share Studio for 4 selectable 1080×1920 IG Story PNG layouts + Animated MP4 Clip
  */
@@ -764,7 +764,7 @@ fun BounzeReplayStoryOverlay(
                 .fillMaxSize()
                 .background(posterBg)
         ) {
-            // 100% Pure Neo-Brutalism Print-Zine Backdrop (Halftone Dot Matrix + Bold Ink Geometric Rings & Zine Stripes — zero Glass!)
+            // 100% Pure Neo-Brutalism Print-Zine Backdrop (Halftone Dot Matrix + Bold Ink Geometric Rings & Zine Stripes | zero Glass!)
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val ink = Color(0xFF111111)
 
@@ -816,7 +816,7 @@ fun BounzeReplayStoryOverlay(
                     .padding(top = statusTop + 10.dp, bottom = navBottom + 14.dp, start = 16.dp, end = 16.dp),
                 horizontalAlignment = Alignment.CenterHorizontally
             ) {
-                // 1. CHUNKY NEO-BRUTAL TOP STORY PROGRESS SEGMENTS (Solid Ink & Cream — zero Glass!)
+                // 1. CHUNKY NEO-BRUTAL TOP STORY PROGRESS SEGMENTS (Solid Ink & Cream | zero Glass!)
                 if (packState == "STORY_OPEN") {
                     Row(
                         modifier = Modifier
@@ -977,7 +977,7 @@ fun BounzeReplayStoryOverlay(
                     }
                 }
 
-                // Interactive Period & Year Switcher (Weekly / Monthly / Quarterly / Yearly / All-Time + Any Year)
+                if (false) {
                 Spacer(modifier = Modifier.height(8.dp))
                 Row(
                     modifier = Modifier
@@ -1045,6 +1045,7 @@ fun BounzeReplayStoryOverlay(
                             }
                         }
                     }
+                }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
@@ -1201,7 +1202,7 @@ private fun WrappedBoosterPackIntro(
             )
         }
 
-        // UNCLIPPED POKÉMON TCG POCKET (PTCGP) BOOSTER PACK STAGE — Swipe ANYWHERE horizontally to slice open
+        // UNCLIPPED POKÉMON TCG POCKET (PTCGP) BOOSTER PACK STAGE | Swipe ANYWHERE horizontally to slice open
         Box(
             modifier = Modifier
                 .widthIn(max = 336.dp)

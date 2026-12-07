@@ -162,7 +162,7 @@ fun BounzeSongDetectorModal(
             scanAttemptNonce++
         } else {
             micPermissionDenied = true
-            statusMessage = "Microphone permission denied — switch to App / Radio mode or grant permission."
+            statusMessage = "Microphone permission denied | switch to App / Radio mode or grant permission."
             phase = DetectorPhase.ERROR
         }
     }
@@ -204,8 +204,8 @@ fun BounzeSongDetectorModal(
                     DetectorPhase.MATCHING -> "Matching constellation & live stream tags..."
                     DetectorPhase.ENRICHING -> "Loading 3000px cover art & synced lyrics..."
                     DetectorPhase.MATCHED -> "Exact song identified!"
-                    DetectorPhase.NO_MATCH -> "Could not hear a recognizable song — tap Listen Again."
-                    DetectorPhase.ERROR -> "Audio capture interrupted — tap Listen Again."
+                    DetectorPhase.NO_MATCH -> "Could not hear a recognizable song | tap Listen Again."
+                    DetectorPhase.ERROR -> "Audio capture interrupted | tap Listen Again."
                     DetectorPhase.IDLE -> "Tap radar to identify song"
                 }
             },
@@ -620,7 +620,7 @@ fun BounzeSongDetectorModal(
                                             BrutalMechanicalButton(
                                                 onClick = {
                                                     val copyStr = buildString {
-                                                        append("${result.title} — ${result.artist}")
+                                                        append("${result.title} | ${result.artist}")
                                                         if (result.album.isNotBlank()) append(" (${result.album})")
                                                         if (result.isrc.isNotBlank()) append(" · ISRC: ${result.isrc}")
                                                     }

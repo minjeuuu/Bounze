@@ -893,7 +893,7 @@ object YouTubeMusicService {
             .replace(trailingPipeNoiseRegex, "")
             .trim()
 
-        val dashParts = title.split(" - ", " — ", " – ", limit = 2)
+        val dashParts = title.split(" - ", " | ", " – ", limit = 2)
         if (dashParts.size == 2) {
             val left = dashParts[0].trim()
             val right = dashParts[1].trim()
@@ -2817,7 +2817,7 @@ fun AdFreeYouTubeVideoStage(
 
         val am = context.getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         if (am != null && am.getStreamVolume(AudioManager.STREAM_MUSIC) == 0 && !isMuted) {
-            showGestureFeedback("MEDIA VOL 0% — TURN UP", Icons.Rounded.VolumeOff)
+            showGestureFeedback("MEDIA VOL 0% | TURN UP", Icons.Rounded.VolumeOff)
         }
 
         val offlineFile = localOfflineFile
@@ -2858,7 +2858,7 @@ fun AdFreeYouTubeVideoStage(
                 ?: directVideoUrl
                 ?: streams?.videoStreamUrl
             if (audioUrl.isNullOrBlank()) {
-                errorMessage = "Audio stream unavailable — tap Reload"
+                errorMessage = "Audio stream unavailable | tap Reload"
                 isBuffering = false
                 return
             }
@@ -2931,7 +2931,7 @@ fun AdFreeYouTubeVideoStage(
                 exoPlayer.setMediaSource(source, resumePos)
             }
             else -> {
-                errorMessage = "Stream unavailable — tap Reload"
+                errorMessage = "Stream unavailable | tap Reload"
                 isBuffering = false
                 return
             }
@@ -2996,7 +2996,7 @@ fun AdFreeYouTubeVideoStage(
         if (sessionRecoveryTotal >= 8) {
             isBuffering = false
             exoPlayer.playWhenReady = false
-            errorMessage = "$reason — tap Reload"
+            errorMessage = "$reason | tap Reload"
             return
         }
         sessionRecoveryTotal += 1
@@ -3029,7 +3029,7 @@ fun AdFreeYouTubeVideoStage(
         } else {
             isBuffering = false
             exoPlayer.playWhenReady = false
-            errorMessage = "$reason — tap Reload"
+            errorMessage = "$reason | tap Reload"
         }
     }
 
@@ -3230,7 +3230,8 @@ fun AdFreeYouTubeVideoStage(
 
     LaunchedEffect(streamKey, reloadNonce) {
         val myGen = ActiveNativePlayerCoordinator.nextGeneration()
-        val preservedPos = if (reloadNonce > 0) maxOf(exoPlayer.currentPosition, positionMs).coerceAtLeast(0L) else 0L
+        val savedContPos = VideoContinuityRegistry.getPosition(streamKey)
+        val preservedPos = maxOf(exoPlayer.currentPosition, positionMs, savedContPos).coerceAtLeast(0L)
 
         exoPlayer.playWhenReady = false
         exoPlayer.stop()
@@ -3249,7 +3250,7 @@ fun AdFreeYouTubeVideoStage(
         forceMergedAudioOverlay = false
         isMuted = false
         exoPlayer.volume = 1f
-        if (reloadNonce == 0) {
+        if (reloadNonce == 0 && preservedPos <= 0L) {
             positionMs = 0L
             durationMs = 0L
             bufferedMs = 0L
@@ -3265,7 +3266,7 @@ fun AdFreeYouTubeVideoStage(
             resolving = false
             audioOnlyMode = false
             if (myGen == ActiveNativePlayerCoordinator.currentGeneration()) {
-                prepareNativeMedia(preservePosition = reloadNonce > 0)
+                prepareNativeMedia(preservePosition = reloadNonce > 0 || preservedPos > 0L)
             }
             return@LaunchedEffect
         }
@@ -3274,7 +3275,7 @@ fun AdFreeYouTubeVideoStage(
         var targetId = cleanInputId
         var matchedOfficialVideo = false
 
-        // 0. Instant Offline-First Video Check — if this videoId is already in our local Offline Vault,
+        // 0. Instant Offline-First Video Check | if this videoId is already in our local Offline Vault,
         // play it immediately with zero network wait or online routing
         if (!cleanInputId.isNullOrBlank()) {
             val instantOffline = OfflineMediaDownloader.getLocalVideoFile(context, cleanInputId)
@@ -3284,7 +3285,7 @@ fun AdFreeYouTubeVideoStage(
                 audioOnlyMode = false
                 resolving = false
                 if (myGen == ActiveNativePlayerCoordinator.currentGeneration()) {
-                    prepareNativeMedia(preservePosition = reloadNonce > 0)
+                    prepareNativeMedia(preservePosition = reloadNonce > 0 || preservedPos > 0L)
                 }
                 return@LaunchedEffect
             }
@@ -3368,13 +3369,13 @@ fun AdFreeYouTubeVideoStage(
             resolvedStreams = streams
             resolving = false
             if (streams == null) {
-                errorMessage = "Stream unavailable — tap Reload"
+                errorMessage = "Stream unavailable | tap Reload"
                 isBuffering = false
             } else {
                 val hasVideo = streams.videoVariants.isNotEmpty() || !streams.videoStreamUrl.isNullOrBlank()
                 // Never lock a real video stream behind a static audio cover! Only use audio-only if no video stream exists.
                 audioOnlyMode = !hasVideo
-                prepareNativeMedia(preservePosition = reloadNonce > 0)
+                prepareNativeMedia(preservePosition = reloadNonce > 0 || preservedPos > 0L)
             }
         } else {
             resolving = false

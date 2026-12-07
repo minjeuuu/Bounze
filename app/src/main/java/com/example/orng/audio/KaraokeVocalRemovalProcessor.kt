@@ -609,7 +609,10 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
     fun getTelemetry(): KaraokeTelemetrySnapshot = telemetryRef.get()
 
+    private val cleanStudioEngine = CleanStudioKaraokeEngine(44100f)
+
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        cleanStudioEngine.configure(inputAudioFormat.sampleRate.toFloat())
         val supportedEnc = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
         if (!supportedEnc || inputAudioFormat.channelCount != 2) {
@@ -1194,6 +1197,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        cleanStudioEngine.reset()
         resetStftState()
     }
 

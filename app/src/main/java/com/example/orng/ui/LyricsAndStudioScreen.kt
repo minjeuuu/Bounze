@@ -164,15 +164,15 @@ fun LyricsAndStudioScreen(
     }
 
     fun formatSpeechError(errorCode: Int): String = when (errorCode) {
-        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error — check mic access"
-        SpeechRecognizer.ERROR_CLIENT -> "Speech client busy — tap Detect Audio again"
+        SpeechRecognizer.ERROR_AUDIO -> "Audio recording error | check mic access"
+        SpeechRecognizer.ERROR_CLIENT -> "Speech client busy | tap Detect Audio again"
         SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Grant microphone permission to detect lyrics from audio"
-        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout — check connection or try offline speech"
-        SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals matched — tap Detect Audio to retry"
-        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy — wait a second and retry"
-        SpeechRecognizer.ERROR_SERVER -> "Speech server unavailable — retry shortly"
-        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out — tap Detect Audio when vocals start"
-        else -> "No clear vocals detected — tap Detect Audio to retry"
+        SpeechRecognizer.ERROR_NETWORK, SpeechRecognizer.ERROR_NETWORK_TIMEOUT -> "Network timeout | check connection or try offline speech"
+        SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals matched | tap Detect Audio to retry"
+        SpeechRecognizer.ERROR_RECOGNIZER_BUSY -> "Recognizer busy | wait a second and retry"
+        SpeechRecognizer.ERROR_SERVER -> "Speech server unavailable | retry shortly"
+        SpeechRecognizer.ERROR_SPEECH_TIMEOUT -> "Listening timed out | tap Detect Audio when vocals start"
+        else -> "No clear vocals detected | tap Detect Audio to retry"
     }
 
     fun startAudioLyricsCapture() {
@@ -185,7 +185,7 @@ fun LyricsAndStudioScreen(
         liveDetectedPreview = "Listening to vocals..."
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                liveDetectedPreview = "Mic armed — sing or play vocals..."
+                liveDetectedPreview = "Mic armed | sing or play vocals..."
             }
             override fun onBeginningOfSpeech() {
                 liveDetectedPreview = "Vocal speech detected..."
@@ -221,7 +221,7 @@ fun LyricsAndStudioScreen(
                     onSaveLyrics(activeTrack.id, appended, latestOffsetMs)
                     liveDetectedPreview = "Stamped: [$ts] $spoken"
                 } else {
-                    liveDetectedPreview = "Could not transcribe — try closer to speaker"
+                    liveDetectedPreview = "Could not transcribe | try closer to speaker"
                 }
             }
         })

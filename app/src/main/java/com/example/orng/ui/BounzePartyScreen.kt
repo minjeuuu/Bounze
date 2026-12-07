@@ -108,7 +108,7 @@ private fun moodFromKey(key: String): BounzyMood =
     runCatching { BounzyMood.valueOf(key) }.getOrDefault(BounzyMood.UPBEAT_PARTY_JUMP)
 
 /**
- * BOUNZE! PARTY — Real Live Collaborative Listening Jam Screen (like Spotify Jam, powered by BOUNZE!).
+ * BOUNZE! PARTY | Real Live Collaborative Listening Jam Screen (like Spotify Jam, powered by BOUNZE!).
  * Supports responsive Phone stacked flow AND Tablet 2-Pane Editorial Split (>= 720dp),
  * Scannable QR Invites, Shared Live Queue, Live Bounzy Crew, Floating Reactions,
  * AND 1-Tap Local Track + Synced LRC File Sharing & Wi-Fi Receiving
@@ -408,7 +408,7 @@ fun BounzePartyScreen(
                                     }
                                 } else {
                                     Text(
-                                        text = "Same Wi-Fi parties appear here automatically — or type ANY friend's Room Code below to join across different networks!",
+                                        text = "Same Wi-Fi parties appear here automatically | or type ANY friend's Room Code below to join across different networks!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = tokens.palette.inkMuted
                                     )
@@ -478,7 +478,7 @@ fun BounzePartyScreen(
                 }
             }
         } else {
-            // LIVE ACTIVE BOUNZE! PARTY ROOM (Host or Guest) — Responsive 2-Pane Split on Tablets
+            // LIVE ACTIVE BOUNZE! PARTY ROOM (Host or Guest) | Responsive 2-Pane Split on Tablets
             val leftStageContent: @Composable (Modifier) -> Unit = { mod ->
                 Column(
                     modifier = mod,
@@ -558,7 +558,7 @@ fun BounzePartyScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Friends anywhere can join with Room Code ${partyState.roomCode} (works on ANY network — no IP address needed)!",
+                                        text = "Friends anywhere can join with Room Code ${partyState.roomCode} (works on ANY network | no IP address needed)!",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF334155)
                                     )
@@ -586,8 +586,8 @@ fun BounzePartyScreen(
                                                 .background(Color(0xFFFF9DE2))
                                                 .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
                                                 .clickable {
-                                                    val nowSong = partyState.nowPlaying.title.takeIf { it.isNotBlank() }?.let { " — Now Spinning: $it" }.orEmpty()
-                                                    val shareMsg = "Join my BOUNZE! Party$nowSong\nRoom Code: ${partyState.roomCode}\nOpen BOUNZE! -> Party -> Join with code ${partyState.roomCode}\n${partyState.inviteDeepLink}"
+                                                    val nowSong = partyState.nowPlaying.title.takeIf { it.isNotBlank() }?.let { " | Now Spinning: $it" }.orEmpty()
+                                                    val shareMsg = com.example.orng.party.BounzeCloudRelayBridge.buildCleanPartyShareText(partyState.roomCode, partyState.nowPlaying.title)
                                                     val share = Intent(Intent.ACTION_SEND).apply {
                                                         type = "text/plain"
                                                         putExtra(Intent.EXTRA_TEXT, shareMsg)

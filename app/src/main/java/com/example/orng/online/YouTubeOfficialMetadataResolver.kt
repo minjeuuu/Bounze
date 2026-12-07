@@ -82,7 +82,7 @@ object YouTubeOfficialMetadataResolver {
         """(?i)[\(\[\{]\s*(?:official\s*(?:music\s*)?(?:video|audio|lyric(?:s)?\s*video|visuali[sz]er|mv|m/v|performance(?:\s*video)?|live(?:\s*performance)?|stage|hd|4k|8k|hd\s*remaster|video\s*clip)|lyric(?:s)?|audio\s*only|music\s*video|m/v|mv|hq|hd|4k|visuali[sz]er|color\s*coded(?:\s*lyrics)?|eng\s*sub|full\s*ver\.?|topic|eurovision[^)\]\}]*|junior\s*eurovision[^)\]\}]*|national\s*final[^)\]\}]*|live\s+at[^)\]\}]*|live\s+from[^)\]\}]*)\s*[\)\]\}]"""
     )
     private val trailingNoiseRegex = Regex(
-        """(?i)\s*(?:\||//|—|–|-)\s*(?:official\s*(?:music\s*)?(?:video|audio|mv|m/v|lyric(?:s)?|performance|visuali[sz]er)|lyric(?:s)?|hd|4k|eurovision.*|junior\s*eurovision.*|colors\s*show.*|the\s*first\s*take.*).*$"""
+        """(?i)\s*(?:\||//| - |–|-)\s*(?:official\s*(?:music\s*)?(?:video|audio|mv|m/v|lyric(?:s)?|performance|visuali[sz]er)|lyric(?:s)?|hd|4k|eurovision.*|junior\s*eurovision.*|colors\s*show.*|the\s*first\s*take.*).*$"""
     )
     private val featRegex = Regex("""(?i)\s*[\(\[]?\s*(?:feat\.?|ft\.?|featuring|with|x)\s+[^)\]]+[\)\]]?""")
     private val yearSlashRegex = Regex("""(?i)\b(?:19|20)\d{2}\s*/\s*[a-z\s]+""")
@@ -117,7 +117,7 @@ object YouTubeOfficialMetadataResolver {
             .replace(Regex("""\s+"""), " ")
             .trim()
 
-        val dashSplit = Regex("""\s+[-–—]\s+""").split(title, limit = 2)
+        val dashSplit = Regex("""\s+[-– - ]\s+""").split(title, limit = 2)
         return if (dashSplit.size == 2 && dashSplit[0].length in 2..48 && dashSplit[1].length >= 2) {
             val parsedArtist = dashSplit[0].trim()
             val parsedTitle = dashSplit[1].trim()
@@ -776,7 +776,7 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED AUDIO"
             )
         }
-        // 2. Respect authentic "- Topic" Art Tracks directly — NEVER short-circuit unverified album videoIds
+        // 2. Respect authentic "- Topic" Art Tracks directly | NEVER short-circuit unverified album videoIds
         //    because YouTube Music albums frequently link a song row directly to its Official Music Video ID!
         //    Non-Topic album tracks MUST run through YouTube Music SONGS lookup to guarantee pure studio audio.
         if (sourceItem.videoId.length == 11 &&

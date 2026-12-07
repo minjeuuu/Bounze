@@ -50,7 +50,7 @@ data class ImportedBounzePack(
  * Supports TWO real-world sharing workflows:
  * 1. [shareTrackAndLrcFiles]: Sends BOTH the actual local audio file (MP3/FLAC/M4A/WAV)
  *    AND a properly formatted `.lrc` file (with `[ti:]`, `[ar:]`, `[al:]`, `[offset:]`) via
- *    Android `ACTION_SEND_MULTIPLE` (works with Quick Share, Nearby Share, Telegram, WhatsApp, etc.).
+ *    Android `ACTION_SEND_MULTIPLE` (works with Internet Drop, Nearby Share, Telegram, WhatsApp, etc.).
  * 2. [sharePortableBounzePack]: Packages Audio + Synced LRC + Translations + Offset metadata
  *    into a single portable `.bounzepack` ZIP bundle that another BOUNZE! user can tap to
  * auto-import straight into their library with lyrics already synced

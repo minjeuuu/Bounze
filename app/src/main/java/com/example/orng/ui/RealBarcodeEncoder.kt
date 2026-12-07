@@ -69,7 +69,7 @@ object RealBarcodeEncoder {
                 when (ch) {
                     '’', '‘' -> sb.append('\'')
                     '“', '”' -> sb.append('"')
-                    '–', '—', '·' -> sb.append('-')
+                    '–', ' - ', '·' -> sb.append('-')
                     else -> Unit
                 }
             }
@@ -494,7 +494,7 @@ object RealBarcodeEncoder {
 }
 
 /**
- * Composable real ISO/IEC 15417 Code-128B Barcode — genuinely scannable by phone cameras & barcode apps.
+ * Composable real ISO/IEC 15417 Code-128B Barcode | genuinely scannable by phone cameras & barcode apps.
  */
 @Composable
 fun RealCode128Barcode(
@@ -564,7 +564,7 @@ fun RealCode128Barcode(
 }
 
 /**
- * Composable real ISO/IEC 18004 QR Code Matrix — genuinely scannable by phone cameras
+ * Composable real ISO/IEC 18004 QR Code Matrix | genuinely scannable by phone cameras
  */
 @Composable
 fun RealQrCodeMatrix(

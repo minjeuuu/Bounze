@@ -322,7 +322,7 @@ private fun BlastBannerPop(
     }
 }
 
-// 6. block blast 8x8 — shatter particles + micro-shake + 18 shapes + nonstop waves
+// 6. block blast 8x8 | shatter particles + micro-shake + 18 shapes + nonstop waves
 
 @Composable
 fun BlockBlastGame(
@@ -462,7 +462,7 @@ fun BlockBlastGame(
     fun placeShapeAt(slotIdx: Int, anchorR: Int, anchorC: Int) {
         val shape = tray.getOrNull(slotIdx) ?: return
         if (!canPlaceBlockBlast(board, shape, anchorR, anchorC)) {
-            statusText = "No space there — try another open pocket!"
+            statusText = "No space there | try another open pocket!"
             return
         }
 
@@ -559,7 +559,7 @@ fun BlockBlastGame(
         clearedLinesTotal = 0
         blastBanner = null
         particles.clear()
-        statusText = "Wave 1 — drag blocks onto the 8x8 board to blast lines!"
+        statusText = "Wave 1 | drag blocks onto the 8x8 board to blast lines!"
         gameOver = false
     }
 
@@ -917,7 +917,7 @@ fun BlockBlastGame(
     }
 }
 
-// 7. pastel tetris (10x18 — zero controllers · pure silky touch + 500ms lock delay)
+// 7. pastel tetris (10x18 | zero controllers · pure silky touch + 500ms lock delay)
 
 private data class TetrisPiece(val id: Int, val cells: List<Pair<Int, Int>>, val colorIdx: Int)
 

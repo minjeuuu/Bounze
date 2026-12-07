@@ -155,7 +155,7 @@ private fun CoreGameCalloutPop(
     }
 }
 
-// 1. rhythm tap pro — true multi-touch integrated highway (zero detached buttons)
+// 1. rhythm tap pro | true multi-touch integrated highway (zero detached buttons)
 //    Supports Simultaneous Chords, Hold Trails, Difficulty, Scroll Speed & Fever 4x
 
 @Composable
@@ -626,7 +626,7 @@ fun RhythmTapGame(
                 }
             }
         } else {
-            // Full-Height Integrated 4-Lane Multi-Touch Highway (tap directly on lanes — chords supported!)
+            // Full-Height Integrated 4-Lane Multi-Touch Highway (tap directly on lanes | chords supported!)
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -871,7 +871,7 @@ fun GuessTheTrackGame(
         eliminatedIds = emptySet()
         revealedOptionId = null
         timeLeft = snippetSec
-        statusText = "Spinning mystery clip — guess within ${snippetSec}s!"
+        statusText = "Spinning mystery clip | guess within ${snippetSec}s!"
         onPlaySnippet(target)
     }
 
@@ -894,7 +894,7 @@ fun GuessTheTrackGame(
             timeLeft = (timeLeft - 1).coerceAtLeast(0)
             if (timeLeft == 0) {
                 onPauseAudio()
-                statusText = "Clip finished — lock in your guess or tap Replay!"
+                statusText = "Clip finished | lock in your guess or tap Replay!"
             }
         }
     }
@@ -1112,7 +1112,7 @@ fun GuessTheTrackGame(
                             if (streak > bestStreak) bestStreak = streak
                             val pts = 120 + timeLeft * 18 + streak * 25
                             score += pts
-                            statusText = "NAILED IT! +$pts PTS — ${opt.title}"
+                            statusText = "NAILED IT! +$pts PTS | ${opt.title}"
                         } else {
                             view.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
                             streak = 0
@@ -1143,7 +1143,7 @@ fun GuessTheTrackGame(
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Text(
-                        text = if (isEliminated) "— ELIMINATED —" else "${opt.title} — ${opt.artist}",
+                        text = if (isEliminated) " -  ELIMINATED  - " else "${opt.title} | ${opt.artist}",
                         style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Black),
                         color = if (revealedOptionId != null && (isTarget || isPicked)) Color(0xFF111111)
                         else if (isEliminated) tokens.palette.inkMuted
@@ -1593,7 +1593,7 @@ fun LyricFillBlankGame(
                             contentPadding = PaddingValues(vertical = 12.dp, horizontal = 8.dp)
                         ) {
                             Text(
-                                text = if (isElim) "—" else ch.uppercase(Locale.US),
+                                text = if (isElim) " - " else ch.uppercase(Locale.US),
                                 style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                 color = if (isElim) tokens.palette.inkMuted else tokens.palette.ink,
                                 maxLines = 1,

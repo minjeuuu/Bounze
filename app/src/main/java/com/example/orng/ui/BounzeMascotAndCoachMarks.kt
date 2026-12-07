@@ -155,7 +155,23 @@ enum class BounzyMood(val label: String) {
     SUNSET_BEACH_SWAY("SUNSET WAVE"),
     CYBER_GLITCH_PULSE("CYBER PULSE"),
     FIREWORKS_FINALE("FINALE!"),
-    SLEEPY_CLOUD_DRIFT("DREAMY")
+    SLEEPY_CLOUD_DRIFT("DREAMY"),
+    EUROVISION_STAGE_DIVA("STAGE DIVA"),
+    KPOP_LIGHTSTICK_WAVE("LIGHTSTICK"),
+    LOFI_CAT_NAP("CAT NAP"),
+    SYNTHWAVE_CRUISE("SYNTHWAVE"),
+    ORCHESTRA_GRAND_FINALE("SYMPHONY"),
+    VINYL_SCRATCH_DUEL("SCRATCH DUEL"),
+    NEON_SKATER_FLIP("KICKFLIP"),
+    KARAOKE_MIC_DROP("MIC DROP"),
+    CHAMPION_TROPHY_HOIST("TROPHY"),
+    MIDNIGHT_CITY_POP("CITY POP"),
+    CHERRY_BLOSSOM_SWAY("SAKURA"),
+    CYBER_HOLOGRAM_DANCE("HOLOGRAM"),
+    ACOUSTIC_CAMPFIRE_STRUM("CAMPFIRE"),
+    FESTIVAL_CONFETTI_CANNON("CONFETTI"),
+    BEATBOX_BOOMBOX("BOOMBOX"),
+    VINYL_RECORD_COLLECTOR("CRATE DIG")
 }
 
 /**
@@ -174,7 +190,7 @@ object BounzyMusicReactor {
         RegexOption.IGNORE_CASE
     )
     private val rockKeywords = Regex("\\b(rock|metal|punk|grunge|hardcore|heavy|phonk|dubstep|drum ?& ?bass|dnb|rage|thrash|emo|screamo|guitar solo|rebel|riot)\\b", RegexOption.IGNORE_CASE)
-    // Strictly genuine dance/club/party signals — never match generic "pop", "k-pop", "j-pop", "latin", or "vibe"
+    // Strictly genuine dance/club/party signals | never match generic "pop", "k-pop", "j-pop", "latin", or "vibe"
     private val danceKeywords = Regex(
         "(\\b(dance|dancing|dancefloor|disco|funk|house|edm|club|party|rave|electro|boogie|twerk|hands up|turn up|jump around|everybody jump|move your body|on the floor|shake it|get down)\\b|춤춰|파티|신나게|踊ろ|sayaw|baila|bailar|bailando|danser|tanzen|պար)",
         RegexOption.IGNORE_CASE
@@ -391,7 +407,7 @@ object BounzyMusicReactor {
             }
         }
 
-        // 4. Whole-song message & emotional DNA (stays deeply faithful across verses & choruses — never dances on ballads!)
+        // 4. Whole-song message & emotional DNA (stays deeply faithful across verses & choruses | never dances on ballads!)
         if (narrative.confidence >= 2) {
             when (narrative.primary) {
                 SongNarrativeTheme.HEARTBREAK -> return when {
@@ -718,6 +734,22 @@ object BounzyMusicReactor {
         BounzyMood.SINGING_KARAOKE, BounzyMood.KARAOKE_STAR -> "SINGING!"
         BounzyMood.GUITAR_SHRED, BounzyMood.FIRE_FLAME_HYPE, BounzyMood.ROCK_HYPE -> "ROCK ON!"
         BounzyMood.SLEEPY_ZZZ -> "PAUSED..."
+        BounzyMood.EUROVISION_STAGE_DIVA -> "12 POINTS!"
+        BounzyMood.KPOP_LIGHTSTICK_WAVE -> "ENCORE!"
+        BounzyMood.LOFI_CAT_NAP -> "COZY..."
+        BounzyMood.SYNTHWAVE_CRUISE -> "NIGHT DRIVE"
+        BounzyMood.ORCHESTRA_GRAND_FINALE -> "BRAVO!"
+        BounzyMood.VINYL_SCRATCH_DUEL -> "SPIN IT!"
+        BounzyMood.NEON_SKATER_FLIP -> "CLEAN FLIP!"
+        BounzyMood.KARAOKE_MIC_DROP -> "MIC DROP!"
+        BounzyMood.CHAMPION_TROPHY_HOIST -> "NUMBER ONE!"
+        BounzyMood.MIDNIGHT_CITY_POP -> "NEON NIGHT"
+        BounzyMood.CHERRY_BLOSSOM_SWAY -> "PETAL DRIFT"
+        BounzyMood.CYBER_HOLOGRAM_DANCE -> "HOLO PULSE"
+        BounzyMood.ACOUSTIC_CAMPFIRE_STRUM -> "UNPLUGGED"
+        BounzyMood.FESTIVAL_CONFETTI_CANNON -> "MAIN STAGE!"
+        BounzyMood.BEATBOX_BOOMBOX -> "HEAVY BASS"
+        BounzyMood.VINYL_RECORD_COLLECTOR -> "RARE PRESS!"
         else -> mood.label
     }
 }
@@ -746,6 +778,12 @@ fun BounzeMascotCanvas(
         animationSpec = infiniteRepeatable(
             animation = tween(
                 durationMillis = when (mood) {
+                    BounzyMood.EUROVISION_STAGE_DIVA, BounzyMood.FESTIVAL_CONFETTI_CANNON, BounzyMood.BEATBOX_BOOMBOX -> 360
+                    BounzyMood.KPOP_LIGHTSTICK_WAVE, BounzyMood.VINYL_SCRATCH_DUEL, BounzyMood.NEON_SKATER_FLIP, BounzyMood.CYBER_HOLOGRAM_DANCE -> 430
+                    BounzyMood.KARAOKE_MIC_DROP, BounzyMood.CHAMPION_TROPHY_HOIST -> 470
+                    BounzyMood.SYNTHWAVE_CRUISE, BounzyMood.MIDNIGHT_CITY_POP, BounzyMood.VINYL_RECORD_COLLECTOR -> 580
+                    BounzyMood.ORCHESTRA_GRAND_FINALE, BounzyMood.ACOUSTIC_CAMPFIRE_STRUM, BounzyMood.CHERRY_BLOSSOM_SWAY -> 780
+                    BounzyMood.LOFI_CAT_NAP -> 1250
                     BounzyMood.HEADBANG_METAL -> 260
                     BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> 310
                     BounzyMood.ANGRY_STOMP -> 320
@@ -1770,6 +1808,140 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFFFBF0), unit * 0.085f, Offset(cx + unit * 0.14f, cY))
                 drawCircle(Color(0xFFFFD84D), unit * 0.042f, Offset(cx + unit * 0.34f, bodyTop - unit * 0.06f))
             }
+            BounzyMood.EUROVISION_STAGE_DIVA -> {
+                val beamA = (rawWave * 0.14f)
+                drawLine(Color(0x99FFD84D), Offset(cx - unit * 0.44f, bodyTop - unit * 0.20f), Offset(cx - unit * 0.05f + unit * beamA, cy + unit * 0.34f), strokeW * 1.4f, StrokeCap.Round)
+                drawLine(Color(0x99FF4F9A), Offset(cx + unit * 0.44f, bodyTop - unit * 0.20f), Offset(cx + unit * 0.05f - unit * beamA, cy + unit * 0.34f), strokeW * 1.4f, StrokeCap.Round)
+                drawCircle(Color(0xFFCCFF00), unit * 0.055f, Offset(cx - unit * 0.34f, bodyTop - unit * 0.04f))
+                drawCircle(Color(0xFF7CD4FF), unit * 0.048f, Offset(cx + unit * 0.35f, bodyTop - unit * 0.08f))
+            }
+            BounzyMood.KPOP_LIGHTSTICK_WAVE -> {
+                val swayX = rawWave * unit * 0.14f
+                val stickBase = Offset(cx + unit * 0.30f, cy + unit * 0.12f)
+                val stickTop = Offset(cx + unit * 0.34f + swayX, bodyTop - unit * 0.08f)
+                drawLine(ink, stickBase, stickTop, strokeW * 0.9f, StrokeCap.Round)
+                drawCircle(Color(0x66FF9DE2), unit * 0.13f, stickTop)
+                drawCircle(Color(0xFFFF4F9A), unit * 0.08f, stickTop)
+                drawCircle(ink, unit * 0.08f, stickTop, style = Stroke(strokeW * 0.55f))
+                drawCircle(Color.White, unit * 0.025f, stickTop + Offset(-unit * 0.02f, -unit * 0.02f))
+            }
+            BounzyMood.LOFI_CAT_NAP -> {
+                val catC = Offset(cx + unit * 0.28f, h * 0.78f)
+                drawOval(Color(0xFFFFB86C), Offset(catC.x - unit * 0.12f, catC.y - unit * 0.07f), Size(unit * 0.24f, unit * 0.14f))
+                drawOval(ink, Offset(catC.x - unit * 0.12f, catC.y - unit * 0.07f), Size(unit * 0.24f, unit * 0.14f), style = Stroke(strokeW * 0.55f))
+                val earL = Path().apply {
+                    moveTo(catC.x - unit * 0.09f, catC.y - unit * 0.05f)
+                    lineTo(catC.x - unit * 0.06f, catC.y - unit * 0.12f)
+                    lineTo(catC.x - unit * 0.01f, catC.y - unit * 0.06f)
+                    close()
+                }
+                val earR = Path().apply {
+                    moveTo(catC.x + unit * 0.01f, catC.y - unit * 0.06f)
+                    lineTo(catC.x + unit * 0.06f, catC.y - unit * 0.12f)
+                    lineTo(catC.x + unit * 0.09f, catC.y - unit * 0.05f)
+                    close()
+                }
+                drawPath(earL, Color(0xFFFFB86C))
+                drawPath(earR, Color(0xFFFFB86C))
+                drawPath(earL, ink, style = Stroke(strokeW * 0.45f))
+                drawPath(earR, ink, style = Stroke(strokeW * 0.45f))
+            }
+            BounzyMood.SYNTHWAVE_CRUISE -> {
+                val sunCenter = Offset(cx, bodyTop - unit * 0.04f)
+                drawCircle(Color(0xFFFF4F9A), unit * 0.11f, sunCenter)
+                drawLine(Color(0xFFFFD84D), Offset(sunCenter.x - unit * 0.10f, sunCenter.y + unit * 0.02f), Offset(sunCenter.x + unit * 0.10f, sunCenter.y + unit * 0.02f), strokeW * 0.5f)
+                drawLine(Color(0xFFFFD84D), Offset(sunCenter.x - unit * 0.08f, sunCenter.y + unit * 0.06f), Offset(sunCenter.x + unit * 0.08f, sunCenter.y + unit * 0.06f), strokeW * 0.5f)
+                for (g in -2..2) {
+                    drawLine(Color(0xAA00E5FF), Offset(cx + g * unit * 0.16f, h * 0.85f), Offset(cx + g * unit * 0.08f, h * 0.74f), strokeW * 0.45f)
+                }
+            }
+            BounzyMood.ORCHESTRA_GRAND_FINALE -> {
+                val batonTip = Offset(cx + unit * 0.40f, bodyTop - unit * 0.06f + rawWave * unit * 0.14f)
+                val batonGrip = Offset(cx + unit * 0.22f, cy + unit * 0.04f)
+                drawLine(Color(0xFFFFFBF0), batonGrip, batonTip, strokeW * 0.7f, StrokeCap.Round)
+                drawCircle(Color(0xFFFFD84D), unit * 0.036f, batonTip)
+                drawArc(Color(0x88FFD84D), 210f, 120f, false, Offset(cx - unit * 0.40f, bodyTop - unit * 0.14f), Size(unit * 0.80f, unit * 0.28f), style = Stroke(strokeW * 0.5f))
+            }
+            BounzyMood.VINYL_SCRATCH_DUEL -> {
+                val d1 = Offset(cx - unit * 0.28f, h * 0.80f)
+                val d2 = Offset(cx + unit * 0.28f, h * 0.80f)
+                drawCircle(ink, unit * 0.11f, d1)
+                drawCircle(Color(0xFFCCFF00), unit * 0.045f, d1)
+                drawCircle(ink, unit * 0.11f, d2)
+                drawCircle(Color(0xFFFF4F9A), unit * 0.045f, d2)
+            }
+            BounzyMood.NEON_SKATER_FLIP -> {
+                val deckY = h * 0.83f - abs(rawWave) * unit * 0.05f
+                drawRoundRect(Color(0xFF00E5FF), Offset(cx - unit * 0.30f, deckY), Size(unit * 0.60f, unit * 0.065f), CornerRadius(unit * 0.03f))
+                drawRoundRect(ink, Offset(cx - unit * 0.30f, deckY), Size(unit * 0.60f, unit * 0.065f), CornerRadius(unit * 0.03f), style = Stroke(strokeW * 0.55f))
+                drawCircle(Color(0xFFFF4F9A), unit * 0.045f, Offset(cx - unit * 0.18f, deckY + unit * 0.08f))
+                drawCircle(Color(0xFFFFD84D), unit * 0.045f, Offset(cx + unit * 0.18f, deckY + unit * 0.08f))
+            }
+            BounzyMood.KARAOKE_MIC_DROP -> {
+                val dropY = cy + unit * 0.10f + abs(rawWave) * unit * 0.16f
+                val micPos = Offset(cx + unit * 0.30f, dropY)
+                drawLine(ink, micPos, micPos + Offset(unit * 0.05f, unit * 0.14f), strokeW * 1.1f, StrokeCap.Round)
+                drawCircle(Color(0xFFCBD5E1), unit * 0.065f, micPos)
+                drawCircle(ink, unit * 0.065f, micPos, style = Stroke(strokeW * 0.55f))
+                drawArc(Color(0xFFFFD84D), 0f, 180f, false, Offset(micPos.x - unit * 0.10f, h * 0.80f), Size(unit * 0.20f, unit * 0.06f), style = Stroke(strokeW * 0.55f))
+            }
+            BounzyMood.CHAMPION_TROPHY_HOIST -> {
+                val tTop = Offset(cx + unit * 0.30f, bodyTop - unit * 0.02f - abs(rawWave) * unit * 0.05f)
+                drawRoundRect(Color(0xFFFFD23F), Offset(tTop.x - unit * 0.085f, tTop.y), Size(unit * 0.17f, unit * 0.14f), CornerRadius(unit * 0.04f))
+                drawRoundRect(ink, Offset(tTop.x - unit * 0.085f, tTop.y), Size(unit * 0.17f, unit * 0.14f), CornerRadius(unit * 0.04f), style = Stroke(strokeW * 0.55f))
+                drawRect(Color(0xFFFFD23F), Offset(tTop.x - unit * 0.025f, tTop.y + unit * 0.14f), Size(unit * 0.05f, unit * 0.06f))
+                drawRect(ink, Offset(tTop.x - unit * 0.07f, tTop.y + unit * 0.19f), Size(unit * 0.14f, unit * 0.04f))
+            }
+            BounzyMood.MIDNIGHT_CITY_POP -> {
+                val bY = h * 0.83f
+                drawRect(Color(0xFF1E293B), Offset(cx - unit * 0.42f, bY - unit * 0.18f), Size(unit * 0.11f, unit * 0.18f))
+                drawRect(Color(0xFF334155), Offset(cx + unit * 0.30f, bY - unit * 0.24f), Size(unit * 0.12f, unit * 0.24f))
+                drawRect(Color(0xFFFFD84D), Offset(cx + unit * 0.33f, bY - unit * 0.19f), Size(unit * 0.025f, unit * 0.025f))
+                drawRect(Color(0xFF00E5FF), Offset(cx + unit * 0.37f, bY - unit * 0.13f), Size(unit * 0.025f, unit * 0.025f))
+                drawCircle(Color(0xFFFFF1A8), unit * 0.07f, Offset(cx - unit * 0.32f, bodyTop - unit * 0.08f))
+            }
+            BounzyMood.CHERRY_BLOSSOM_SWAY -> {
+                val drift = rawWave * unit * 0.08f
+                drawOval(Color(0xFFFFB7D5), Offset(cx - unit * 0.38f + drift, bodyTop + unit * 0.02f), Size(unit * 0.08f, unit * 0.045f))
+                drawOval(Color(0xFFFF9DE2), Offset(cx + unit * 0.30f - drift, bodyTop - unit * 0.04f), Size(unit * 0.075f, unit * 0.042f))
+                drawOval(Color(0xFFFFD1E6), Offset(cx + unit * 0.26f + drift, cy + unit * 0.16f), Size(unit * 0.07f, unit * 0.04f))
+            }
+            BounzyMood.CYBER_HOLOGRAM_DANCE -> {
+                val pulseRing = unit * (0.34f + abs(rawWave) * 0.06f)
+                drawCircle(Color(0x6600E5FF), pulseRing, Offset(cx, cy), style = Stroke(strokeW * 0.65f))
+                drawLine(Color(0x99CCFF00), Offset(cx - unit * 0.36f, cy + rawWave * unit * 0.18f), Offset(cx + unit * 0.36f, cy + rawWave * unit * 0.18f), strokeW * 0.55f)
+            }
+            BounzyMood.ACOUSTIC_CAMPFIRE_STRUM -> {
+                val fireBase = Offset(cx + unit * 0.30f, h * 0.80f)
+                drawCircle(Color(0xFFFF6B35), unit * (0.075f + abs(rawWave) * 0.02f), fireBase)
+                drawCircle(Color(0xFFFFD84D), unit * 0.042f, fireBase + Offset(0f, unit * 0.01f))
+                drawLine(Color(0xFF78350F), fireBase + Offset(-unit * 0.08f, unit * 0.06f), fireBase + Offset(unit * 0.08f, unit * 0.04f), strokeW * 0.7f, StrokeCap.Round)
+            }
+            BounzyMood.FESTIVAL_CONFETTI_CANNON -> {
+                val cols = listOf(Color(0xFFCCFF00), Color(0xFFFF4F9A), Color(0xFF7CD4FF), Color(0xFFFFD84D))
+                for (k in 0..7) {
+                    val ang = k * (PI / 4.0).toFloat() + rawWave * 0.25f
+                    val dist = unit * (0.32f + (k % 2) * 0.07f + abs(rawWave) * 0.05f)
+                    val px = cx + cos(ang) * dist
+                    val py = cy - unit * 0.08f + sin(ang) * dist * 0.72f
+                    drawRect(cols[k % cols.size], Offset(px, py), Size(unit * 0.055f, unit * 0.032f))
+                }
+            }
+            BounzyMood.BEATBOX_BOOMBOX -> {
+                val boxTL = Offset(cx + unit * 0.16f, h * 0.66f)
+                drawRoundRect(Color(0xFF1F2937), boxTL, Size(unit * 0.28f, unit * 0.17f), CornerRadius(unit * 0.03f))
+                drawRoundRect(ink, boxTL, Size(unit * 0.28f, unit * 0.17f), CornerRadius(unit * 0.03f), style = Stroke(strokeW * 0.55f))
+                val spR = unit * (0.042f + abs(rawWave) * 0.012f)
+                drawCircle(Color(0xFFCCFF00), spR, boxTL + Offset(unit * 0.07f, unit * 0.09f))
+                drawCircle(Color(0xFFFF4F9A), spR, boxTL + Offset(unit * 0.21f, unit * 0.09f))
+            }
+            BounzyMood.VINYL_RECORD_COLLECTOR -> {
+                val sleeve = Offset(cx - unit * 0.42f, cy + unit * 0.04f)
+                drawCircle(ink, unit * 0.095f, sleeve + Offset(unit * 0.13f, unit * 0.09f))
+                drawCircle(Color(0xFFFF4F9A), unit * 0.032f, sleeve + Offset(unit * 0.13f, unit * 0.09f))
+                drawRoundRect(Color(0xFFFFD84D), sleeve, Size(unit * 0.16f, unit * 0.16f), CornerRadius(unit * 0.02f))
+                drawRoundRect(ink, sleeve, Size(unit * 0.16f, unit * 0.16f), CornerRadius(unit * 0.02f), style = Stroke(strokeW * 0.55f))
+            }
             else -> Unit
         }
     }
@@ -1908,7 +2080,7 @@ fun InteractiveBounzyBuddy(
 }
 
 /**
- * Playful Neo-Brutalist Mascot Loading & Buffering View — replaces plain CircularProgressIndicator
+ * Playful Neo-Brutalist Mascot Loading & Buffering View | replaces plain CircularProgressIndicator
  * across streaming, search, artist catalog, lyrics, and buffering states
  */
 @Composable
@@ -2341,7 +2513,7 @@ object BounzeCoachMarkStore {
         ),
         BounzeCoachStep(
             title = "Quick Focus Sprint Presets",
-            description = "Pick 15m Sprint, 25m Classic, 50m Deep, or 90m Flow — Bounzy tracks your daily streak!",
+            description = "Pick 15m Sprint, 25m Classic, 50m Deep, or 90m Flow | Bounzy tracks your daily streak!",
             arrowDirection = CoachArrowDirection.DOWN_CENTER,
             badge = "DURATIONS",
             anchorId = "coach_dsp_focus_presets",
@@ -2470,7 +2642,7 @@ object BounzeCoachMarkStore {
         ),
         BounzeCoachStep(
             title = "Smart Shuffle & Autoplay",
-            description = "Shuffle your queue — and when Repeat One is off, BOUNZE! keeps streaming fresh related Official Audio nonstop!",
+            description = "Shuffle your queue | and when Repeat One is off, BOUNZE! keeps streaming fresh related Official Audio nonstop!",
             arrowDirection = CoachArrowDirection.DOWN_LEFT,
             badge = "SHUFFLE",
             anchorId = "coach_player_shuffle",
@@ -2543,7 +2715,7 @@ object BounzeCoachMarkStore {
     val songDetectorSteps = listOf(
         BounzeCoachStep(
             title = "Acoustic Song Detector Radar",
-            description = "Tap the radar to identify songs from your mic, live Radio, or Live TV — matched songs save straight into your Replay!",
+            description = "Tap the radar to identify songs from your mic, live Radio, or Live TV | matched songs save straight into your Replay!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "SONG RADAR",
             anchorId = "coach_radar_header",
@@ -2601,7 +2773,7 @@ object BounzeCoachMarkStore {
             "ANALYTICS" -> listOf(
                 BounzeCoachStep(
                     title = "Auto-Scheduled BOUNZE! Replay",
-                    description = "Weekly, Monthly, Quarterly & Yearly Replays pop up automatically on their release dates — each with its own Neo-Brutal theme!",
+                    description = "Weekly, Monthly, Quarterly & Yearly Replays pop up automatically on their release dates | each with its own Neo-Brutal theme!",
                     arrowDirection = CoachArrowDirection.UP_CENTER,
                     badge = "REPLAY",
                     anchorId = "coach_explore_sub_badge",
@@ -2654,7 +2826,7 @@ object BounzeCoachMarkStore {
     val settingsSteps = listOf(
         BounzeCoachStep(
             title = "Live Studio Controls & App Visualizers",
-            description = "Every toggle here runs live — try App-Wide Visualizers, Full-Face Mascot Icons, DSP Headroom, Shake-to-Shuffle & Gesture Controls!",
+            description = "Every toggle here runs live | try App-Wide Visualizers, Full-Face Mascot Icons, DSP Headroom, Shake-to-Shuffle & Gesture Controls!",
             arrowDirection = CoachArrowDirection.UP_CENTER,
             badge = "SETTINGS",
             anchorId = "coach_settings_header",
@@ -2684,7 +2856,7 @@ fun BounzeCoachMarkOverlay(
     val density = LocalDensity.current
 
     val effectiveNonce = replayNonce + BounzeCoachMarkStore.globalResetCounter.intValue
-    // Strictly show guide arrows only on first visit — never re-show on subsequent app startups
+    // Strictly show guide arrows only on first visit | never re-show on subsequent app startups
     if (effectiveNonce == 0 && BounzeCoachMarkStore.hasSeen(context, screenId)) return
 
     var dismissedKeys by remember(screenId, effectiveNonce) { mutableStateOf(emptySet<String>()) }
@@ -2704,7 +2876,7 @@ fun BounzeCoachMarkOverlay(
     if (!settled) return
 
     // Measure actual visible viewport FIRST so un-scrolled off-screen controls (like Bass/Treble knobs
-    // below the fold!) never trigger early — they appear automatically only once scrolled cleanly into view
+    // below the fold!) never trigger early | they appear automatically only once scrolled cleanly into view
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()

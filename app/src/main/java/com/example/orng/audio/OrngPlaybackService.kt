@@ -466,7 +466,7 @@ class OrngPlaybackService : MediaSessionService() {
         registerAudioRoutingReceiver()
         initWifiLock()
         AudioPcmTapBus.ensureRegistered()
-        SmartwatchDisplayBridge.initialize(applicationContext) {
+        if (false) SmartwatchDisplayBridge.initialize(applicationContext) {
             serviceScope.launch {
                 pushArtworkToSessionAndNotification()
                 pushWatchLiveUpdate(forceImmediate = true)
@@ -1103,7 +1103,7 @@ class OrngPlaybackService : MediaSessionService() {
             SmartwatchLiveLyricBus.snapshot.collectLatest { snap ->
                 if (!::player.isInitialized || !::sessionPlayer.isInitialized) return@collectLatest
                 if (player.mediaItemCount == 0 || !player.isPlaying) return@collectLatest
-                if (!SmartwatchDisplayBridge.shouldApplyLiveBridge()) return@collectLatest
+                return@collectLatest
                 if (SmartwatchDisplayBridge.config.value.displayMode != WatchDisplayMode.LIVE_LYRICS_SYNC) return@collectLatest
                 if (snap.currentLine.isBlank()) return@collectLatest
                 pushWatchLiveUpdate(forceImmediate = false)

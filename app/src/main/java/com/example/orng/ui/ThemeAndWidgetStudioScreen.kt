@@ -1590,7 +1590,7 @@ private fun pinAndroidGlanceWidget(
     }
     val manager = AppWidgetManager.getInstance(context)
     if (!manager.isRequestPinAppWidgetSupported) {
-        onToast("Launcher pinning unavailable — add widget from your Android widget drawer")
+        onToast("Launcher pinning unavailable | add widget from your Android widget drawer")
         return
     }
     val receiverClass = when (widgetType) {

@@ -466,7 +466,7 @@ object OfflineMediaDownloader {
         cancelledKeys.remove(taskKey)
 
         if (getAvailableStorageBytes(context) < MIN_FREE_SPACE_BYTES) {
-            return@withContext Result.failure(IllegalStateException("Low storage space — free at least 48 MB to download"))
+            return@withContext Result.failure(IllegalStateException("Low storage space | free at least 48 MB to download"))
         }
 
         fun updateTask(
@@ -594,7 +594,7 @@ object OfflineMediaDownloader {
                 }
 
                 val resolved = resolvedPrimary
-                    ?: return@withPermit Result.failure(IllegalStateException("Stream resolver busy — try again in a moment"))
+                    ?: return@withPermit Result.failure(IllegalStateException("Stream resolver busy | try again in a moment"))
                 val activeUserAgent = resolved.userAgent.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA }
 
                 // 4. Download official square cover art (strictly honoring explicit chosen album cover first!)
@@ -821,7 +821,7 @@ object OfflineMediaDownloader {
                         val directUrl = muxedFallback?.videoUrl
                         val ua = muxedFallback?.userAgent ?: activeUserAgent
                         if (directUrl.isNullOrBlank()) {
-                            return@withPermit Result.failure(IllegalStateException("No downloadable video stream was available — tap Retry"))
+                            return@withPermit Result.failure(IllegalStateException("No downloadable video stream was available | tap Retry"))
                         }
                         ext = if (isWebmUrl(directUrl)) "webm" else "mp4"
                         val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
@@ -857,7 +857,7 @@ object OfflineMediaDownloader {
                     for (audioPass in 1..2) {
                         val audioUrl = pickDirectAudioUrl(audioResolved)
                         if (audioUrl.isNullOrBlank()) {
-                            lastAudioErr = IllegalStateException("No downloadable audio stream available — tap Retry")
+                            lastAudioErr = IllegalStateException("No downloadable audio stream available | tap Retry")
                         } else {
                             val audioIsWebm = isWebmUrl(audioUrl)
                             ext = if (audioIsWebm) "webm" else "m4a"
@@ -917,7 +917,7 @@ object OfflineMediaDownloader {
                         }
                     }
                     if (!audioSaved) {
-                        return@withPermit Result.failure(lastAudioErr ?: IllegalStateException("Audio download failed — tap Retry"))
+                        return@withPermit Result.failure(lastAudioErr ?: IllegalStateException("Audio download failed | tap Retry"))
                     }
                 }
 

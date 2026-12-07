@@ -1188,7 +1188,7 @@ fun NativeStreamTheaterOverlay(
                             maxLines = 1
                         )
                         Text(
-                            text = "$displayTitle — $displayArtist",
+                            text = "$displayTitle | $displayArtist",
                             style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
                             color = Color.White,
                             maxLines = 1,
@@ -1483,7 +1483,7 @@ fun NativeLiveRadioConsole(
                     )
 
                     Text(
-                        text = icy?.let { "NOW AIRING: ${it.artist} — ${it.title}" }
+                        text = icy?.let { "NOW AIRING: ${it.artist} | ${it.title}" }
                             ?: activeStation?.let { "${it.genre.uppercase()} · ${it.country} · ${it.bitrateKbps} kbps" }
                             ?: "Global FM stations + live ICY track detection",
                         style = MaterialTheme.typography.labelSmall.copy(

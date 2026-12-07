@@ -280,7 +280,7 @@ fun SimonBeatsGame(
         showingSequence = true
         val speedBoost = (1f - (round - 1) * 0.045f).coerceAtLeast(0.55f)
         val stepBeatMs = (baseBeatMs * speedBoost).toLong().coerceAtLeast(180L)
-        statusText = if (round >= 6) "FEVER ROUND $round — WATCH FAST!" else "WATCH ROUND $round..."
+        statusText = if (round >= 6) "FEVER ROUND $round | WATCH FAST!" else "WATCH ROUND $round..."
         roundJob = scope.launch {
             delay(360L)
             for (pad in sequence) {

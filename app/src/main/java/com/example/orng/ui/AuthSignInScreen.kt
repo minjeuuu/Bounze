@@ -267,7 +267,7 @@ fun AuthSignInDialog(
                     modifier = Modifier
                         .fillMaxSize()
                 ) {
-                    // Clean Zero-Crop Header — no exposed backend config or API keys
+                    // Clean Zero-Crop Header | no exposed backend config or API keys
                     BrutalModalTopHeader(
                         title = if (account.isSignedIn) "BOUNZE! ACCOUNT" else "BOUNZE! SIGN IN",
                         subtitle = if (account.isSignedIn) {
@@ -605,7 +605,7 @@ fun AuthSignInDialog(
                                             text = if (cloudConfigured) {
                                                 "Sign in with Google, Email & Password, or a 1-tap Magic Link."
                                             } else {
-                                                "Sign in with Google, Email, or Local Profile — works offline & online!"
+                                                "Sign in with Google, Email, or Local Profile | works offline & online!"
                                             },
                                             style = MaterialTheme.typography.labelSmall,
                                             color = Color.White.copy(alpha = 0.88f)
@@ -800,7 +800,7 @@ fun AuthSignInDialog(
                                                     val labelText = when (score) {
                                                         4 -> "STRONG PASSWORD"
                                                         3 -> "GOOD PASSWORD"
-                                                        2 -> "FAIR — ADD NUMBER OR SYMBOL"
+                                                        2 -> "FAIR | ADD NUMBER OR SYMBOL"
                                                         else -> "MINIMUM 6 CHARACTERS"
                                                     }
                                                     Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -1184,7 +1184,7 @@ private object BounzeEmailAuthEngine {
             GoogleAuthManager.httpClient.newCall(req).execute().use { resp ->
                 val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    val msg = extractCloudError(raw, "Sign up failed — please check your details")
+                    val msg = extractCloudError(raw, "Sign up failed | please check your details")
                     throw IllegalStateException(msg)
                 }
                 val root = JSONObject(raw)

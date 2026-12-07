@@ -721,7 +721,7 @@ fun SearchTabScreen(
         }
         view.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP)
         isVoiceListening = true
-        statusBanner = "LISTENING — SAY A SONG, ARTIST OR LYRIC..."
+        statusBanner = "LISTENING | SAY A SONG, ARTIST OR LYRIC..."
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {}
             override fun onBeginningOfSpeech() {}
@@ -734,7 +734,7 @@ fun SearchTabScreen(
                 statusBanner = if (error == SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS) {
                     "GRANT MICROPHONE PERMISSION FOR VOICE SEARCH"
                 } else {
-                    "NO SPEECH DETECTED — TAP MIC TO TRY AGAIN"
+                    "NO SPEECH DETECTED | TAP MIC TO TRY AGAIN"
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {

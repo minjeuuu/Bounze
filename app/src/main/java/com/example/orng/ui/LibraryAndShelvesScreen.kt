@@ -220,7 +220,7 @@ enum class LibraryFilterTab(val label: String) {
 
 /**
  * Independent Per-Screen Pinch-to-Zoom Contexts:
- * Pinching inside Tracks only changes that track screen's layout—never flattening Albums,
+ * Pinching inside Tracks only changes that track screen's layout - never flattening Albums,
  * Artists, Folders, Genres/Years, Categories, or Collector Shelves.
  */
 enum class LibraryZoomContext(
@@ -2886,7 +2886,7 @@ fun LibraryAndShelvesScreen(
                             item {
                                 OrngCard(containerColor = Color(0xFFCCFF00)) {
                                     Text(
-                                        text = "Your offline library is spotless — zero duplicates and every track has cover art & tags!",
+                                        text = "Your offline library is spotless | zero duplicates and every track has cover art & tags!",
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                         color = Color(0xFF111111),
                                         modifier = Modifier.padding(16.dp)
@@ -2995,7 +2995,7 @@ fun LibraryAndShelvesScreen(
                         }
                         if (playlists.isEmpty()) {
                             item {
-                                Text("No playlists yet — create a new mix above!", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
+                                Text("No playlists yet | create a new mix above!", style = MaterialTheme.typography.bodyMedium, color = tokens.palette.inkMuted)
                             }
                         } else {
                             items((playlists).distinctBy { "pick_pl_${it.id}" }, key = { "pick_pl_${it.id}" }) { pl ->
@@ -3206,14 +3206,14 @@ private fun LibrarySongDetectorModal(
 
     fun startListening() {
         val sr = speechRecognizer ?: run {
-            statusLabel = "Speech recognizer unavailable — type a lyric below"
+            statusLabel = "Speech recognizer unavailable | type a lyric below"
             return
         }
         isListening = true
         statusLabel = "LISTENING TO VOCALS / MUSIC..."
         sr.setRecognitionListener(object : RecognitionListener {
             override fun onReadyForSpeech(params: Bundle?) {
-                statusLabel = "MIC ARMED — SING OR HOLD NEAR SPEAKER..."
+                statusLabel = "MIC ARMED | SING OR HOLD NEAR SPEAKER..."
             }
             override fun onBeginningOfSpeech() {
                 statusLabel = "CAPTURING VOCALS..."
@@ -3227,8 +3227,8 @@ private fun LibrarySongDetectorModal(
                 isListening = false
                 statusLabel = when (error) {
                     SpeechRecognizer.ERROR_INSUFFICIENT_PERMISSIONS -> "Grant microphone permission to detect songs"
-                    SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals heard — tap Listen to retry"
-                    else -> "Listening interrupted — tap Listen or type lyrics below"
+                    SpeechRecognizer.ERROR_NO_MATCH -> "No clear vocals heard | tap Listen to retry"
+                    else -> "Listening interrupted | tap Listen or type lyrics below"
                 }
             }
             override fun onPartialResults(partialResults: Bundle?) {
@@ -3245,7 +3245,7 @@ private fun LibrarySongDetectorModal(
                     heardPhrase = spoken
                     statusLabel = "DETECTED: \"$spoken\""
                 } else {
-                    statusLabel = "Could not transcribe — try closer to speaker"
+                    statusLabel = "Could not transcribe | try closer to speaker"
                 }
             }
         })
@@ -6225,4 +6225,16 @@ private fun VinylFlipDeck3D(
             }
         }
     }
+}
+
+
+enum class AlbumTrackSortOption(val label: String) {
+    TRACK_NUMBER("Track #"),
+    TITLE_AZ("Title A-Z"),
+    DURATION("Duration"),
+    MOST_PLAYED("Most Played"),
+    DATE_ADDED("Date Added"),
+    REVERSE("Reverse Order");
+
+    fun next(): AlbumTrackSortOption = entries[(ordinal + 1) % entries.size]
 }

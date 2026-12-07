@@ -105,7 +105,7 @@ object OfficialVideoFilter {
         val ch = item.artist.trim().lowercase(Locale.US)
         return ch.endsWith("- topic") ||
             ch.endsWith("– topic") ||
-            ch.endsWith("— topic") ||
+            ch.endsWith(" -  topic") ||
             ch.contains(" - topic")
     }
 
@@ -125,7 +125,7 @@ object OfficialVideoFilter {
         if (ch.isBlank()) return false
         val art = norm(
             expectedArtist.replace(
-                Regex("""\s*[-–—]\s*Topic$""", RegexOption.IGNORE_CASE),
+                Regex("""\s*[-– - ]\s*Topic$""", RegexOption.IGNORE_CASE),
                 ""
             )
         )
@@ -419,7 +419,7 @@ object OfficialVideoFilter {
 
     /**
      * Ultra-strict filter for Album View in Artist Catalog:
-     * Shows only genuine Official Music Videos — strictly excludes ALL unofficial uploads,
+     * Shows only genuine Official Music Videos | strictly excludes ALL unofficial uploads,
      * ALL live/performance/stage/choreography videos, and ALL visualizers/lyric videos
      */
     fun filterStrictAlbumOfficialMusicVideosOnly(

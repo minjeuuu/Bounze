@@ -193,6 +193,17 @@ object BounzeOnlineService {
      * public broadcasters, categories, and countries.
      */
     private val globalIptvPlaylistSources = listOf(
+        "PLUTO-US" to "https://raw.githubusercontent.com/BuddyChewChew/iptv/main/pluto_us.m3u",
+        "PLEX-LIVE" to "https://raw.githubusercontent.com/BuddyChewChew/iptv/main/plex.m3u",
+        "SAMSUNG-PLUS" to "https://raw.githubusercontent.com/BuddyChewChew/iptv/main/samsungtvplus.m3u",
+        "STIRR-TV" to "https://raw.githubusercontent.com/BuddyChewChew/iptv/main/stirr.m3u",
+        "DISTRO-TV" to "https://raw.githubusercontent.com/iptv-org/iptv/master/streams/us_distro.m3u",
+        "PH-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/ph.m3u",
+        "JP-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/jp.m3u",
+        "KR-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/countries/kr.m3u",
+        "MUSIC-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/music.m3u",
+        "MOVIES-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/movies.m3u",
+        "NEWS-TV-MIRROR" to "https://cdn.jsdelivr.net/gh/iptv-org/iptv@gh-pages/categories/news.m3u",
         "IPTV-ORG" to "https://iptv-org.github.io/iptv/index.m3u",
         "FREE-TV" to "https://raw.githubusercontent.com/Free-TV/IPTV/master/playlist.m3u8",
         "FREE-TV" to "https://cdn.jsdelivr.net/gh/Free-TV/IPTV@master/playlist.m3u8",
@@ -2138,7 +2149,7 @@ object BounzeOnlineService {
                 }
                 if (rawTitle.isBlank()) return@withContext null
 
-                val parts = rawTitle.split(" - ", " — ", " – ", " | ", limit = 2)
+                val parts = rawTitle.split(" - ", " | ", " – ", " | ", limit = 2)
                 val artist = if (parts.size == 2) parts[0].trim() else stationName.ifBlank { "Live Broadcast" }
                 val title = if (parts.size == 2) parts[1].trim() else rawTitle
 

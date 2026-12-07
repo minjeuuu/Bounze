@@ -72,7 +72,7 @@ data class BounzeDropState(
 )
 
 /**
- * BOUNZE! FAST THROW ENGINE — AirDrop/Bump-style LAN Track + Full Tags + Art + Synced LRC Thrower
+ * BOUNZE! FAST THROW ENGINE | AirDrop/Bump-style LAN Track + Full Tags + Art + Synced LRC Thrower
  *
  * Uses UDP Broadcast Beacon (`port 49188`) for zero-setup peer discovery on Wi-Fi / Hotspot
  * plus a zero-overhead raw binary TCP stream (`magic "BNZD"` + JSON metadata + Cover JPEG +
@@ -678,7 +678,7 @@ object BounzeFastThrowEngine {
                 _state.value = _state.value.copy(
                     transferProgress = (0.25f + frac * 0.68f).coerceIn(0.25f, 0.94f)
                 )
-            } ?: error("Relay busy — check internet connection and try again.")
+            } ?: error("Relay busy | check internet connection and try again.")
 
             val code = generateCloudDropCode()
             val topic = cloudDropTopic(code)

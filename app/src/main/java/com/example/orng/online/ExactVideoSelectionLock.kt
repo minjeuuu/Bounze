@@ -4,7 +4,7 @@ import java.util.Collections
 import java.util.LinkedHashMap
 
 /**
- * Tracks videoIds explicitly chosen by the user (official or unofficial — covers,
+ * Tracks videoIds explicitly chosen by the user (official or unofficial | covers,
  * fan uploads, live performances, lyric videos, remixes) in an LRU-bounded thread-safe
  * registry so official-MV / Topic routers and queue transitions never overwrite an
  * intentional video pick or lose its video-origin metadata.

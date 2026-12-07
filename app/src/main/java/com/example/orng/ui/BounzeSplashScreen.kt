@@ -300,6 +300,11 @@ fun BounzeSplashScreen(
             contentAlignment = Alignment.Center
         ) {
             // Architectural Neo-Brutalist poster backdrop: clean registration frame + calm turntable ring
+            NeoBrutalReactiveArtOverlay(
+                beatPulse = breathPhase,
+                phaseRad = vinylSpin * 0.01745f,
+                modifier = Modifier.fillMaxSize()
+            )
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val cx = size.width * 0.5f
                 val cy = size.height * 0.44f

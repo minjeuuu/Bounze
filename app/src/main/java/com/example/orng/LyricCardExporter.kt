@@ -531,4 +531,45 @@ internal object LyricCardExporter {
         canvas.restore()
         return top + layout.height
     }
+
+
+    fun shareBitmapToInstagramStory(
+        context: android.content.Context,
+        bitmap: android.graphics.Bitmap,
+        topHex: String = "#FFF6E5",
+        bottomHex: String = "#CCFF00"
+    ) {
+        val dir = java.io.File(context.cacheDir, "lyric_cards").apply { mkdirs() }
+        val file = java.io.File(dir, "lyric_story_${System.currentTimeMillis()}.png")
+        java.io.FileOutputStream(file).use { out ->
+            bitmap.compress(android.graphics.Bitmap.CompressFormat.PNG, 100, out)
+        }
+        val uri = androidx.core.content.FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            file
+        )
+        val igIntent = android.content.Intent("com.instagram.share.ADD_TO_STORY").apply {
+            setDataAndType(uri, "image/png")
+            addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            putExtra("top_background_color", topHex)
+            putExtra("bottom_background_color", bottomHex)
+        }
+        if (context.packageManager.resolveActivity(igIntent, 0) != null) {
+            context.grantUriPermission(
+                "com.instagram.android",
+                uri,
+                android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION
+            )
+            context.startActivity(igIntent)
+        } else {
+            val shareIntent = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                type = "image/png"
+                putExtra(android.content.Intent.EXTRA_STREAM, uri)
+                addFlags(android.content.Intent.FLAG_GRANT_READ_URI_PERMISSION)
+            }
+            context.startActivity(android.content.Intent.createChooser(shareIntent, "Share Lyric Card"))
+        }
+    }
+
 }

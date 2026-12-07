@@ -238,7 +238,7 @@ fun ListeningAnalyticsDashboard(
         ),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // 0. Auto-Scheduled Date-Driven BOUNZE! Replay Launcher Card
+        if (false) {
         item {
             Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
                 Box(
@@ -313,6 +313,8 @@ fun ListeningAnalyticsDashboard(
                     }
                 }
             }
+        }
+
         }
 
         // 1. Hero Sound DNA & Range Switcher

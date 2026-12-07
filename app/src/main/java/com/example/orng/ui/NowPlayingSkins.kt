@@ -1131,7 +1131,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
     albumVinylColor: Color,
     labelRingColor: Color
 ) {
-    // Pure Jet-Black (#07080B) OR Pure Album-Cover Color — zero outer outline or gray side ring
+    // Pure Jet-Black (#07080B) OR Pure Album-Cover Color | zero outer outline or gray side ring
     val baseBody = if (useAlbumColor) albumVinylColor else Color(0xFF07080B)
     val outerShade = if (useAlbumColor) {
         Color(
@@ -1203,7 +1203,7 @@ private fun androidx.compose.ui.graphics.drawscope.DrawScope.drawStudioVinylDisc
     // 3. Smooth dead-wax run-out band around center label
     drawCircle(deadWaxColor, radius = radius * 0.435f, center = center)
 
-    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy lacquer light — never spins!)
+    // 4. STATIONARY 2-LOBE DIAGONAL STUDIO LIGHT SHEEN (Authentic glossy lacquer light | never spins!)
     drawCircle(
         brush = Brush.sweepGradient(
             0.00f to Color.Transparent,
@@ -3109,28 +3109,28 @@ private fun BookSpreadSkin(
                     ) {
                         OrngPillBadge(text = "CREDITS & SPEC", bgColor = Color(0xFF7CD4FF), contentColor = Color(0xFF111111), useMono = true)
                         Text(
-                            text = "ARTIST: ${credits?.albumArtist?.ifBlank { track?.artist } ?: "—"}",
+                            text = "ARTIST: ${credits?.albumArtist?.ifBlank { track?.artist } ?: " - "}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                             color = ink,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "COMP: ${credits?.composer?.ifBlank { "—" } ?: "—"}",
+                            text = "COMP: ${credits?.composer?.ifBlank { " - " } ?: " - "}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "PROD: ${credits?.producer?.ifBlank { "Studio Master" } ?: "—"}",
+                            text = "PROD: ${credits?.producer?.ifBlank { "Studio Master" } ?: " - "}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "LABEL: ${credits?.distributor?.ifBlank { "Independent" } ?: "—"}",
+                            text = "LABEL: ${credits?.distributor?.ifBlank { "Independent" } ?: " - "}",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                             color = tokens.palette.inkMuted,
                             maxLines = 1,
@@ -3170,7 +3170,7 @@ private fun BookSpreadSkin(
                         Text(
                             text = activeLyricLine.ifBlank {
                                 credits?.userNotes?.ifBlank {
-                                    "\"${track?.title ?: "Edition"}\" — ${track?.genre?.ifBlank { "Hi-Res" } ?: "Hi-Res"} collector pressing."
+                                    "\"${track?.title ?: "Edition"}\" | ${track?.genre?.ifBlank { "Hi-Res" } ?: "Hi-Res"} collector pressing."
                                 } ?: "Tap any track to view its collector booklet."
                             },
                             style = MaterialTheme.typography.bodySmall.copy(

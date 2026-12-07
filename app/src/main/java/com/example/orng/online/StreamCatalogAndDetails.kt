@@ -111,7 +111,7 @@ import java.util.concurrent.TimeUnit
 
 /**
  * Global live Now Playing bridge so users inside full-screen Artist Profile or Album View
- * can control playback or jump straight to Now Playing with 1 tap — no pressing Back needed!
+ * can control playback or jump straight to Now Playing with 1 tap | no pressing Back needed!
  */
 data class CatalogMiniPlayerSnapshot(
     val title: String = "",
@@ -3383,7 +3383,7 @@ fun StreamArtistDetailScreen(
                 items = data?.musicVideos.orEmpty(),
                 expectedArtist = resolvedArtist.name
             )
-            official.ifEmpty { data?.musicVideos.orEmpty() }
+            official
         }
         val related = data?.relatedArtists.orEmpty()
         val bioText = data?.description.orEmpty().trim()

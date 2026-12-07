@@ -789,7 +789,7 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
-                                        // 14 Studio Karaoke Presets (wrapping Neo-Brutalist grid — ZERO left-right scroll)
+                                        // 14 Studio Karaoke Presets (wrapping Neo-Brutalist grid | ZERO left-right scroll)
                                         Text(
                                             "Studio Karaoke Presets (14)",
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
@@ -2149,7 +2149,7 @@ private fun EqPresetManagerOverlay(
                         item {
                             OrngCard(containerColor = tokens.palette.surface) {
                                 Text(
-                                    text = "No custom profiles saved yet — dial your 10-band sliders and hit SAVE above.",
+                                    text = "No custom profiles saved yet | dial your 10-band sliders and hit SAVE above.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.palette.inkMuted,
                                     modifier = Modifier.padding(14.dp)
@@ -2654,7 +2654,7 @@ fun OrngWrappedCard(tracks: List<TrackEntity>, events: List<ListeningEventEntity
                     }
                 }
                 if (topTracks.isEmpty()) {
-                    Text("No plays recorded yet — import music or tune Web Radio to start.", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
+                    Text("No plays recorded yet | import music or tune Web Radio to start.", style = MaterialTheme.typography.bodySmall, color = tokens.palette.inkMuted)
                 } else {
                     topTracks.forEachIndexed { idx, t ->
                         Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {

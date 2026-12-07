@@ -5,123 +5,140 @@ import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
 import okhttp3.Request
+import okhttp3.RequestBody.Companion.asRequestBody
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.io.File
-import java.util.UUID
+import java.io.FileOutputStream
+import java.security.SecureRandom
 import java.util.concurrent.TimeUnit
 
-/**
- * Cross-Network Relay Bridge for Bounze Party & Bounze It:
- *  - Allows ANY friend on mobile data, different Wi-Fi, or across the globe to join a
- *    Bounze Party room using a 6-char room code — zero LAN/IP limitation!
- *  - Generates clean shareable invite links (https://bounze.app/party/XXXXXX) — NEVER raw IP addresses!
- *  - Supports cross-network Bounze It file drops via encrypted relay upload links (replaces Quick Share).
- */
+data class CloudRelayDropResult(
+    val code: String,
+    val shareUrl: String,
+    val fileName: String,
+    val byteSize: Long
+)
+
 object BounzeCloudRelayBridge {
 
+    private const val RELAY_BASE = "https://ntfy.sh"
+    private const val FILE_DROP_BASE = "https://transfer.sh"
+    private const val PUBLIC_WEB_BASE = "https://bounze.app"
+    private val codeChars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
+    private val rng = SecureRandom()
+
     private val client = OkHttpClient.Builder()
-        .connectTimeout(12, TimeUnit.SECONDS)
-        .readTimeout(25, TimeUnit.SECONDS)
+        .connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(35, TimeUnit.SECONDS)
         .writeTimeout(45, TimeUnit.SECONDS)
         .build()
 
-    private const val RELAY_SYNC_BASE = "https://ntfy.sh"
-    private const val FILE_DROP_BASE = "https://transfer.sh"
-
-    fun generateRoomCode(): String {
-        val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
-        return (1..6).map { alphabet.random() }.joinToString("")
+    fun generateCleanRoomCode(length: Int = 6): String = buildString(length) {
+        repeat(length) { append(codeChars[rng.nextInt(codeChars.length)]) }
     }
 
-    fun buildCleanPartySharePayload(roomCode: String, hostName: String, trackTitle: String): String {
-        val cleanCode = roomCode.uppercase().filter { it.isLetterOrDigit() }.take(8)
-        val deepLink = "https://bounze.app/party/$cleanCode"
-        val nowSpinning = if (trackTitle.isNotBlank()) " • Now spinning: $trackTitle" else ""
-        return "Join ${hostName.ifBlank { "my" }}\'s BOUNZE PARTY! Room Code: $cleanCode$nowSpinning\n$deepLink"
+    fun buildPublicPartyInviteUrl(roomCode: String): String {
+        val clean = roomCode.uppercase().filter { it.isLetterOrDigit() }.take(8)
+        return "$PUBLIC_WEB_BASE/party/$clean"
     }
 
-    suspend fun publishPartyState(
-        roomCode: String,
-        trackTitle: String,
-        trackArtist: String,
-        videoId: String,
-        positionMs: Long,
-        isPlaying: Boolean
-    ): Boolean = withContext(Dispatchers.IO) {
+    fun buildCleanPartyShareText(roomCode: String, trackTitle: String? = null): String {
+        val clean = roomCode.uppercase().filter { it.isLetterOrDigit() }.take(8)
+        val url = buildPublicPartyInviteUrl(clean)
+        val nowPart = trackTitle?.takeIf { it.isNotBlank() }?.let { " | Playing: $it" }.orEmpty()
+        return "Join my listening room$nowPart\nRoom Code: $clean\nLink: $url"
+    }
+
+    suspend fun publishPartyState(roomCode: String, payload: JSONObject): Boolean = withContext(Dispatchers.IO) {
+        val topic = "bz_party_${roomCode.uppercase().filter { it.isLetterOrDigit() }}"
         runCatching {
-            val topic = "bounze_party_${roomCode.lowercase()}"
-            val payload = JSONObject().apply {
-                put("v", 2)
-                put("room", roomCode.uppercase())
-                put("title", trackTitle)
-                put("artist", trackArtist)
-                put("videoId", videoId)
-                put("positionMs", positionMs)
-                put("isPlaying", isPlaying)
-                put("sentAt", System.currentTimeMillis())
-            }.toString()
             val req = Request.Builder()
-                .url("$RELAY_SYNC_BASE/$topic")
-                .post(payload.toRequestBody("application/json".toMediaType()))
+                .url("$RELAY_BASE/$topic")
+                .post(payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
                 .build()
             client.newCall(req).execute().use { it.isSuccessful }
         }.getOrDefault(false)
     }
 
-    suspend fun fetchLatestPartyState(roomCode: String): JSONObject? = withContext(Dispatchers.IO) {
+    suspend fun pollLatestPartyState(roomCode: String): JSONObject? = withContext(Dispatchers.IO) {
+        val topic = "bz_party_${roomCode.uppercase().filter { it.isLetterOrDigit() }}"
         runCatching {
-            val topic = "bounze_party_${roomCode.lowercase()}"
             val req = Request.Builder()
-                .url("$RELAY_SYNC_BASE/$topic/json?poll=1&since=10m")
+                .url("$RELAY_BASE/$topic/json?poll=1&since=90s")
                 .get()
                 .build()
             client.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@runCatching null
                 val lines = resp.body?.string().orEmpty().lines().filter { it.isNotBlank() }
-                val latest = lines.lastOrNull() ?: return@runCatching null
-                val envelope = JSONObject(latest)
-                val msg = envelope.optString("message")
+                val last = lines.lastOrNull() ?: return@runCatching null
+                val env = JSONObject(last)
+                val msg = env.optString("message")
                 if (msg.startsWith("{")) JSONObject(msg) else null
             }
         }.getOrNull()
     }
 
-    /**
-     * Cross-network Bounze It file drop: uploads the audio/media file to a temporary
-     * direct-download relay and publishes the claim code so any remote receiver can pull it.
-     */
-    suspend fun sendFileAnywhere(
-        file: File,
-        dropCode: String = generateRoomCode()
-    ): Result<Pair<String, String>> = withContext(Dispatchers.IO) {
+    suspend fun uploadFileOverInternet(file: File): Result<CloudRelayDropResult> = withContext(Dispatchers.IO) {
         runCatching {
+            val dropCode = generateCleanRoomCode(6)
             val safeName = file.name.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val uniquePrefix = UUID.randomUUID().toString().take(8)
-            val uploadReq = Request.Builder()
-                .url("$FILE_DROP_BASE/${uniquePrefix}_$safeName")
-                .put(file.readBytes().toRequestBody("application/octet-stream".toMediaType()))
+            val req = Request.Builder()
+                .url("$FILE_DROP_BASE/$safeName")
+                .header("Max-Downloads", "5")
                 .header("Max-Days", "1")
+                .put(file.asRequestBody("application/octet-stream".toMediaType()))
                 .build()
-            val downloadUrl = client.newCall(uploadReq).execute().use { resp ->
-                if (!resp.isSuccessful) error("Relay upload failed (${resp.code})")
+            val uploadedUrl = client.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) error("Upload failed (HTTP ${resp.code})")
                 resp.body?.string()?.trim().orEmpty()
             }
-            if (!downloadUrl.startsWith("http")) error("Invalid relay link")
-            // Publish code -> URL pointer for instant 6-char Bounze It receive
-            val topic = "bounze_drop_${dropCode.lowercase()}"
+            if (uploadedUrl.isBlank()) error("Empty transfer response")
+
             val meta = JSONObject().apply {
-                put("fileName", file.name)
-                put("sizeBytes", file.length())
-                put("url", downloadUrl)
-            }.toString()
-            client.newCall(
-                Request.Builder()
-                    .url("$RELAY_SYNC_BASE/$topic")
-                    .post(meta.toRequestBody("application/json".toMediaType()))
-                    .build()
-            ).execute().close()
-            dropCode to downloadUrl
+                put("url", uploadedUrl)
+                put("name", file.name)
+                put("size", file.length())
+            }
+            val topicReq = Request.Builder()
+                .url("$RELAY_BASE/bz_drop_$dropCode")
+                .post(meta.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+                .build()
+            client.newCall(topicReq).execute().close()
+
+            CloudRelayDropResult(
+                code = dropCode,
+                shareUrl = "$PUBLIC_WEB_BASE/drop/$dropCode",
+                fileName = file.name,
+                byteSize = file.length()
+            )
+        }
+    }
+
+    suspend fun downloadFileByCode(dropCode: String, destDir: File): Result<File> = withContext(Dispatchers.IO) {
+        runCatching {
+            val clean = dropCode.uppercase().filter { it.isLetterOrDigit() }
+            val metaReq = Request.Builder()
+                .url("$RELAY_BASE/bz_drop_$clean/json?poll=1&since=24h")
+                .get()
+                .build()
+            val metaJson = client.newCall(metaReq).execute().use { resp ->
+                val line = resp.body?.string().orEmpty().lines().lastOrNull { it.isNotBlank() }
+                    ?: error("Transfer code not found or expired")
+                JSONObject(JSONObject(line).getString("message"))
+            }
+            val dlUrl = metaJson.getString("url")
+            val name = metaJson.optString("name", "track_$clean.flac")
+            if (!destDir.exists()) destDir.mkdirs()
+            val outFile = File(destDir, name)
+            val dlReq = Request.Builder().url(dlUrl).get().build()
+            client.newCall(dlReq).execute().use { resp ->
+                if (!resp.isSuccessful) error("Download failed (HTTP ${resp.code})")
+                resp.body?.byteStream()?.use { input ->
+                    FileOutputStream(outFile).use { output -> input.copyTo(output) }
+                } ?: error("Empty file stream")
+            }
+            outFile
         }
     }
 }

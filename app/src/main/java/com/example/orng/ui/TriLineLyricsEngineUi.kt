@@ -1099,7 +1099,7 @@ fun TriLineLyricRowCard(
                 }
             }
 
-            // LINE 1 — Voice-Synced Syllable/Word Karaoke (when active) or Crisp Display Text
+            // LINE 1 | Voice-Synced Syllable/Word Karaoke (when active) or Crisp Display Text
             if (isActive && voiceSyncEnabled && activePlan != null && vocalSnapshot != null && syncGranularity != VoiceSyncGranularity.LINE) {
                 VoiceSyncedSyllableLine(
                     plan = activePlan,
@@ -1128,7 +1128,7 @@ fun TriLineLyricRowCard(
                 )
             }
 
-            // LINE 2 — Pronunciation / Restored Native Script / Baybayin
+            // LINE 2 | Pronunciation / Restored Native Script / Baybayin
             if (showLine2 && item.hasLine2) {
                 Row(
                     verticalAlignment = Alignment.Top,
@@ -1167,7 +1167,7 @@ fun TriLineLyricRowCard(
                 }
             }
 
-            // LINE 3 — Complete English / Target Translation
+            // LINE 3 | Complete English / Target Translation
             if (showLine3 && item.hasLine3) {
                 Row(
                     verticalAlignment = Alignment.Top,
@@ -1510,7 +1510,7 @@ fun RadioTriLineLyricsCard(
                             maxLines = 1
                         )
                         Text(
-                            text = if (songTitle.isNotBlank()) "$songTitle — $songArtist" else stationName,
+                            text = if (songTitle.isNotBlank()) "$songTitle | $songArtist" else stationName,
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.85f),
                             maxLines = 1,

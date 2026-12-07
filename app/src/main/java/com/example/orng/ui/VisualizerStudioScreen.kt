@@ -446,7 +446,7 @@ fun VisualizerTunerSheetContent(
             }
         }
 
-        // All 26 Neo-Brutalist Geometries — 100% Free & Unlocked
+        // All 26 Neo-Brutalist Geometries | 100% Free & Unlocked
         item {
             Text(
                 "GEOMETRY ENGINE (${VisualizerRegistry.geometries.size} BRUTAL)",
@@ -1084,7 +1084,7 @@ fun PowerampFullScreenVisualizerDialog(
                             .size(50.dp)
                     )
 
-                    // Bottom Transport & Preset Bar — compact 48dp square buttons + single-line PAUSE/PLAY pill
+                    // Bottom Transport & Preset Bar | compact 48dp square buttons + single-line PAUSE/PLAY pill
                     Row(
                         modifier = Modifier
                             .align(Alignment.BottomCenter)

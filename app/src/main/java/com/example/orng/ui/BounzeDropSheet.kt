@@ -88,7 +88,7 @@ import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
- * BOUNZE! IT — Instant Track Throw & Complete Tag + Art + LRC Dropper
+ * BOUNZE! IT | Instant Track Throw & Complete Tag + Art + LRC Dropper
  *
  * Swipe/Flick the vinyl track card UPWARD to bounce the complete fully-tagged audio file
  * (with embedded ID3v2.3 / FLAC tags + Cover Art + Synced LRC) straight to a nearby friend
@@ -371,7 +371,7 @@ fun BounzeDropModalScreen(
 
                             if (dropState.nearbyPeers.isEmpty()) {
                                 Text(
-                                    text = "Same Wi-Fi friends appear automatically here — OR flick up / tap SEND OVER INTERNET below to beam to ANY friend on ANY network worldwide!",
+                                    text = "Same Wi-Fi friends appear automatically here | OR flick up / tap SEND OVER INTERNET below to beam to ANY friend on ANY network worldwide!",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFCBD5E1)
                                 )

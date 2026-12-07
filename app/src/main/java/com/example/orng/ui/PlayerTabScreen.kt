@@ -1379,7 +1379,7 @@ fun PlayerTabScreen(
                 }
             }
 
-            // MAIN CONTENT AREA (True Spotify/Apple-Music 2-Pane Split Stage on Tablets — 100% borderless in PiP!)
+            // MAIN CONTENT AREA (True Spotify/Apple-Music 2-Pane Split Stage on Tablets | 100% borderless in PiP!)
             Row(
                 modifier = Modifier
                     .then(if (playerMaxContentWidth != Dp.Unspecified) Modifier.widthIn(max = playerMaxContentWidth) else Modifier)
@@ -3918,7 +3918,7 @@ private fun PlayerTrackMenuBottomSheet(
                 screenId = "player_tools_sheet",
                 steps = listOf(
                     BounzeCoachStep(title = "Detect, Visualizer, TV Cast & Output", description = "Identify songs, launch 60fps Neo-Brutal Visualizers, cast to your Smart TV, or switch Bluetooth/Wired outputs in 1 tap!", arrowDirection = CoachArrowDirection.UP_CENTER, badge = "QUICK TOOLS", anchorId = "coach_tools_cast_vis", mascotMood = BounzyMood.CAST_BEAM),
-                    BounzeCoachStep(title = "Precision A-B Section Looper", description = "Tap once to set Point A, tap again for Point B — perfect for practicing lyrics, guitar riffs, or dance breaks!", arrowDirection = CoachArrowDirection.DOWN_CENTER, badge = "A-B LOOP", anchorId = "coach_tools_ab_loop", mascotMood = BounzyMood.DRUMMER_BEAT)
+                    BounzeCoachStep(title = "Precision A-B Section Looper", description = "Tap once to set Point A, tap again for Point B | perfect for practicing lyrics, guitar riffs, or dance breaks!", arrowDirection = CoachArrowDirection.DOWN_CENTER, badge = "A-B LOOP", anchorId = "coach_tools_ab_loop", mascotMood = BounzyMood.DRUMMER_BEAT)
                 )
             )
         }
@@ -4384,14 +4384,14 @@ private fun PlayerTrackInfoModePanel(
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = track?.artist?.ifBlank { "Unknown Artist" } ?: "—",
+                        text = track?.artist?.ifBlank { "Unknown Artist" } ?: " - ",
                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                         color = tokens.palette.accent,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
-                        text = "${track?.album?.ifBlank { "Single" } ?: "—"}${if ((track?.year ?: 0) > 0) " · ${track?.year}" else ""}",
+                        text = "${track?.album?.ifBlank { "Single" } ?: " - "}${if ((track?.year ?: 0) > 0) " · ${track?.year}" else ""}",
                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                         color = tokens.palette.inkMuted,
                         maxLines = 1,
@@ -4560,18 +4560,18 @@ private fun PlayerTrackInfoModePanel(
 
             val creditRows = listOf(
                 "Album Artist" to (unpackedCredits?.albumArtist?.ifBlank { track.artist } ?: track.artist),
-                "Producer" to (track.producer.ifBlank { unpackedCredits?.producer.orEmpty() }.ifBlank { "—" }),
-                "Composer" to (track.composer.ifBlank { unpackedCredits?.composer.orEmpty() }.ifBlank { "—" }),
-                "Lyricist" to track.lyricist.ifBlank { "—" },
-                "Arranger" to track.arranger.ifBlank { "—" },
-                "Engineer / Mixer" to track.engineer.ifBlank { "—" },
-                "Label / Publisher" to (track.distributor.ifBlank { unpackedCredits?.distributor.orEmpty() }.ifBlank { "—" }),
-                "ISRC" to (track.isrc.ifBlank { unpackedCredits?.isrc.orEmpty() }.ifBlank { "—" }),
-                "Release Date" to (track.releaseDate.ifBlank { unpackedCredits?.releaseDate.orEmpty() }.ifBlank { track.year.takeIf { it > 1900 }?.toString() ?: "—" }),
-                "Musical Key" to track.musicalKey.ifBlank { "—" },
+                "Producer" to (track.producer.ifBlank { unpackedCredits?.producer.orEmpty() }.ifBlank { " - " }),
+                "Composer" to (track.composer.ifBlank { unpackedCredits?.composer.orEmpty() }.ifBlank { " - " }),
+                "Lyricist" to track.lyricist.ifBlank { " - " },
+                "Arranger" to track.arranger.ifBlank { " - " },
+                "Engineer / Mixer" to track.engineer.ifBlank { " - " },
+                "Label / Publisher" to (track.distributor.ifBlank { unpackedCredits?.distributor.orEmpty() }.ifBlank { " - " }),
+                "ISRC" to (track.isrc.ifBlank { unpackedCredits?.isrc.orEmpty() }.ifBlank { " - " }),
+                "Release Date" to (track.releaseDate.ifBlank { unpackedCredits?.releaseDate.orEmpty() }.ifBlank { track.year.takeIf { it > 1900 }?.toString() ?: " - " }),
+                "Musical Key" to track.musicalKey.ifBlank { " - " },
                 "Track / Disc" to "#${track.trackNumber} · Disc ${track.discNumber.ifBlank { "1" }}",
-                "Copyright" to (track.copyright.ifBlank { unpackedCredits?.copyright.orEmpty() }.ifBlank { "—" }),
-                "Personal Notes" to (unpackedCredits?.userNotes?.ifBlank { "—" } ?: "—")
+                "Copyright" to (track.copyright.ifBlank { unpackedCredits?.copyright.orEmpty() }.ifBlank { " - " }),
+                "Personal Notes" to (unpackedCredits?.userNotes?.ifBlank { " - " } ?: " - ")
             )
             Box(modifier = Modifier.fillMaxWidth().padding(end = 3.dp, bottom = 3.dp)) {
                 Box(
@@ -6161,7 +6161,7 @@ private fun PlayerTabletSidePanel(
                                 color = Color.White
                             )
                             Text(
-                                text = "ALBUM: ${track?.album?.ifBlank { "Single" } ?: "—"}  ·  ${track?.bpm ?: 110} BPM",
+                                text = "ALBUM: ${track?.album?.ifBlank { "Single" } ?: " - "}  ·  ${track?.bpm ?: 110} BPM",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                 color = Color(0xFF7CD4FF)
                             )

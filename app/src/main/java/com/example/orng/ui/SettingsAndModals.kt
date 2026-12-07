@@ -1805,7 +1805,7 @@ private fun SettingsLiveQuickSwitchDeck(
             icon = Icons.Rounded.AssistantDirection,
             onTap = {
                 BounzeCoachMarkStore.resetAll(context)
-                onFeedback("ALL SCREEN ARROW GUIDES RESET — READY TO REPLAY!")
+                onFeedback("ALL SCREEN ARROW GUIDES RESET | READY TO REPLAY!")
             }
         )
     )
@@ -2217,7 +2217,7 @@ private fun LookAndFeelSettingsPage(
                         val ok = BounzeAppIconManager.applyAppIcon(context, "acid_wink")
                         selectedIconId = BounzeAppIconManager.getSelectedIconId(context)
                         iconStatusText = if (ok) {
-                            "Restored Acid Mascot — launcher updates in 1–3s"
+                            "Restored Acid Mascot | launcher updates in 1–3s"
                         } else {
                             "Could not switch icon alias"
                         }
@@ -3994,12 +3994,12 @@ fun AudioSignalInfoDialog(
                                             Text("Refreshing credits...", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont), color = tokens.palette.inkMuted)
                                         }
                                     }
-                                    InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "—" })
-                                    InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "—" })
-                                    InfoKeyValueRow("Label", resolvedDistributor.ifBlank { "—" })
+                                    InfoKeyValueRow("Composer", resolvedComposer.ifBlank { " - " })
+                                    InfoKeyValueRow("Producer", resolvedProducer.ifBlank { " - " })
+                                    InfoKeyValueRow("Label", resolvedDistributor.ifBlank { " - " })
                                     InfoKeyValueRow(
                                         label = "ISRC",
-                                        value = resolvedIsrc.ifBlank { "—" },
+                                        value = resolvedIsrc.ifBlank { " - " },
                                         onCopy = resolvedIsrc.takeIf { it.isNotBlank() }?.let { code ->
                                             {
                                                 clipboard.setText(AnnotatedString(code))
@@ -4007,7 +4007,7 @@ fun AudioSignalInfoDialog(
                                             }
                                         }
                                     )
-                                    InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
+                                    InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { " - " })
                                     if (cleanUserNotes.isNotBlank()) {
                                         InfoKeyValueRow("Notes", cleanUserNotes)
                                     }
@@ -4036,7 +4036,7 @@ fun AudioSignalInfoDialog(
                                     BrutalMechanicalButton(
                                         onClick = {
                                             val summary = buildString {
-                                                appendLine("${track.title} — ${track.artist}")
+                                                appendLine("${track.title} | ${track.artist}")
                                                 appendLine("Album: ${track.album} (${track.year})")
                                                 appendLine("Format: ${track.codec} ${track.bitDepth}-bit / ${track.sampleRateHz} Hz / ${track.bitrateKbps} kbps")
                                                 if (resolvedIsrc.isNotBlank()) appendLine("ISRC: $resolvedIsrc")
@@ -4087,7 +4087,7 @@ fun AudioSignalInfoDialog(
                                         )
                                     }
                                 }
-                                InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { "—" })
+                                InfoKeyValueRow("Album Artist", resolvedAlbumArtist.ifBlank { " - " })
                                 InfoKeyValueRow("Producer", resolvedProducer.ifBlank { "Not listed" })
                                 InfoKeyValueRow("Composer", resolvedComposer.ifBlank { "Not listed" })
                                 InfoKeyValueRow("Lyricist", resolvedLyricist.ifBlank { "Not listed" })
@@ -4104,11 +4104,11 @@ fun AudioSignalInfoDialog(
                                         }
                                     }
                                 )
-                                InfoKeyValueRow("Release Date", resolvedReleaseDate.ifBlank { "—" })
+                                InfoKeyValueRow("Release Date", resolvedReleaseDate.ifBlank { " - " })
                                 if (resolvedMusicalKey.isNotBlank()) {
                                     InfoKeyValueRow("Musical Key", resolvedMusicalKey)
                                 }
-                                InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { "—" })
+                                InfoKeyValueRow("Copyright", resolvedCopyright.ifBlank { " - " })
                             }
 
                             SettingsGroupCard("Artist Bio", Color(0xFFC7B8FF)) {
@@ -4176,7 +4176,7 @@ fun AudioSignalInfoDialog(
                                 step = "01 · SOURCE",
                                 detail = if (track != null) {
                                     "${track.codec} · ${track.bitDepth}-bit · ${track.sampleRateHz / 1000f} kHz · ${track.bitrateKbps} kbps · ${track.channels}ch"
-                                } else "Standby — import or play a local file",
+                                } else "Standby | import or play a local file",
                                 badgeBg = Color(0xFFCCFF00)
                             )
                             SignalStageBlock(

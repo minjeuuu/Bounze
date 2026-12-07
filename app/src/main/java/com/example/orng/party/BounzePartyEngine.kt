@@ -136,7 +136,7 @@ interface BounzePartyGuestCallbacks {
 }
 
 /**
- * BOUNZE! PARTY — Real Live Collaborative Listening Jam Engine (like Spotify Jam, built for BOUNZE!).
+ * BOUNZE! PARTY | Real Live Collaborative Listening Jam Engine (like Spotify Jam, built for BOUNZE!).
  *
  * Works with zero accounts or subscriptions over local Wi-Fi / Hotspot via an embedded zero-dependency
  * HTTP/JSON + Local Audio Streamer ServerSocket:
