@@ -140,7 +140,7 @@ fun VocalSyncStatusStrip(
             .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
             .padding(horizontal = 10.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp)
+        horizontalArrangement = Arrangement.spacedBy(0.dp)
     ) {
         Row(
             modifier = Modifier

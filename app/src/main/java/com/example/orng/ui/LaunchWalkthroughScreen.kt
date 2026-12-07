@@ -790,9 +790,9 @@ private fun WalkthroughThemeAndBackdropStep(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.bg).border(1.2.dp, pal.ink, CircleShape))
-                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.accent).border(1.2.dp, pal.ink, CircleShape))
-                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.cardHighlight).border(1.2.dp, pal.ink, CircleShape))
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.bg).border(2.5.dp, pal.ink, CircleShape))
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.accent).border(2.5.dp, pal.ink, CircleShape))
+                                        Box(Modifier.size(14.dp).clip(CircleShape).background(pal.cardHighlight).border(2.5.dp, pal.ink, CircleShape))
                                     }
                                     if (active) {
                                         Icon(Icons.Rounded.Check, contentDescription = "Active", tint = pal.accent, modifier = Modifier.size(16.dp))

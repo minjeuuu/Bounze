@@ -2623,7 +2623,7 @@ class LiveVocalSyncTracker {
         // tightly to the exact millisecond the singer's voice hits speakers/headphones
         val alignedTelemetry = if (isPlaying) {
             telemetryDelayQueue.addLast(nowWall to telemetry)
-            val targetWall = nowWall - 85L
+            val targetWall = nowWall - 70L
             while (telemetryDelayQueue.size > 2 && telemetryDelayQueue[1].first <= targetWall) {
                 telemetryDelayQueue.removeFirst()
             }
@@ -3101,7 +3101,7 @@ class LiveVocalSyncTracker {
                 val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
                 // Clamp acoustic polish tightly around baselineFrac (±0.032) so karaoke bolding tracks the real voice crisply without racing or lagging
                 val rawComputedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
-                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.032f).coerceAtLeast(0f), (baselineFrac + 0.036f).coerceAtMost(1f))
+                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.024f).coerceAtLeast(0f), (baselineFrac + 0.028f).coerceAtMost(1f))
                 // Monotonic forward-only intra-line word fill unless user explicitly sought backward
                 voiceCursorFrac = if (userSeekedBackward) {
                     computedFrac

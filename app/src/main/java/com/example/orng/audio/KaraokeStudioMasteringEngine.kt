@@ -13,6 +13,7 @@ import kotlin.math.tanh
 class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
 
     enum class VocalMode {
+        OFF,
         FULL_INSTRUMENTAL,
         GUIDE_VOCAL,
         DUET,
@@ -21,18 +22,16 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
 
     data class MasteringProfile(
         val name: String = "Studio Pop",
-        val subBassProtectHz: Float = 168f,
-        val warmthEndHz: Float = 295f,
-        val vocalCoreHighHz: Float = 5200f,
-        val sibilanceHighHz: Float = 9200f,
-        val vocalFloor: Float = 0.004f,
-        val symmetryExponent: Float = 1.45f,
-        val sideWidthBoost: Float = 1.24f,
-        val bassPunchGain: Float = 1.07f,
-        val airSparkleGain: Float = 1.18f,
-        val transientProtect: Float = 0.54f,
-        val hallWarmthMix: Float = 0.038f,
-        val maxMakeupGain: Float = 1.88f
+        val subBassHz: Float = 152f,
+        val transitionEndHz: Float = 265f,
+        val vocalHighHz: Float = 6000f,
+        val sibilanceHighHz: Float = 9600f,
+        val centerCutoffThresh: Float = 0.24f,
+        val sideWidthGain: Float = 1.36f,
+        val bassPunchGain: Float = 1.09f,
+        val airShelfGain: Float = 1.22f,
+        val reverbTighten: Float = 0.16f,
+        val maxMakeupGain: Float = 2.15f
     )
 
     companion object {
@@ -42,96 +41,16 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         private const val HOP_SIZE = FFT_SIZE / 4
         private const val COLA_NORM = 0.5f
         private const val EPS = 1e-10f
-        private const val HALL_DELAY_L = 593
-        private const val HALL_DELAY_R = 821
 
         fun resolveProfile(presetName: String): MasteringProfile {
             val k = presetName.trim().lowercase()
             return when {
-                "ballad" in k -> MasteringProfile(
-                    name = "Ballad",
-                    subBassProtectHz = 152f,
-                    warmthEndHz = 275f,
-                    vocalCoreHighHz = 5000f,
-                    vocalFloor = 0.003f,
-                    symmetryExponent = 1.35f,
-                    sideWidthBoost = 1.24f,
-                    bassPunchGain = 1.06f,
-                    airSparkleGain = 1.16f,
-                    transientProtect = 0.44f,
-                    hallWarmthMix = 0.055f,
-                    maxMakeupGain = 1.84f
-                )
-                "acoustic" in k || "jazz" in k -> MasteringProfile(
-                    name = "Acoustic / Jazz",
-                    subBassProtectHz = 148f,
-                    warmthEndHz = 270f,
-                    vocalCoreHighHz = 4800f,
-                    vocalFloor = 0.005f,
-                    symmetryExponent = 1.48f,
-                    sideWidthBoost = 1.20f,
-                    bassPunchGain = 1.05f,
-                    airSparkleGain = 1.14f,
-                    transientProtect = 0.56f,
-                    hallWarmthMix = 0.048f,
-                    maxMakeupGain = 1.78f
-                )
-                "rock" in k || "metal" in k -> MasteringProfile(
-                    name = "Rock & Metal",
-                    subBassProtectHz = 178f,
-                    warmthEndHz = 325f,
-                    vocalCoreHighHz = 5300f,
-                    vocalFloor = 0.004f,
-                    symmetryExponent = 1.42f,
-                    sideWidthBoost = 1.26f,
-                    bassPunchGain = 1.10f,
-                    airSparkleGain = 1.19f,
-                    transientProtect = 0.66f,
-                    hallWarmthMix = 0.028f,
-                    maxMakeupGain = 1.85f
-                )
-                "k-pop" in k || "kpop" in k || "j-pop" in k || "jpop" in k -> MasteringProfile(
-                    name = "K-Pop / J-Pop",
-                    subBassProtectHz = 180f,
-                    warmthEndHz = 315f,
-                    vocalCoreHighHz = 5400f,
-                    vocalFloor = 0.003f,
-                    symmetryExponent = 1.38f,
-                    sideWidthBoost = 1.25f,
-                    bassPunchGain = 1.09f,
-                    airSparkleGain = 1.20f,
-                    transientProtect = 0.58f,
-                    hallWarmthMix = 0.032f,
-                    maxMakeupGain = 1.90f
-                )
-                "hip" in k || "rap" in k || "rnb" in k || "r&b" in k -> MasteringProfile(
-                    name = "Hip-Hop & R&B",
-                    subBassProtectHz = 190f,
-                    warmthEndHz = 320f,
-                    vocalCoreHighHz = 5100f,
-                    vocalFloor = 0.003f,
-                    symmetryExponent = 1.40f,
-                    sideWidthBoost = 1.22f,
-                    bassPunchGain = 1.12f,
-                    airSparkleGain = 1.18f,
-                    transientProtect = 0.62f,
-                    hallWarmthMix = 0.025f,
-                    maxMakeupGain = 1.88f
-                )
-                "edm" in k || "dance" in k || "club" in k -> MasteringProfile(
-                    name = "EDM / Club",
-                    subBassProtectHz = 192f,
-                    warmthEndHz = 330f,
-                    vocalCoreHighHz = 5500f,
-                    vocalFloor = 0.003f,
-                    symmetryExponent = 1.38f,
-                    sideWidthBoost = 1.28f,
-                    bassPunchGain = 1.12f,
-                    airSparkleGain = 1.22f,
-                    transientProtect = 0.60f,
-                    hallWarmthMix = 0.025f,
-                    maxMakeupGain = 1.90f
-                )
+                "ballad" in k -> MasteringProfile("Ballad", 140f, 245f, 5800f, 9200f, 0.22f, 1.38f, 1.07f, 1.20f, 0.19f, 2.12f)
+                "acoustic" in k || "jazz" in k -> MasteringProfile("Acoustic", 138f, 240f, 5500f, 9000f, 0.26f, 1.30f, 1.06f, 1.18f, 0.14f, 2.02f)
+                "rock" in k || "metal" in k -> MasteringProfile("Rock", 162f, 280f, 6300f, 9800f, 0.25f, 1.40f, 1.12f, 1.24f, 0.15f, 2.14f)
+                "k-pop" in k || "kpop" in k || "j-pop" in k || "jpop" in k -> MasteringProfile("K-Pop", 164f, 275f, 6400f, 9800f, 0.21f, 1.40f, 1.11f, 1.25f, 0.20f, 2.20f)
+                "hip" in k || "rap" in k || "rnb" in k || "r&b" in k -> MasteringProfile("Hip-Hop", 176f, 290f, 6000f, 9400f, 0.22f, 1.36f, 1.14f, 1.22f, 0.18f, 2.18f)
+                "edm" in k || "dance" in k || "club" in k -> MasteringProfile("EDM", 180f, 295f, 6500f, 9900f, 0.21f, 1.42f, 1.14f, 1.26f, 0.19f, 2.22f)
                 else -> MasteringProfile()
             }
         }
@@ -139,8 +58,8 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
 
     private var sampleRate: Float = sampleRateHz.coerceIn(22050, 192000).toFloat()
 
-    @Volatile var mode: VocalMode = VocalMode.FULL_INSTRUMENTAL
-    @Volatile var strength: Float = 1.0f
+    @Volatile var mode: VocalMode = VocalMode.OFF
+    @Volatile var strength: Float = 0.0f
     @Volatile var profile: MasteringProfile = MasteringProfile()
 
     private val window = FloatArray(FFT_SIZE)
@@ -155,20 +74,15 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
     private val outReadyL = FloatArray(FFT_SIZE * 2)
     private val outReadyR = FloatArray(FFT_SIZE * 2)
 
-    private val hallBufL = FloatArray(HALL_DELAY_L)
-    private val hallBufR = FloatArray(HALL_DELAY_R)
-    private var hallPosL = 0
-    private var hallPosR = 0
-
     private val reL = FloatArray(FFT_SIZE)
     private val imL = FloatArray(FFT_SIZE)
     private val reR = FloatArray(FFT_SIZE)
     private val imR = FloatArray(FFT_SIZE)
 
     private val rawMidGain = FloatArray(SPEC_BINS) { 1.0f }
-    private val freqSmoothGain = FloatArray(SPEC_BINS) { 1.0f }
-    private val timeSmoothGain = FloatArray(SPEC_BINS) { 1.0f }
-    private val prevBinMag = FloatArray(SPEC_BINS)
+    private val freqMidGain = FloatArray(SPEC_BINS) { 1.0f }
+    private val smoothMidGain = FloatArray(SPEC_BINS) { 1.0f }
+    private val smoothSideGain = FloatArray(SPEC_BINS) { 1.0f }
 
     private var inWritePos = 0
     private var hopCounter = 0
@@ -176,21 +90,16 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
     private var readyWritePos = 0
     private var readyCount = 0
 
-    private var envInFast = 0.015f
-    private var envInSlow = 0.015f
-    private var envOutFast = 0.015f
-    private var envOutSlow = 0.015f
+    private var envInFast = 0.018f
+    private var envInSlow = 0.018f
+    private var envOutFast = 0.018f
+    private var envOutSlow = 0.018f
     private var smoothMakeup = 1.0f
     private var smoothWet = 0.0f
     private var dcPrevInL = 0f; private var dcPrevOutL = 0f
     private var dcPrevInR = 0f; private var dcPrevOutR = 0f
 
     init {
-        initTables()
-        reset()
-    }
-
-    private fun initTables() {
         for (n in 0 until FFT_SIZE) {
             val hann = 0.5f * (1.0f - cos((2.0 * PI * n) / FFT_SIZE).toFloat())
             window[n] = sqrt(max(0f, hann))
@@ -210,6 +119,7 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
             twiddleCos[k] = cos(angle).toFloat()
             twiddleSin[k] = sin(angle).toFloat()
         }
+        reset()
     }
 
     fun configure(sampleRateHz: Int, presetName: String = profile.name) {
@@ -221,27 +131,28 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         inRingL.fill(0f); inRingR.fill(0f)
         outAccumL.fill(0f); outAccumR.fill(0f)
         outReadyL.fill(0f); outReadyR.fill(0f)
-        hallBufL.fill(0f); hallBufR.fill(0f)
-        rawMidGain.fill(1.0f); freqSmoothGain.fill(1.0f); timeSmoothGain.fill(1.0f)
-        prevBinMag.fill(0f)
+        rawMidGain.fill(1.0f); freqMidGain.fill(1.0f)
+        smoothMidGain.fill(1.0f); smoothSideGain.fill(1.0f)
         inWritePos = 0; hopCounter = 0
         readyReadPos = 0; readyWritePos = 0; readyCount = 0
-        hallPosL = 0; hallPosR = 0
-        envInFast = 0.015f; envInSlow = 0.015f
-        envOutFast = 0.015f; envOutSlow = 0.015f
+        envInFast = 0.018f; envInSlow = 0.018f
+        envOutFast = 0.018f; envOutSlow = 0.018f
         smoothMakeup = 1.0f; smoothWet = 0f
         dcPrevInL = 0f; dcPrevOutL = 0f
         dcPrevInR = 0f; dcPrevOutR = 0f
     }
 
     fun processStereoShortInPlace(pcm: ShortArray, sampleCount: Int) {
+        if (mode == VocalMode.OFF) {
+            smoothWet = 0f
+            return
+        }
         val targetWet = strength.coerceIn(0f, 1f)
         if (targetWet <= 0.001f && smoothWet <= 0.001f) return
         if (sampleCount < 2) return
 
-        val fastAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.040))).toFloat().coerceIn(0.0002f, 0.04f)
-        val slowAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.250))).toFloat().coerceIn(0.00005f, 0.01f)
-        val hallMix = if (mode == VocalMode.ACAPELLA) 0f else profile.hallWarmthMix
+        val fastAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.038))).toFloat().coerceIn(0.0002f, 0.04f)
+        val slowAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.240))).toFloat().coerceIn(0.00005f, 0.01f)
 
         var i = 0
         while (i + 1 < sampleCount) {
@@ -275,18 +186,8 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
             val dcR = stftR - dcPrevInR + 0.9968f * dcPrevOutR
             dcPrevInR = stftR; dcPrevOutR = dcR
 
-            val tapL = hallBufL[hallPosL]
-            val tapR = hallBufR[hallPosR]
-            hallBufL[hallPosL] = dcL * 0.62f + tapR * 0.18f
-            hallBufR[hallPosR] = dcR * 0.62f + tapL * 0.18f
-            hallPosL = (hallPosL + 1) % HALL_DELAY_L
-            hallPosR = (hallPosR + 1) % HALL_DELAY_R
-
-            val warmL = dcL + tapR * hallMix
-            val warmR = dcR + tapL * hallMix
-
             val inP = 0.5f * (xL * xL + xR * xR)
-            val outP = 0.5f * (warmL * warmL + warmR * warmR)
+            val outP = 0.5f * (dcL * dcL + dcR * dcR)
             envInFast += fastAlpha * (inP - envInFast)
             envInSlow += slowAlpha * (inP - envInSlow)
             envOutFast += fastAlpha * (outP - envOutFast)
@@ -294,15 +195,15 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
 
             val refIn = 0.35f * envInFast + 0.65f * envInSlow
             val refOut = 0.35f * envOutFast + 0.65f * envOutSlow
-            val maxGain = if (mode == VocalMode.ACAPELLA) 1.55f else profile.maxMakeupGain
-            val desiredGain = sqrt((refIn + 1.2e-5f) / (refOut + 1.2e-5f)).coerceIn(1.0f, maxGain)
-            smoothMakeup += 0.0011f * (desiredGain - smoothMakeup)
+            val maxGain = if (mode == VocalMode.ACAPELLA) 1.65f else profile.maxMakeupGain
+            val desiredGain = sqrt((refIn + 1.0e-5f) / (refOut + 1.0e-5f)).coerceIn(1.04f, maxGain)
+            smoothMakeup += 0.0014f * (desiredGain - smoothMakeup)
 
-            smoothWet += 0.003f * (targetWet - smoothWet)
+            smoothWet += 0.004f * (targetWet - smoothWet)
             val dry = 1f - smoothWet
 
-            val outL = softPeakLimit(dry * xL + smoothWet * (warmL * smoothMakeup))
-            val outR = softPeakLimit(dry * xR + smoothWet * (warmR * smoothMakeup))
+            val outL = softLimit(dry * xL + smoothWet * (dcL * smoothMakeup))
+            val outR = softLimit(dry * xR + smoothWet * (dcR * smoothMakeup))
 
             pcm[i] = (outL * 32767f).toInt().coerceIn(-32768, 32767).toShort()
             pcm[i + 1] = (outR * 32767f).toInt().coerceIn(-32768, 32767).toShort()
@@ -310,84 +211,11 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         }
     }
 
-    fun processStereoFloatInPlace(pcm: FloatArray, sampleCount: Int) {
-        val targetWet = strength.coerceIn(0f, 1f)
-        if (targetWet <= 0.001f && smoothWet <= 0.001f) return
-        if (sampleCount < 2) return
-
-        val fastAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.040))).toFloat().coerceIn(0.0002f, 0.04f)
-        val slowAlpha = (1.0 - exp(-1.0 / (sampleRate * 0.250))).toFloat().coerceIn(0.00005f, 0.01f)
-        val hallMix = if (mode == VocalMode.ACAPELLA) 0f else profile.hallWarmthMix
-
-        var i = 0
-        while (i + 1 < sampleCount) {
-            val xL = pcm[i]
-            val xR = pcm[i + 1]
-
-            inRingL[inWritePos] = xL
-            inRingR[inWritePos] = xR
-            inWritePos = (inWritePos + 1) and (FFT_SIZE - 1)
-            hopCounter++
-
-            if (hopCounter >= HOP_SIZE) {
-                hopCounter = 0
-                processStftFrame()
-            }
-
-            val stftL: Float
-            val stftR: Float
-            if (readyCount > 0) {
-                stftL = outReadyL[readyReadPos]
-                stftR = outReadyR[readyReadPos]
-                readyReadPos = (readyReadPos + 1) % outReadyL.size
-                readyCount--
-            } else {
-                stftL = xL
-                stftR = xR
-            }
-
-            val dcL = stftL - dcPrevInL + 0.9968f * dcPrevOutL
-            dcPrevInL = stftL; dcPrevOutL = dcL
-            val dcR = stftR - dcPrevInR + 0.9968f * dcPrevOutR
-            dcPrevInR = stftR; dcPrevOutR = dcR
-
-            val tapL = hallBufL[hallPosL]
-            val tapR = hallBufR[hallPosR]
-            hallBufL[hallPosL] = dcL * 0.62f + tapR * 0.18f
-            hallBufR[hallPosR] = dcR * 0.62f + tapL * 0.18f
-            hallPosL = (hallPosL + 1) % HALL_DELAY_L
-            hallPosR = (hallPosR + 1) % HALL_DELAY_R
-
-            val warmL = dcL + tapR * hallMix
-            val warmR = dcR + tapL * hallMix
-
-            val inP = 0.5f * (xL * xL + xR * xR)
-            val outP = 0.5f * (warmL * warmL + warmR * warmR)
-            envInFast += fastAlpha * (inP - envInFast)
-            envInSlow += slowAlpha * (inP - envInSlow)
-            envOutFast += fastAlpha * (outP - envOutFast)
-            envOutSlow += slowAlpha * (outP - envOutSlow)
-
-            val refIn = 0.35f * envInFast + 0.65f * envInSlow
-            val refOut = 0.35f * envOutFast + 0.65f * envOutSlow
-            val maxGain = if (mode == VocalMode.ACAPELLA) 1.55f else profile.maxMakeupGain
-            val desiredGain = sqrt((refIn + 1.2e-5f) / (refOut + 1.2e-5f)).coerceIn(1.0f, maxGain)
-            smoothMakeup += 0.0011f * (desiredGain - smoothMakeup)
-
-            smoothWet += 0.003f * (targetWet - smoothWet)
-            val dry = 1f - smoothWet
-
-            pcm[i] = softPeakLimit(dry * xL + smoothWet * (warmL * smoothMakeup))
-            pcm[i + 1] = softPeakLimit(dry * xR + smoothWet * (warmR * smoothMakeup))
-            i += 2
-        }
-    }
-
-    private fun softPeakLimit(x: Float): Float {
+    private fun softLimit(x: Float): Float {
         val ax = abs(x)
-        if (ax <= 0.87f) return x
+        if (ax <= 0.88f) return x
         val sign = if (x >= 0f) 1f else -1f
-        return sign * (0.87f + 0.125f * tanh((ax - 0.87f) / 0.125f))
+        return sign * (0.88f + 0.115f * tanh((ax - 0.88f) / 0.115f))
     }
 
     private fun processStftFrame() {
@@ -395,10 +223,8 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         for (n in 0 until FFT_SIZE) {
             val idx = (start + n) and (FFT_SIZE - 1)
             val w = window[n]
-            reL[n] = inRingL[idx] * w
-            imL[n] = 0f
-            reR[n] = inRingR[idx] * w
-            imR[n] = 0f
+            reL[n] = inRingL[idx] * w; imL[n] = 0f
+            reR[n] = inRingR[idx] * w; imR[n] = 0f
         }
 
         fft(reL, imL, inverse = false)
@@ -407,27 +233,6 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         val p = profile
         val activeMode = mode
         val hzPerBin = sampleRate / FFT_SIZE.toFloat()
-
-        var fluxSum = 0f
-        var energySum = 0f
-        val fluxLo = (260f / hzPerBin).toInt().coerceIn(2, HALF_FFT - 2)
-        val fluxHi = (6000f / hzPerBin).toInt().coerceIn(fluxLo + 1, HALF_FFT)
-        for (k in fluxLo..fluxHi) {
-            val mag = sqrt(reL[k] * reL[k] + imL[k] * imL[k] + reR[k] * reR[k] + imR[k] * imR[k])
-            val d = mag - prevBinMag[k]
-            if (d > 0f) fluxSum += d
-            energySum += mag
-            prevBinMag[k] = prevBinMag[k] * 0.62f + mag * 0.38f
-        }
-        val transientPulse = ((fluxSum / (energySum + 1e-4f)) * 2.25f).coerceIn(0f, 1f)
-        val drumGuard = transientPulse * p.transientProtect
-
-        val floor = when (activeMode) {
-            VocalMode.FULL_INSTRUMENTAL -> p.vocalFloor
-            VocalMode.GUIDE_VOCAL -> 0.22f
-            VocalMode.DUET -> 0.48f
-            VocalMode.ACAPELLA -> 0.015f
-        }
 
         for (k in 0 until SPEC_BINS) {
             val freq = k * hzPerBin
@@ -439,46 +244,58 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
             val magL = sqrt(powL)
             val magR = sqrt(powR)
 
+            val mR = 0.5f * (lR + rR); val mI = 0.5f * (lI + rI)
+            val sR = 0.5f * (lR - rR); val sI = 0.5f * (lI - rI)
+            val powM = mR * mR + mI * mI
+            val powS = sR * sR + sI * sI
+
             val cross = lR * rR + lI * rI
             val phaseCoherence = (cross / (magL * magR + EPS)).coerceIn(0f, 1f)
             val ampSymmetry = ((2f * magL * magR) / (powL + powR + EPS)).coerceIn(0f, 1f)
-            val centerVoiceProb = (phaseCoherence * ampSymmetry).coerceIn(0f, 1f)
-            val shapedProb = centerVoiceProb.pow(p.symmetryExponent).coerceIn(0f, 1f)
+            val centerDominance = (powM / (powM + powS + EPS)).coerceIn(0f, 1f)
+
+            val rawSim = (phaseCoherence * ampSymmetry).coerceIn(0f, 1f)
+            val vocalMask = ((rawSim - p.centerCutoffThresh) / (1f - p.centerCutoffThresh))
+                .coerceIn(0f, 1f)
+                .pow(0.82f)
+            val combinedVoice = max(vocalMask, (centerDominance * phaseCoherence).pow(1.1f)).coerceIn(0f, 1f)
 
             rawMidGain[k] = when {
-                freq <= p.subBassProtectHz -> {
-                    if (activeMode == VocalMode.ACAPELLA) 0.02f else p.bassPunchGain
-                }
-                freq <= p.warmthEndHz -> {
-                    val t = ((freq - p.subBassProtectHz) / (p.warmthEndHz - p.subBassProtectHz)).coerceIn(0f, 1f)
+                freq <= p.subBassHz -> if (activeMode == VocalMode.ACAPELLA) 0.01f else p.bassPunchGain
+                freq <= p.transitionEndHz -> {
+                    val t = ((freq - p.subBassHz) / (p.transitionEndHz - p.subBassHz)).coerceIn(0f, 1f)
                     val ramp = 0.5f - 0.5f * cos(t * PI).toFloat()
-                    if (activeMode == VocalMode.ACAPELLA) {
-                        0.02f + ramp * shapedProb * 0.96f
-                    } else {
-                        val cut = ramp * shapedProb * 0.72f * (1f - drumGuard * 0.60f)
-                        (1f - cut).coerceIn(0.24f, 1.06f)
+                    when (activeMode) {
+                        VocalMode.ACAPELLA -> ramp * combinedVoice
+                        VocalMode.GUIDE_VOCAL -> 1f - ramp * combinedVoice * 0.72f
+                        VocalMode.DUET -> 1f - ramp * combinedVoice * 0.48f
+                        VocalMode.FULL_INSTRUMENTAL -> (1f - ramp * combinedVoice * 0.96f).coerceIn(0.02f, 1.08f)
+                        VocalMode.OFF -> 1.0f
                     }
                 }
-                freq <= p.vocalCoreHighHz -> {
-                    if (activeMode == VocalMode.ACAPELLA) {
-                        (floor + shapedProb * (1f - floor)).coerceIn(0.015f, 1.0f)
-                    } else {
-                        val baseKeep = 1f - shapedProb * (1f - floor)
-                        (baseKeep + drumGuard * 0.16f * (1f - baseKeep)).coerceIn(floor, 1.0f)
+                freq <= p.vocalHighHz -> {
+                    when (activeMode) {
+                        VocalMode.ACAPELLA -> combinedVoice.pow(1.25f)
+                        VocalMode.GUIDE_VOCAL -> (1f - combinedVoice * 0.78f).coerceIn(0.18f, 1.0f)
+                        VocalMode.DUET -> (1f - combinedVoice * 0.52f).coerceIn(0.45f, 1.0f)
+                        VocalMode.FULL_INSTRUMENTAL -> {
+                            val keep = (1f - combinedVoice).pow(1.65f)
+                            if (combinedVoice > 0.76f) 0.0f else keep.coerceIn(0.0f, 0.85f)
+                        }
+                        VocalMode.OFF -> 1.0f
                     }
                 }
                 freq <= p.sibilanceHighHz -> {
-                    val t = ((freq - p.vocalCoreHighHz) / (p.sibilanceHighHz - p.vocalCoreHighHz)).coerceIn(0f, 1f)
-                    if (activeMode == VocalMode.ACAPELLA) {
-                        (1f - t) * shapedProb * 0.85f
-                    } else {
-                        val sibCut = (1f - 0.55f * t) * shapedProb * 0.78f
-                        (1f - sibCut).coerceIn(0.18f, 1.0f)
+                    val t = ((freq - p.vocalHighHz) / (p.sibilanceHighHz - p.vocalHighHz)).coerceIn(0f, 1f)
+                    when (activeMode) {
+                        VocalMode.ACAPELLA -> (1f - t) * combinedVoice * 0.80f
+                        VocalMode.GUIDE_VOCAL -> (1f - (1f - 0.55f * t) * combinedVoice * 0.65f).coerceIn(0.22f, 1.0f)
+                        VocalMode.DUET -> (1f - (1f - 0.55f * t) * combinedVoice * 0.42f).coerceIn(0.48f, 1.0f)
+                        VocalMode.FULL_INSTRUMENTAL -> (1f - (1f - 0.45f * t) * combinedVoice * 0.94f).coerceIn(0.04f, 1.0f)
+                        VocalMode.OFF -> 1.0f
                     }
                 }
-                else -> {
-                    if (activeMode == VocalMode.ACAPELLA) 0.04f else 0.86f
-                }
+                else -> if (activeMode == VocalMode.ACAPELLA) 0.02f else 0.84f
             }
         }
 
@@ -488,31 +305,36 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
             val g0 = rawMidGain[k]
             val gP1 = rawMidGain[(k + 1).coerceAtMost(SPEC_BINS - 1)]
             val gP2 = rawMidGain[(k + 2).coerceAtMost(SPEC_BINS - 1)]
-            freqSmoothGain[k] = 0.10f * gM2 + 0.20f * gM1 + 0.40f * g0 + 0.20f * gP1 + 0.10f * gP2
+            freqMidGain[k] = 0.09f * gM2 + 0.21f * gM1 + 0.40f * g0 + 0.21f * gP1 + 0.09f * gP2
         }
 
         for (k in 0 until SPEC_BINS) {
-            val target = freqSmoothGain[k]
-            val prev = timeSmoothGain[k]
-            val coeff = if (target < prev) 0.35f else 0.84f
-            timeSmoothGain[k] = coeff * prev + (1f - coeff) * target
-        }
+            val targetMid = freqMidGain[k]
+            val prevMid = smoothMidGain[k]
+            val coeff = if (targetMid < prevMid) 0.28f else 0.78f
+            smoothMidGain[k] = coeff * prevMid + (1f - coeff) * targetMid
 
-        for (k in 0 until SPEC_BINS) {
             val freq = k * hzPerBin
+            val targetSide = when {
+                activeMode == VocalMode.ACAPELLA -> 0.03f
+                freq <= p.subBassHz -> 1.0f
+                freq >= p.vocalHighHz -> p.sideWidthGain * p.airShelfGain
+                else -> {
+                    val vocalPeak = (1f - targetMid).coerceIn(0f, 1f)
+                    p.sideWidthGain * (1f - vocalPeak * p.reverbTighten * 0.45f)
+                }
+            }
+            smoothSideGain[k] = 0.55f * smoothSideGain[k] + 0.45f * targetSide
+        }
+
+        for (k in 0 until SPEC_BINS) {
             val lR = reL[k]; val lI = imL[k]
             val rR = reR[k]; val rI = imR[k]
-
             val mR = 0.5f * (lR + rR); val mI = 0.5f * (lI + rI)
             val sR = 0.5f * (lR - rR); val sI = 0.5f * (lI - rI)
 
-            val gMid = timeSmoothGain[k]
-            val gSide = when {
-                activeMode == VocalMode.ACAPELLA -> 0.05f
-                freq <= p.subBassProtectHz -> 1.0f
-                freq >= p.vocalCoreHighHz -> p.sideWidthBoost * p.airSparkleGain
-                else -> p.sideWidthBoost
-            }
+            val gMid = smoothMidGain[k]
+            val gSide = smoothSideGain[k]
 
             val outLR = mR * gMid + sR * gSide
             val outLI = mI * gMid + sI * gSide
@@ -521,7 +343,6 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
 
             reL[k] = outLR; imL[k] = outLI
             reR[k] = outRR; imR[k] = outRI
-
             if (k in 1 until HALF_FFT) {
                 val mk = FFT_SIZE - k
                 reL[mk] = outLR; imL[mk] = -outLI
@@ -543,18 +364,13 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
             outReadyL[readyWritePos] = outAccumL[n]
             outReadyR[readyWritePos] = outAccumR[n]
             readyWritePos = (readyWritePos + 1) % readyCap
-            if (readyCount < readyCap) {
-                readyCount++
-            } else {
-                readyReadPos = (readyReadPos + 1) % readyCap
-            }
+            if (readyCount < readyCap) readyCount++ else readyReadPos = (readyReadPos + 1) % readyCap
         }
 
         System.arraycopy(outAccumL, HOP_SIZE, outAccumL, 0, FFT_SIZE - HOP_SIZE)
         System.arraycopy(outAccumR, HOP_SIZE, outAccumR, 0, FFT_SIZE - HOP_SIZE)
         for (n in (FFT_SIZE - HOP_SIZE) until FFT_SIZE) {
-            outAccumL[n] = 0f
-            outAccumR[n] = 0f
+            outAccumL[n] = 0f; outAccumR[n] = 0f
         }
     }
 
@@ -580,10 +396,8 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
                     val idx2 = idx1 + half
                     val vr = re[idx2] * wr - im[idx2] * wi
                     val vi = re[idx2] * wi + im[idx2] * wr
-                    re[idx2] = re[idx1] - vr
-                    im[idx2] = im[idx1] - vi
-                    re[idx1] += vr
-                    im[idx1] += vi
+                    re[idx2] = re[idx1] - vr; im[idx2] = im[idx1] - vi
+                    re[idx1] += vr; im[idx1] += vi
                     tw += step
                 }
                 i += len
@@ -593,8 +407,7 @@ class KaraokeStudioMasteringEngine(sampleRateHz: Int = 44100) {
         if (inverse) {
             val invN = 1.0f / FFT_SIZE.toFloat()
             for (i in 0 until FFT_SIZE) {
-                re[i] *= invN
-                im[i] *= invN
+                re[i] *= invN; im[i] *= invN
             }
         }
     }

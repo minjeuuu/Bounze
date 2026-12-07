@@ -3083,7 +3083,7 @@ private fun WrappedShareFinaleSlide(
                             .size(68.dp)
                     )
                     ReplayComicBubble(
-                        text = if (isExporting) "SAVING!!" else "FLEX IT!!",
+                        text = if (isExporting) "SAVING!!" else "COLLECTOR EDITION",
                         bgColor = Color(0xFFFFD84D),
                         rotationDeg = 8f,
                         modifier = Modifier

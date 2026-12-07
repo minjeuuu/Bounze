@@ -458,6 +458,7 @@ private class DcBlocker {
 @UnstableApi
 class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private val masteringEngine = KaraokeStudioMasteringEngine(44100)
+    private var scratchPcmShorts = ShortArray(4096)
 
 
     companion object {
@@ -641,24 +642,27 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private var wasBypassed = true
 
     override fun queueInput(inputBuffer: ByteBuffer) {
-        if (true && inputAudioFormat.channelCount == 2 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
+        if ((lastVocalSuppressionGain.toFloat() > 0.01f) && inputAudioFormat.channelCount == 2 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
             val remBytes = inputBuffer.remaining()
             if (remBytes >= 4) {
                 val sampleCount = remBytes / 2
-                val pcmShorts = ShortArray(sampleCount)
+                if (scratchPcmShorts.size < sampleCount) scratchPcmShorts = ShortArray(sampleCount)
                 val lim = inputBuffer.limit()
-                inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcmShorts, 0, sampleCount)
+                inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(scratchPcmShorts, 0, sampleCount)
                 inputBuffer.position(lim)
 
-                masteringEngine.strength = 1.0f
-                masteringEngine.processStereoShortInPlace(pcmShorts, sampleCount)
+                masteringEngine.strength = lastVocalSuppressionGain.toFloat().coerceIn(0f, 1f)
+                masteringEngine.mode = KaraokeStudioMasteringEngine.VocalMode.FULL_INSTRUMENTAL
+                masteringEngine.processStereoShortInPlace(scratchPcmShorts, sampleCount)
 
                 val outBuf = replaceOutputBuffer(remBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
-                outBuf.asShortBuffer().put(pcmShorts, 0, sampleCount)
+                outBuf.asShortBuffer().put(scratchPcmShorts, 0, sampleCount)
                 outBuf.position(0)
                 outBuf.limit(remBytes)
                 return
             }
+        } else {
+            masteringEngine.mode = KaraokeStudioMasteringEngine.VocalMode.OFF
         }
 
         val remaining = inputBuffer.remaining()
