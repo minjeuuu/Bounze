@@ -38,8 +38,7 @@ object BounzeCloudRelayBridge {
         val cleanCode = roomCode.uppercase().filter { it.isLetterOrDigit() }.take(8)
         val deepLink = "https://bounze.app/party/$cleanCode"
         val nowSpinning = if (trackTitle.isNotBlank()) " • Now spinning: $trackTitle" else ""
-        return "Join ${hostName.ifBlank { "my" }}'s BOUNZE PARTY! Room Code: $cleanCode$nowSpinning
-$deepLink"
+        return "Join ${hostName.ifBlank { "my" }}\'s BOUNZE PARTY! Room Code: $cleanCode$nowSpinning\n$deepLink"
     }
 
     suspend fun publishPartyState(
