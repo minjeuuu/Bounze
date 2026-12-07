@@ -91,7 +91,7 @@ object WrappedKineticDirector {
         val mins = data.totalMinutes.coerceAtLeast(1)
         val hours = (mins / 60).coerceAtLeast(1)
         val plays = data.totalPlays.coerceAtLeast(1)
-        val uniqueCount = data.uniqueTracksCount.coerceAtLeast(1)
+        val uniqueCount = data.uniqueTracks.coerceAtLeast(1)
 
         val verdict = when {
             mins >= 18_000 -> "Speakers never got a day off."

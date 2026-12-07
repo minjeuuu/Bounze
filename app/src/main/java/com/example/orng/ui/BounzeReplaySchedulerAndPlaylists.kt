@@ -28,7 +28,7 @@ enum class ScheduledReplayEdition(
         accentHex = 0xFF7CD4FF,
         secondaryHex = 0xFFFFD84D,
         marqueeBanner = "SPRING EDITION  /  DAYTIME PLAYS  /  NEW FAVORITES  /  ",
-        mascotComment = "Bright hooks and crisp transitions all season."
+        mascotComment = "Bright hooks and clean transitions all season."
     ),
     MIDYEAR_REWIND(
         id = "midyear_rewind",
@@ -48,8 +48,8 @@ enum class ScheduledReplayEdition(
         marqueeBanner = "AUTUMN TAPE  /  AFTER HOURS  /  DEEP CUTS  /  ",
         mascotComment = "Long late-night listening runs on this tape."
     ),
-    YEARLY_GALA(
-        id = "yearly_gala",
+    YEARLY_WRAPPED(
+        id = "yearly_wrapped",
         title = "YEAR IN REVIEW",
         subtitle = "EVERY TRACK THAT DEFINED YOUR YEAR",
         accentHex = 0xFFFFD23F,
@@ -59,69 +59,40 @@ enum class ScheduledReplayEdition(
     )
 }
 
-object BounzeReplayAutoPopupScheduler {
+object BounzeReplayScheduleEngine {
 
-    data class ScheduledReplayWindow(
-        val edition: ScheduledReplayEdition,
-        val period: ReplayPeriod,
-        val year: Int,
-        val windowKey: String
-    )
-
-    fun resolveScheduledReplayForToday(cal: Calendar = Calendar.getInstance()): ScheduledReplayWindow {
-        val year = cal.get(Calendar.YEAR)
+    fun getScheduledPopupEdition(nowMillis: Long = System.currentTimeMillis()): ScheduledReplayEdition? {
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
         val month = cal.get(Calendar.MONTH) + 1
         val day = cal.get(Calendar.DAY_OF_MONTH)
         return when {
-            month == 12 -> ScheduledReplayWindow(
-                edition = ScheduledReplayEdition.YEARLY_GALA,
-                period = ReplayPeriod.YEARLY,
-                year = year,
-                windowKey = "YEARLY_$year"
-            )
-            month == 6 && day in 1..15 -> ScheduledReplayWindow(
-                edition = ScheduledReplayEdition.MIDYEAR_REWIND,
-                period = ReplayPeriod.QUARTERLY,
-                year = year,
-                windowKey = "MIDYEAR_$year"
-            )
-            month == 9 && day in 1..12 -> ScheduledReplayWindow(
-                edition = ScheduledReplayEdition.AUTUMN_TAPE,
-                period = ReplayPeriod.QUARTERLY,
-                year = year,
-                windowKey = "AUTUMN_$year"
-            )
-            month == 4 && day in 1..12 -> ScheduledReplayWindow(
-                edition = ScheduledReplayEdition.SPRING_EDITION,
-                period = ReplayPeriod.QUARTERLY,
-                year = year,
-                windowKey = "SPRING_$year"
-            )
-            else -> ScheduledReplayWindow(
-                edition = ScheduledReplayEdition.MONTHLY_DROP,
-                period = ReplayPeriod.MONTHLY,
-                year = year,
-                windowKey = "MONTHLY_${year}_$month"
-            )
+            month == 12 -> ScheduledReplayEdition.YEARLY_WRAPPED
+            (month == 6 && day >= 25) || (month == 7 && day <= 5) -> ScheduledReplayEdition.MIDYEAR_REWIND
+            month == 4 && day in 1..10 -> ScheduledReplayEdition.SPRING_EDITION
+            month == 9 && day in 1..10 -> ScheduledReplayEdition.AUTUMN_TAPE
+            day in 1..4 -> ScheduledReplayEdition.MONTHLY_DROP
+            else -> null
         }
     }
 
-    fun shouldAutoPopupOnLaunch(
-        lastDismissedWindowKey: String?,
-        cal: Calendar = Calendar.getInstance(),
+    fun shouldTriggerOrganicLaunchPopup(
+        lastDismissedKey: String?,
+        nowMillis: Long = System.currentTimeMillis(),
         roll: Float = Random.nextFloat()
-    ): ScheduledReplayWindow? {
-        val month = cal.get(Calendar.MONTH) + 1
-        val day = cal.get(Calendar.DAY_OF_MONTH)
-        val inActiveWindow = (month == 12) ||
-            (day in 1..5) ||
-            (month in listOf(4, 6, 9) && day in 1..12)
+    ): ScheduledReplayEdition? {
+        val edition = getScheduledPopupEdition(nowMillis) ?: return null
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMillis }
+        val key = "${edition.id}_${cal.get(Calendar.YEAR)}_${cal.get(Calendar.MONTH) + 1}"
+        if (lastDismissedKey == key) return null
+        if (roll > 0.55f) return null
+        return edition
+    }
 
-        if (!inActiveWindow) return null
-        val window = resolveScheduledReplayForToday(cal)
-        if (lastDismissedWindowKey == window.windowKey) return null
-        if (roll > 0.50f) return null
-        return window
+    fun buildDynamicMascotComment(topMinutes: Long, topArtist: String, uniqueTracks: Int): String = when {
+        topMinutes >= 30_000L -> "$topArtist practically lives in your speakers ($topMinutes mins)."
+        topMinutes >= 10_000L -> "$uniqueTracks unique tracks spun loud all season."
+        topMinutes >= 2_500L -> "Clean rotation with $topArtist leading the chart."
+        else -> "Fresh ears, bold picks, nonstop rotation."
     }
 
     fun generateSavableReplayPlaylists(

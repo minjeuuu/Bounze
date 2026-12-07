@@ -580,27 +580,6 @@ fun BounzeReplayStoryOverlay(
         onDispose { replaySound.release() }
     }
 
-    LaunchedEffect(packState, slideIndex, data.topTracks) {
-        if (packState != "STORY_OPEN") return@LaunchedEffect
-        val slideTracks = data.topTracks.map { it.first }
-        val chosen = when {
-            slideTracks.isEmpty() -> null
-            slideIndex in 0..1 -> slideTracks.firstOrNull()
-            slideIndex == 2 -> slideTracks.getOrNull(1) ?: slideTracks.firstOrNull()
-            slideIndex in 3..4 -> slideTracks.getOrNull(2) ?: slideTracks.firstOrNull()
-            else -> slideTracks.firstOrNull()
-        }
-        replaySound.playSlideTrack(chosen, slideIndex)
-        if (slideIndex == totalSlides - 1) {
-            replaySound.playSfx(ReplaySfxKind.CHIME_FINALE)
-        } else {
-            replaySound.playSfx(ReplaySfxKind.SLIDE_POP)
-        }
-    }
-
-    LaunchedEffect(isPaused) {
-        replaySound.setPaused(isPaused)
-    }
 
     var selectedPeriod by remember { mutableStateOf(initialPeriod) }
     val availableYears = remember(history) {
@@ -639,6 +618,28 @@ fun BounzeReplayStoryOverlay(
     val totalSlides = slideThemes.size
     val activeTheme = slideThemes[slideIndex.coerceIn(0, totalSlides - 1)]
     val kineticPack = remember(slideIndex, data) { WrappedKineticDirector.buildThemePackForSlide(slideIndex, data) }
+
+    LaunchedEffect(packState, slideIndex, data.topTracks) {
+        if (packState != "STORY_OPEN") return@LaunchedEffect
+        val slideTracks = data.topTracks.map { it.first }
+        val chosen = when {
+            slideTracks.isEmpty() -> null
+            slideIndex in 0..1 -> slideTracks.firstOrNull()
+            slideIndex == 2 -> slideTracks.getOrNull(1) ?: slideTracks.firstOrNull()
+            slideIndex in 3..4 -> slideTracks.getOrNull(2) ?: slideTracks.firstOrNull()
+            else -> slideTracks.firstOrNull()
+        }
+        replaySound.playSlideTrack(chosen, slideIndex)
+        if (slideIndex == totalSlides - 1) {
+            replaySound.playSfx(ReplaySfxKind.CHIME_FINALE)
+        } else {
+            replaySound.playSfx(ReplaySfxKind.SLIDE_POP)
+        }
+    }
+
+    LaunchedEffect(isPaused) {
+        replaySound.setPaused(isPaused)
+    }
 
     val inf = rememberInfiniteTransition(label = "wrapped_ambient_inf")
     val wavePhase by inf.animateFloat(

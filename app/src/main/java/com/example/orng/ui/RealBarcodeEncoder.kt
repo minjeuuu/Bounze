@@ -69,7 +69,7 @@ object RealBarcodeEncoder {
                 when (ch) {
                     '’', '‘' -> sb.append('\'')
                     '“', '”' -> sb.append('"')
-                    '–', ' - ', '·' -> sb.append('-')
+                    '\u2013', '\u2014', '\u00B7' -> sb.append('-')
                     else -> Unit
                 }
             }

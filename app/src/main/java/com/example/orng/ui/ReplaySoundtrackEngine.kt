@@ -54,7 +54,7 @@ class ReplaySoundtrackEngine(private val context: Context) {
     }
 
     fun playSlideTrack(track: TrackEntity?, slideIndex: Int) {
-        val uriStr = track?.contentUri?.takeIf { it.isNotBlank() } ?: return
+        val uriStr = track?.uriString?.takeIf { it.isNotBlank() } ?: return
         if (uriStr == currentTrackUri && bgmPlayer != null) {
             if (bgmPlayer?.isPlaying == false) bgmPlayer?.play()
             return
