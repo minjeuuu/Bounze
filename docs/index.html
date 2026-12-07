@@ -226,6 +226,18 @@
     </div>
 
     <!-- Core Feature Bento Grid (6 Unique Custom SVG Icons + Brutalist Window Stripes) -->
+
+    <section class="kinetic-marquee-band" aria-hidden="true">
+      <div class="marquee-track track-a">
+        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
+        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
+      </div>
+      <div class="marquee-track track-b">
+        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
+        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
+      </div>
+    </section>
+
     <section id="features" class="section">
       <div class="wrap">
         <div class="section-head reveal">
@@ -543,6 +555,45 @@
               <span class="tape-spool spinning"></span>
             </div>
           </div>
+          <div class="mini-widget w-ipod reveal" style="--reveal-delay:220ms">
+            <div class="w-head"><span>CLICK-WHEEL 2x2</span><span class="w-live">RETRO</span></div>
+            <div class="w-ipod-body">
+              <div class="w-ipod-screen">
+                <strong id="widgetIpodTitle">Hype Groove</strong>
+                <span id="widgetIpodSub">NOW PLAYING</span>
+              </div>
+              <div class="w-ipod-wheel"><span></span></div>
+            </div>
+          </div>
+
+          <div class="mini-widget w-holo reveal" style="--reveal-delay:260ms">
+            <div class="w-head"><span>HOLO PHOTOCARD</span><span class="w-live">3D FOIL</span></div>
+            <div class="w-holo-card" id="widgetHoloCard">
+              <span class="w-holo-badge">LIMITED PRESS</span>
+              <strong id="widgetHoloTitle">Hype Groove</strong>
+              <span id="widgetHoloSub">SIDE A COLLECTOR</span>
+            </div>
+          </div>
+
+          <div class="mini-widget w-mascot-deck reveal" style="--reveal-delay:300ms">
+            <div class="w-head"><span>BOUNZY DECK 4x2</span><span class="w-live">REACTIVE</span></div>
+            <div class="w-mascot-row">
+              <canvas id="widgetBounzy" width="84" height="84" aria-label="Live Bounzy widget mascot"></canvas>
+              <div class="w-meta">
+                <strong id="widgetMascotMood">GROOVIN!</strong>
+                <span>Synced live to track vibe</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="mini-widget w-vu reveal" style="--reveal-delay:340ms">
+            <div class="w-head"><span>ANALOG VU 4x2</span><span class="w-live">0 dB</span></div>
+            <div class="w-vu-meters">
+              <div class="vu-dial"><span class="vu-label">L</span><span class="vu-needle" id="vuNeedleL"></span></div>
+              <div class="vu-dial"><span class="vu-label">R</span><span class="vu-needle" id="vuNeedleR"></span></div>
+            </div>
+          </div>
+
         </div>
       </div>
     </section>
@@ -713,6 +764,13 @@
       </div>
     </section>
   </main>
+
+
+  <div id="floatingQuickDock" class="floating-quick-dock" aria-label="Quick controls">
+    <button type="button" id="quickDockSynthBtn" class="qdock-btn qdock-lime" title="Toggle WebAudio Synth">SYNTH</button>
+    <button type="button" id="quickDockThemeBtn" class="qdock-btn qdock-paper" title="Switch Theme">THEME</button>
+    <a href="#release" class="qdock-btn qdock-pink" title="Get APK">GET APK</a>
+  </div>
 
   <footer class="footer">
     <div class="wrap footer-inner">

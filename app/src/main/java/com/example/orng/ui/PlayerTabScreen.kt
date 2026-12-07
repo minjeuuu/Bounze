@@ -1188,7 +1188,7 @@ fun PlayerTabScreen(
                 ) {
                     Box(
                         modifier = Modifier
-                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1320.dp) else Modifier)
+                            .then(if (isTabletPlayer) Modifier.widthIn(max = 1480.dp) else Modifier)
                             .fillMaxWidth()
                             .padding(horizontal = if (isTabletPlayer) 24.dp else 16.dp, vertical = 8.dp)
                             .height(44.dp)

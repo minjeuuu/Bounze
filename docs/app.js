@@ -147,7 +147,15 @@
     { id: 'CROWN_CHAMPION', label: 'Champion', bg: '#FFD84D' },
     { id: 'SHADES_COOL', label: 'Shades Cool', bg: '#B7F0B1' },
     { id: 'HEART_EYES_LOVE', label: 'Heart Eyes', bg: '#FF9DE2' },
-    { id: 'SLEEPY_ZZZ', label: 'Lo-Fi Sleep', bg: '#C7B8FF' }
+    { id: 'SLEEPY_ZZZ', label: 'Lo-Fi Sleep', bg: '#C7B8FF' },
+    { id: 'PARTY_JAM_HOST', label: 'Jam Host', bg: '#CCFF00' },
+    { id: 'BEAM_THROW_SEND', label: 'Bounze It', bg: '#7CD4FF' },
+    { id: 'EUROVISION_STAGE_DIVA', label: 'Stage Diva', bg: '#FFD84D' },
+    { id: 'KPOP_LIGHTSTICK_WAVE', label: 'Lightstick', bg: '#FF9DE2' },
+    { id: 'MIDNIGHT_CITY_POP', label: 'City Pop', bg: '#C7B8FF' },
+    { id: 'SYNTHWAVE_CRUISE', label: 'Synthwave', bg: '#FF785A' },
+    { id: 'LOFI_CAT_NAP', label: 'Lo-Fi Nap', bg: '#B7F0B1' },
+    { id: 'REPLAY_HYPE_REVEAL', label: 'Replay Drop', bg: '#CCFF00' }
   ];
 
   const SHELF_BOOKS = [
@@ -818,4 +826,74 @@
   initScrollReveals();
   initCounters();
   hydrateLatestRelease();
+
+
+  // Live 8-Widget Sync, 3D Pointer Tilt & Floating Quick Dock
+  (function initBounzeSiteEnhancements() {
+    const wBounzy = document.getElementById('widgetBounzy');
+    const wIpodTitle = document.getElementById('widgetIpodTitle');
+    const wHoloTitle = document.getElementById('widgetHoloTitle');
+    const wMascotMood = document.getElementById('widgetMascotMood');
+    const vuL = document.getElementById('vuNeedleL');
+    const vuR = document.getElementById('vuNeedleR');
+    const quickDock = document.getElementById('floatingQuickDock');
+    const qSynth = document.getElementById('quickDockSynthBtn');
+    const qTheme = document.getElementById('quickDockThemeBtn');
+
+    if (wBounzy && window.BounzyEngine) {
+      window.BounzyEngine.attach(wBounzy, { mood: 'DANCING_GROOVE', dark: false });
+      wBounzy.addEventListener('click', () => window.BounzyEngine.poke(wBounzy));
+    }
+
+    setInterval(() => {
+      const vibe = VIBES[activeVibeIdx] || VIBES[0];
+      if (wIpodTitle && vibe) wIpodTitle.textContent = vibe.title;
+      if (wHoloTitle && vibe) wHoloTitle.textContent = vibe.title;
+      if (wMascotMood && vibe) {
+        const sp = window.BounzyEngine && window.BounzyEngine.MOODS[vibe.mood];
+        wMascotMood.textContent = sp ? sp.quip : 'GROOVIN!';
+      }
+      if (wBounzy && vibe && window.BounzyEngine) {
+        window.BounzyEngine.setMood(wBounzy, isSpinning ? vibe.mood : 'SLEEPY_ZZZ');
+      }
+      if (vuL && vuR) {
+        const angL = isSpinning ? (-32 + Math.random() * 68) : -40;
+        const angR = isSpinning ? (-32 + Math.random() * 68) : -40;
+        vuL.style.transform = `translateX(-50%) rotate(${angL.toFixed(1)}deg)`;
+        vuR.style.transform = `translateX(-50%) rotate(${angR.toFixed(1)}deg)`;
+      }
+    }, 220);
+
+    const liveDeck = document.getElementById('liveDeck');
+    if (liveDeck && window.matchMedia('(pointer: fine)').matches) {
+      liveDeck.addEventListener('mousemove', (e) => {
+        const r = liveDeck.getBoundingClientRect();
+        const nx = (e.clientX - r.left) / r.width - 0.5;
+        const ny = (e.clientY - r.top) / r.height - 0.5;
+        liveDeck.style.transform = `perspective(900px) rotateX(${(-ny * 5).toFixed(2)}deg) rotateY(${(nx * 6).toFixed(2)}deg)`;
+      });
+      liveDeck.addEventListener('mouseleave', () => {
+        liveDeck.style.transform = '';
+      });
+    }
+
+    if (quickDock) {
+      const syncDock = () => {
+        if (window.scrollY > 360) quickDock.classList.add('visible');
+        else quickDock.classList.remove('visible');
+      };
+      window.addEventListener('scroll', syncDock, { passive: true });
+      syncDock();
+    }
+    if (qSynth && deckAudioBtn) {
+      qSynth.addEventListener('click', () => {
+        deckAudioBtn.click();
+        qSynth.textContent = isAudioOn ? 'MUTE' : 'SYNTH';
+      });
+    }
+    if (qTheme && themeCycleBtn) {
+      qTheme.addEventListener('click', () => themeCycleBtn.click());
+    }
+  })();
+
 })();

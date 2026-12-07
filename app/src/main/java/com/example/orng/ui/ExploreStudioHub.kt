@@ -540,7 +540,7 @@ fun ExploreStudioHub(
 
                     ExploreDestination.SETTINGS -> Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
                         LazyColumn(
-                            modifier = Modifier.widthIn(max = 1360.dp).fillMaxSize(),
+                            modifier = Modifier.widthIn(max = 1480.dp).fillMaxSize(),
                             contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = navBarBottom + 140.dp),
                             verticalArrangement = Arrangement.spacedBy(12.dp)
                         ) {
@@ -592,7 +592,7 @@ fun ExploreStudioHub(
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 1360.dp)
+                    .widthIn(max = 1480.dp)
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 contentPadding = PaddingValues(
@@ -2669,7 +2669,7 @@ private fun AestheticLiveTvScreen(
     Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
     LazyColumn(
         modifier = Modifier
-            .widthIn(max = 1360.dp)
+            .widthIn(max = 1480.dp)
             .fillMaxSize()
             .brutalElasticOverscroll(),
         contentPadding = PaddingValues(

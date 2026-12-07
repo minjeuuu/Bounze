@@ -255,7 +255,7 @@ fun DspAndToolsScreen(
 
             LazyColumn(
                 modifier = Modifier
-                    .widthIn(max = 1360.dp)
+                    .widthIn(max = 1480.dp)
                     .fillMaxSize()
                     .brutalElasticOverscroll(),
                 userScrollEnabled = !isKnobInteracting,

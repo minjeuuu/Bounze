@@ -113,6 +113,62 @@ window.BounzyEngine = (() => {
       body: '#FFD84D',
       periodMs: 520,
       amp: 0.105
+    },
+    PARTY_JAM_HOST: {
+      label: 'JAM HOST',
+      quip: 'ROOM OPEN!',
+      body: '#CCFF00',
+      periodMs: 420,
+      amp: 0.115
+    },
+    BEAM_THROW_SEND: {
+      label: 'BOUNZE IT',
+      quip: 'BEAMING TRACK!',
+      body: '#7CD4FF',
+      periodMs: 390,
+      amp: 0.11
+    },
+    EUROVISION_STAGE_DIVA: {
+      label: 'STAGE DIVA',
+      quip: '12 POINTS!!',
+      body: '#FFD84D',
+      periodMs: 460,
+      amp: 0.12
+    },
+    KPOP_LIGHTSTICK_WAVE: {
+      label: 'LIGHTSTICK',
+      quip: 'ENCORE!!',
+      body: '#FF9DE2',
+      periodMs: 440,
+      amp: 0.11
+    },
+    MIDNIGHT_CITY_POP: {
+      label: 'CITY POP',
+      quip: 'NEON DRIVE',
+      body: '#C7B8FF',
+      periodMs: 680,
+      amp: 0.068
+    },
+    SYNTHWAVE_CRUISE: {
+      label: 'SYNTHWAVE',
+      quip: 'RETRO PULSE',
+      body: '#FF785A',
+      periodMs: 600,
+      amp: 0.08
+    },
+    LOFI_CAT_NAP: {
+      label: 'LO-FI NAP',
+      quip: 'COZY VIBES...',
+      body: '#B7F0B1',
+      periodMs: 1850,
+      amp: 0.032
+    },
+    REPLAY_HYPE_REVEAL: {
+      label: 'REPLAY DROP',
+      quip: 'TOP 1% FAN!',
+      body: '#CCFF00',
+      periodMs: 400,
+      amp: 0.125
     }
   };
 
@@ -270,6 +326,39 @@ window.BounzyEngine = (() => {
     } else if (mood === 'EMOTIONAL_TEARS') {
       drawArm(bodyLeft, armY, bodyLeft - unit * 0.06, armY + unit * 0.13);
       drawArm(bodyLeft + bodyW, armY, bodyLeft + bodyW + unit * 0.06, armY + unit * 0.13);
+    } else if (mood === 'PARTY_JAM_HOST') {
+      drawCircle(ctx, cx - unit * 0.34, cy + unit * 0.25, unit * 0.095, '#111111', rim, sw * 0.5);
+      drawCircle(ctx, cx - unit * 0.34, cy + unit * 0.25, unit * 0.038, '#CCFF00');
+      drawCircle(ctx, cx + unit * 0.34, cy + unit * 0.25, unit * 0.095, '#111111', rim, sw * 0.5);
+      drawCircle(ctx, cx + unit * 0.34, cy + unit * 0.25, unit * 0.038, '#FF4D9E');
+    } else if (mood === 'BEAM_THROW_SEND') {
+      const bx = cx + unit * 0.30 + Math.abs(rawWave) * unit * 0.12;
+      const by = cy - unit * 0.28 - Math.abs(rawWave) * unit * 0.08;
+      drawLine(ctx, cx + unit * 0.15, cy - unit * 0.08, bx, by, '#7CD4FF', sw * 0.85);
+      drawCircle(ctx, bx, by, unit * 0.055, '#CCFF00', ink, 1.8);
+    } else if (mood === 'EUROVISION_STAGE_DIVA') {
+      drawLine(ctx, cx - unit * 0.42, cy - unit * 0.44, cx - unit * 0.06 + rawWave * unit * 0.08, cy + unit * 0.28, 'rgba(255,216,77,0.65)', sw * 1.1);
+      drawLine(ctx, cx + unit * 0.42, cy - unit * 0.44, cx + unit * 0.06 - rawWave * unit * 0.08, cy + unit * 0.28, 'rgba(255,77,158,0.65)', sw * 1.1);
+    } else if (mood === 'KPOP_LIGHTSTICK_WAVE') {
+      const lx = cx + unit * 0.33 + rawWave * unit * 0.10;
+      const ly = cy - unit * 0.26;
+      drawLine(ctx, cx + unit * 0.26, cy + unit * 0.12, lx, ly, ink, sw * 0.78);
+      drawCircle(ctx, lx, ly, unit * 0.095, 'rgba(255,157,226,0.55)');
+      drawCircle(ctx, lx, ly, unit * 0.065, '#FF4D9E', ink, 1.8);
+    } else if (mood === 'MIDNIGHT_CITY_POP' || mood === 'SYNTHWAVE_CRUISE') {
+      drawCircle(ctx, cx + unit * 0.34, cy - unit * 0.30, unit * 0.085, '#FF4D9E', ink, 1.6);
+      drawLine(ctx, cx + unit * 0.26, cy - unit * 0.28, cx + unit * 0.42, cy - unit * 0.28, '#FFD84D', 1.8);
+    } else if (mood === 'LOFI_CAT_NAP') {
+      drawCircle(ctx, cx + unit * 0.30, cy + unit * 0.24, unit * 0.075, '#FFB86C', ink, 1.6);
+      drawCircle(ctx, cx + unit * 0.30, cy + unit * 0.24, unit * 0.025, '#FFFBF0');
+    } else if (mood === 'REPLAY_HYPE_REVEAL') {
+      const cols = ['#CCFF00', '#FF4D9E', '#7CD4FF', '#FFD84D'];
+      for (let i = 0; i < 6; i++) {
+        const a = (i * Math.PI) / 3 + rawWave * 0.25;
+        const px = cx + Math.cos(a) * unit * 0.40;
+        const py = cy - unit * 0.04 + Math.sin(a) * unit * 0.34;
+        drawCircle(ctx, px, py, unit * 0.032, cols[i % cols.length], ink, 1.2);
+      }
     } else if (mood === 'WINK_GUIDE') {
       drawArm(bodyLeft, armY, bodyLeft - unit * 0.09, armY + unit * 0.07);
       drawArm(bodyLeft + bodyW, armY, bodyLeft + bodyW + unit * 0.16, armY - unit * 0.21 + rawWave * unit * 0.07, 1.15);

@@ -1,16 +1,18 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="16 16 76 76">
   <rect x="0" y="0" width="108" height="108" fill="#CCFF00"/>
-  <path d="M27.0,52.0 C27.0,26.5 81.0,26.5 81.0,52.0" fill="none" stroke="#111111" stroke-width="5.4" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M29.4,50.5 C30.4,29.8 77.6,29.8 78.6,50.5" fill="none" stroke="#FFFBF0" stroke-width="2.0" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M24.50,47.00 H26.50 A3.00,3.00 0 0,1 29.50,50.00 V62.00 A3.00,3.00 0 0,1 26.50,65.00 H24.50 A3.00,3.00 0 0,1 21.50,62.00 V50.00 A3.00,3.00 0 0,1 24.50,47.00 Z" fill="#FF4D9E" stroke="#111111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M81.50,47.00 H83.50 A3.00,3.00 0 0,1 86.50,50.00 V62.00 A3.00,3.00 0 0,1 83.50,65.00 H81.50 A3.00,3.00 0 0,1 78.50,62.00 V50.00 A3.00,3.00 0 0,1 81.50,47.00 Z" fill="#7CD4FF" stroke="#111111" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
-  <path d="M44.50,39.00 H69.50 A12.50,12.50 0 0,1 82.00,51.50 V66.50 A12.50,12.50 0 0,1 69.50,79.00 H44.50 A12.50,12.50 0 0,1 32.00,66.50 V51.50 A12.50,12.50 0 0,1 44.50,39.00 Z" fill="#111111"/>
-  <path d="M41.50,36.00 H66.50 A12.50,12.50 0 0,1 79.00,48.50 V63.50 A12.50,12.50 0 0,1 66.50,76.00 H41.50 A12.50,12.50 0 0,1 29.00,63.50 V48.50 A12.50,12.50 0 0,1 41.50,36.00 Z" fill="#FFFBF0" stroke="#111111" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
-  <ellipse cx="43.5" cy="53.2" rx="4.5" ry="5.2" fill="#111111"/>
-  <circle cx="42.7" cy="50.9" r="1.6" fill="#FFFFFF"/>
-  <path d="M60.2,49.6 L68.2,53.2 L60.2,56.8" fill="none" stroke="#111111" stroke-width="3.5" stroke-linecap="round" stroke-linejoin="round"/>
-  <rect x="33.6" y="59.4" width="7.4" height="3.6" rx="1.8" fill="#FF8AC9"/>
-  <rect x="67.0" y="59.4" width="7.4" height="3.6" rx="1.8" fill="#FF8AC9"/>
-  <path d="M46.2,61.5 L61.8,61.5 Q54.0,72.2 46.2,61.5 Z" fill="#111111"/>
-  <path d="M50.0,65.8 Q54.0,70.0 58.0,65.8 Q54.0,64.0 50.0,65.8 Z" fill="#FF4D9E"/>
+  <path d="M29.0,53.0 C29.0,27.5 79.0,27.5 79.0,53.0" fill="none" stroke="#111111" stroke-width="5.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M31.2,51.5 C32.0,30.8 76.0,30.8 76.8,51.5" fill="none" stroke="#FFFBF0" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M25.00,48.00 H28.00 A3.50,3.50 0 0,1 31.50,51.50 V61.50 A3.50,3.50 0 0,1 28.00,65.00 H25.00 A3.50,3.50 0 0,1 21.50,61.50 V51.50 A3.50,3.50 0 0,1 25.00,48.00 Z" fill="#FF4D9E" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M80.00,48.00 H83.00 A3.50,3.50 0 0,1 86.50,51.50 V61.50 A3.50,3.50 0 0,1 83.00,65.00 H80.00 A3.50,3.50 0 0,1 76.50,61.50 V51.50 A3.50,3.50 0 0,1 80.00,48.00 Z" fill="#7CD4FF" stroke="#111111" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/>
+  <path d="M45.00,40.50 H69.00 A13.50,13.50 0 0,1 82.50,54.00 V66.00 A13.50,13.50 0 0,1 69.00,79.50 H45.00 A13.50,13.50 0 0,1 31.50,66.00 V54.00 A13.50,13.50 0 0,1 45.00,40.50 Z" fill="#111111"/>
+  <path d="M42.00,37.50 H66.00 A13.50,13.50 0 0,1 79.50,51.00 V63.00 A13.50,13.50 0 0,1 66.00,76.50 H42.00 A13.50,13.50 0 0,1 28.50,63.00 V51.00 A13.50,13.50 0 0,1 42.00,37.50 Z" fill="#FFFBF0" stroke="#111111" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="37.6" y="41.6" width="20.8" height="3.8" rx="1.9" fill="#E9FF9C"/>
+  <ellipse cx="43.2" cy="54.2" rx="4.6" ry="5.4" fill="#111111"/>
+  <circle cx="42.05" cy="51.5" r="1.75" fill="#FFFFFF"/>
+  <circle cx="45.05" cy="55.2" r="0.85" fill="#FFFFFF"/>
+  <path d="M59.8,55.0 Q64.8,48.6 69.8,55.0" fill="none" stroke="#111111" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"/>
+  <rect x="33.3" y="60.2" width="8.2" height="3.8" rx="1.9" fill="#FF8AC9"/>
+  <rect x="66.5" y="60.2" width="8.2" height="3.8" rx="1.9" fill="#FF8AC9"/>
+  <path d="M46.2,62.2 L61.8,62.2 Q54.0,73.2 46.2,62.2 Z" fill="#111111"/>
+  <path d="M49.8,66.6 Q54.0,71.0 58.2,66.6 Q54.0,64.8 49.8,66.6 Z" fill="#FF4D9E"/>
 </svg>

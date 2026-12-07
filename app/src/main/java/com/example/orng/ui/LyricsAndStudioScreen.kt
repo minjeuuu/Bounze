@@ -29,6 +29,7 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
@@ -391,12 +392,12 @@ fun LyricsAndStudioScreen(
         }
     }
 
-    OrngBackdrop(modifier = Modifier.fillMaxSize()) {
+    OrngBackdrop(modifier = Modifier.fillMaxSize().navigationBarsPadding()) {
         Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
             Column(
                 modifier = Modifier
                     .fillMaxSize()
-                    .widthIn(max = 860.dp)
+                    .widthIn(max = 1360.dp)
             ) {
                 // SOLID OPAQUE TOP BAR (Zero Scroll Cropping!)
                 Column(

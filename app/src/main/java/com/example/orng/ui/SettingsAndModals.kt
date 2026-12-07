@@ -595,7 +595,8 @@ fun BounzeFullBleedDialog(
             onDispose { }
         }
         BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
-            val useFloatingCard = compactCardMaxWidth != null && maxWidth >= 600.dp
+            val isTabletLandscapeModal = maxWidth >= 840.dp && maxWidth > maxHeight
+            val useFloatingCard = !isTabletLandscapeModal && compactCardMaxWidth != null && maxWidth >= 600.dp
             if (useFloatingCard) {
                 Box(
                     modifier = Modifier
@@ -1142,7 +1143,7 @@ fun SettingsFullScreen(
 
             Column(
                 modifier = Modifier
-                    .widthIn(max = 1140.dp)
+                    .widthIn(max = 1380.dp)
                     .fillMaxSize()
             ) {
                 val activeSpec = categories.firstOrNull { it.id == activeCategory }

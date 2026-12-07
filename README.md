@@ -4,7 +4,7 @@
 
 # BOUNZE!
 
-**A bold Neo-Brutalist music, video, karaoke, live radio, and live TV experience for Android phones and tablets — packed with studio-clear instrumentals, voice-synced lyrics, global listening parties, expressive Bounzy animations, dynamic Replay stories, 36 live home widgets, and 16 custom app icons.**
+**A bold Neo-Brutalist music, video, karaoke, live radio, and live TV experience for Android phones and tablets, packed with studio-clear instrumentals, voice-synced lyrics, global listening parties, expressive Bounzy animations, dynamic Replay stories, 36 live home widgets, and 16 custom app icons.**
 
 Created and designed by **Matthew Corpuz**
 
@@ -20,9 +20,9 @@ Created and designed by **Matthew Corpuz**
 
 ## Welcome to BOUNZE!
 
-**BOUNZE!** is built for people who actually love music — whether you collect lossless albums on your phone, sing karaoke at full volume, discover live global radio and TV channels, follow synced lyrics in different languages, or host listening sessions with friends across the world.
+**BOUNZE!** is built for people who truly love music, whether you collect lossless albums on your phone, sing karaoke at full volume, tune into live global radio and TV channels, follow synced lyrics across different languages, or host listening sessions with friends anywhere in the world.
 
-Everything lives inside a vivid, tactile Neo-Brutalist design built to feel responsive, playful, and crisp on both phones and landscape tablets.
+Every screen lives inside a vivid, tactile Neo-Brutalist design built to feel responsive, playful, and sharp on both compact phones and landscape tablets.
 
 ---
 
@@ -39,13 +39,13 @@ Everything lives inside a vivid, tactile Neo-Brutalist design built to feel resp
 - **Clean, Loud Instrumentals:** Remove vocals from your songs while keeping drums, bass, and stereo instruments punchy and full.
 - **4 Singing Modes:** Flip between **Full Instrumental**, **Guide Vocal**, **Duet**, and **Acapella** in one tap.
 - **14 Genre Presets:** Pick tuned profiles for Pop, Ballad, Rock, Acoustic, K-Pop, Hip-Hop, EDM, Jazz, Lo-Fi, Choir, Live Concert, Podcast, Retro Vinyl, and Custom.
-- **Key, Speed & 10-Band Equalizer:** Transpose pitch up or down by 12 semitones, adjust speed, dial in custom EQ profiles, or switch between acoustic reverb rooms.
+- **Key, Speed & 10-Band Equalizer:** Transpose pitch up or down by 12 semitones, adjust playback speed, dial in custom EQ profiles, or switch between acoustic reverb rooms.
 
 ---
 
 ### 3. Follow Every Word with Live Lyrics & Story Cards
 - **Whole-Word Syllable Highlighting:** Words stay intact and readable while the active syllable lights up smoothly right with the singer's voice.
-- **Translations & Pronunciation Guides:** Read original lyrics alongside pronunciation guides and translations across 800+ languages — with accurate Japanese, Korean, Chinese, Tagalog, Spanish, and international script support.
+- **Translations & Pronunciation Guides:** Read original lyrics alongside pronunciation guides and translations across 800+ languages, with accurate Japanese, Korean, Chinese, Tagalog, Spanish, and international script support.
 - **Music Video & Radio Lyrics:** Live lyrics stay aligned even on music videos with cinematic intros or dialogue breaks, as well as live radio broadcasts.
 - **Share Lyrics to Instagram Stories:** Pick your favorite lines and export bold `1080x1920` lyric cards straight to Instagram Stories or anywhere you share.
 
@@ -61,7 +61,7 @@ Everything lives inside a vivid, tactile Neo-Brutalist design built to feel resp
 ---
 
 ### 5. Live Radio & Free Live TV from Around the World
-- **Global Live Radio:** Tune into thousands of live stations from around the world by country, genre, or mood — all streaming fresh from live broadcast directories.
+- **Global Live Radio:** Tune into thousands of live stations from around the world by country, genre, or mood, all streaming fresh from live broadcast directories.
 - **Free Live TV Channels:** Watch music TV, news, movies, anime, sports, and international public channels right inside the app.
 - **Instant Song Recognition:** Identify what is playing on live Radio, TV, or around you and jump directly to synced lyrics.
 
@@ -73,8 +73,8 @@ Everything lives inside a vivid, tactile Neo-Brutalist design built to feel resp
 
 ---
 
-### 7. Meet Bounzy — Your Reactive Music Companion
-**Bounzy** dances, reacts, and changes outfits and props to match whatever you are listening to — with over 80 animated moods spanning Eurovision stage spotlights, K-Pop lightsticks, DJ vinyl battles, acoustic campfires, cozy lo-fi naps, heartbreaking ballads, jam room hosting, file beaming, and Replay celebrations.
+### 7. Meet Bounzy: Your Reactive Music Companion
+**Bounzy** dances, reacts, and changes outfits and props to match whatever you are listening to, with over 80 animated moods spanning Eurovision stage spotlights, K-Pop lightsticks, DJ vinyl battles, acoustic campfires, cozy lo-fi naps, heartbreaking ballads, jam room hosting, file beaming, and Replay celebrations.
 
 ---
 
@@ -88,12 +88,12 @@ Everything lives inside a vivid, tactile Neo-Brutalist design built to feel resp
 ### 9. Creative Poster Lab, Zen Focus Desk & Adaptive Tablet Mode
 - **Creative Export Lab:** Turn your favorite artists, albums, or songs into Neo-Brutalist receipts, vinyl sleeves, cassette J-cards, and magazine prints.
 - **Zen Focus Desk:** Stay focused with built-in Pomodoro timers paired with rain, cafe, ocean, fireplace, and wind soundscapes.
-- **Phone & Tablet Ready:** Built to look sharp on compact phones, large screens, and full-screen landscape tablets, with TV Cast projection for big-screen Now Playing displays.
+- **Phone & Tablet Ready:** Built to look crisp on compact phones, large screens, and full-screen landscape tablets, with TV Cast projection for big-screen Now Playing displays.
 
 ---
 
 ### 10. 36 Live Home Screen Widgets
-Customize and pin 36 live home-screen widgets — from spinning vinyl turntables, cassette decks, Walkmans, classic click-wheel players, CRT monitors, dual DJ decks, and retro FM radios to Swiss posters, Polaroid cards, holographic photocards, live lyric tickers, karaoke stages, and Bounzy mascot widgets.
+Customize and pin 36 live home-screen widgets, from spinning vinyl turntables, cassette decks, Walkmans, classic click-wheel players, CRT monitors, dual DJ decks, and retro FM radios to Swiss posters, Polaroid cards, holographic photocards, live lyric tickers, karaoke stages, and Bounzy mascot widgets.
 
 ---
 

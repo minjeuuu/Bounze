@@ -600,7 +600,7 @@ fun YouTubeMusicHubScreen(
 
     LazyColumn(
         modifier = Modifier
-            .widthIn(max = 1160.dp)
+            .widthIn(max = 1440.dp)
             .fillMaxSize()
             .brutalElasticOverscroll()
             .testTag("youtube_music_hub"),

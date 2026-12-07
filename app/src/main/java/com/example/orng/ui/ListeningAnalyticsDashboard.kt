@@ -227,7 +227,7 @@ fun ListeningAnalyticsDashboard(
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
-            .widthIn(max = 1040.dp)
+            .widthIn(max = 1380.dp)
             .brutalElasticOverscroll()
             .testTag("listening_analytics_dashboard"),
         contentPadding = PaddingValues(
