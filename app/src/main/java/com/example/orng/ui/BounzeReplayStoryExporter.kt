@@ -569,7 +569,7 @@ object BounzeReplayStoryExporter {
 
         // Dynamic 24-hour energy bar chart
         val chartCard = RectF(60f, 254f, w - 60f, 770f)
-        drawBrutalCard(canvas, chartCard, Color(0xFF1C2032.toInt()), radius = 34f, shadowShift = 14f, shadowColor = ACID, strokeColor = ACID)
+        drawBrutalCard(canvas, chartCard, 0xFF1C2032.toInt(), radius = 34f, shadowShift = 14f, shadowColor = ACID, strokeColor = ACID)
         canvas.drawText("LISTENING RHYTHM · PEAK ${data.peakHourLabel}", chartCard.left + 34f, chartCard.top + 58f, Paint(Paint.ANTI_ALIAS_FLAG).apply { color = CYAN; typeface = fonts.mono; textSize = 26f; isFakeBoldText = true })
         val dist = data.hourlyDistribution.ifEmpty { List(24) { (it * 7 + 5) % 14 + 3 } }
         val maxVal = (dist.maxOrNull() ?: 1).coerceAtLeast(1)

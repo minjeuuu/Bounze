@@ -628,3 +628,66 @@ private fun DrawScope.drawSplashBolt(center: Offset, radius: Float, angleDeg: Fl
         drawPath(p, ink, style = Stroke(2.6.dp.toPx(), join = StrokeJoin.Round))
     }
 }
+
+
+@Composable
+fun BounzeCreatorSignatureCard(modifier: Modifier = Modifier) {
+    val tokens = LocalOrngTokens.current
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .padding(end = 4.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF111111))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFFFFD84D))
+                .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(16.dp))
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(12.dp)
+        ) {
+            BounzeMascotCanvas(
+                mood = BounzyMood.WINK_GUIDE,
+                accentColor = Color(0xFFCCFF00),
+                secondaryColor = Color(0xFFFF4D9E),
+                forceLightRim = false,
+                stableBodyColor = true,
+                modifier = Modifier.size(54.dp)
+            )
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "MADE BY MATTHEW CORPUZ",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontFamily = tokens.displayFont,
+                        fontWeight = FontWeight.Black,
+                        letterSpacing = 0.6.sp
+                    ),
+                    color = Color(0xFF111111)
+                )
+                Text(
+                    text = "BOUNZE! STUDIO",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Bold
+                    ),
+                    color = Color(0xFF282433)
+                )
+            }
+            NeoBrutalCartoonSticker(
+                kind = BrutalStickerKind.STARBURST,
+                size = 34.dp,
+                primaryColor = Color(0xFFCCFF00),
+                rotationDeg = 10f
+            )
+        }
+    }
+}
