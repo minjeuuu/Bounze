@@ -1,5 +1,7 @@
 package com.example.orng.ui
 
+import com.example.orng.lyrics.JapaneseKanjiGuard
+
 import android.view.HapticFeedbackConstants
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility

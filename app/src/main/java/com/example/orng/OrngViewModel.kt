@@ -3454,6 +3454,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun toggleFavorite(track: TrackEntity) {
+        com.example.orng.ui.GlobalLikeToastBus.emit(!track.isFavorite, track.title)
         updateTrackMetadata(track.copy(isFavorite = !track.isFavorite))
     }
 

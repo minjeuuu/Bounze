@@ -1089,7 +1089,7 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }
 
-        // Observe Smartwatch / Galaxy Fit3 configuration changes immediately
+        // Observe Smartwatch / Standard Media configuration changes immediately
         serviceScope.launch {
             SmartwatchDisplayBridge.config.collectLatest {
                 if (::player.isInitialized && ::sessionPlayer.isInitialized && player.mediaItemCount > 0) {
@@ -1098,7 +1098,7 @@ class OrngPlaybackService : MediaSessionService() {
             }
         }
 
-        // Stream live synced lyrics & visual artwork to Samsung Galaxy Fit3 / Wearables on line change
+        // Stream live synced lyrics & visual artwork to Samsung Standard Media / Wearables on line change
         serviceScope.launch {
             SmartwatchLiveLyricBus.snapshot.collectLatest { snap ->
                 if (!::player.isInitialized || !::sessionPlayer.isInitialized) return@collectLatest

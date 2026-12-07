@@ -98,7 +98,7 @@ enum class WatchDeviceProfile(
 ) {
     SAMSUNG_GALAXY_FIT3(
         id = "samsung_fit3",
-        displayName = "Samsung Galaxy Fit3",
+        displayName = "Samsung Standard Media",
         screenSpec = "1.6\" AMOLED · 256×402",
         artWidthPx = 256,
         artHeightPx = 256,
@@ -601,7 +601,7 @@ object WatchMetadataFormatter {
                     buildWatchVisualBars(payload.audioEnergy, activeLyric.hashCode())
                 } else ""
                 if (activeLyric.isNotBlank()) {
-                    // Put live lyric directly in TITLE (Line 1 big text on Samsung Galaxy Fit3 Media Controller)
+                    // Put live lyric directly in TITLE (Line 1 big text on Samsung Standard Media Media Controller)
                     finalTitle = ellipsizeSmart("♪ $activeLyric", profile.maxTitleChars + 14)
                     val secondLine = when {
                         nextLyric.isNotBlank() && visualMeter.isNotBlank() -> "$visualMeter $nextLyric"

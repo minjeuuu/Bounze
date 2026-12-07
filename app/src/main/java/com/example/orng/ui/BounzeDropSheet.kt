@@ -661,7 +661,7 @@ fun BounzeDropModalScreen(
                         }
                     }
 
-                    // Unified Cross-Network & Wi-Fi Launch Controls (Quick Share removed!)
+                    // Unified Cross-Network & Wi-Fi Launch Controls (Bounze Anywhere Relay removed!)
                     if (track != null && isShareable) {
                         BrutalMechanicalButton(
                             onClick = { performLaunchBounce() },

@@ -2004,3 +2004,12 @@ private fun AnimatedReactionParticle(
         )
     }
 }
+
+
+object VideoSessionPositionKeeper {
+    private val positions = java.util.concurrent.ConcurrentHashMap<String, Long>()
+    fun save(videoId: String, posMs: Long) {
+        if (videoId.isNotBlank() && posMs > 500L) positions[videoId] = posMs
+    }
+    fun restore(videoId: String): Long = positions[videoId] ?: 0L
+}

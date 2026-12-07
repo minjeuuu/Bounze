@@ -5879,3 +5879,10 @@ fun ExportWavClipFullScreen(
         }
     }
 }
+
+
+@Composable
+fun isBounzeTabletLandscape(): Boolean {
+    val cfg = androidx.compose.ui.platform.LocalConfiguration.current
+    return cfg.screenWidthDp >= 600 && cfg.screenWidthDp > cfg.screenHeightDp
+}
