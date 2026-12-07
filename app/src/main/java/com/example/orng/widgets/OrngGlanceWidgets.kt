@@ -352,7 +352,7 @@ object WidgetSyncManager {
 
     internal fun activePinnedWidgets(context: Context, forceRefresh: Boolean = false): List<Pair<Class<out GlanceAppWidget>, GlanceAppWidget>> {
         val now = System.currentTimeMillis()
-        if (!forceRefresh && now - cachedPinnedWidgetsAtMs < 1_800L && cachedPinnedWidgetsAtMs > 0L) {
+        if (!forceRefresh && now - cachedPinnedWidgetsAtMs < 600L && cachedPinnedWidgetsAtMs > 0L) {
             return cachedPinnedWidgets
         }
         val awm = AppWidgetManager.getInstance(context) ?: return allWidgets
@@ -394,6 +394,7 @@ object WidgetSyncManager {
         showTechBadge: Boolean
     ) {
         saveStylePreferences(context, opacity, cornerRadiusDp, showTechBadge)
+        cachedPinnedWidgetsAtMs = 0L
         val sp = context.getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
         pushAllUpdates(
             context = context,
@@ -444,7 +445,7 @@ object WidgetSyncManager {
 
         val now = System.currentTimeMillis()
         if (android.os.SystemClock.elapsedRealtime() < widgetUserToggleLockUntilMs) return@coroutineScope
-        if (now - lastLivePushWallMs < 380L && lyricCurrent.isBlank()) return@coroutineScope
+        if (now - lastLivePushWallMs < 110L && lyricCurrent.isBlank()) return@coroutineScope
         if (!widgetStateMutex.tryLock()) return@coroutineScope
 
         try {

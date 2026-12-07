@@ -573,6 +573,34 @@ fun BounzeReplayStoryOverlay(
     val view = LocalView.current
     val tokens = LocalOrngTokens.current
     val scope = rememberCoroutineScope()
+    val replaySound = remember(context) { ReplaySoundtrackEngine(context.applicationContext) }
+    var replayMuted by remember { mutableStateOf(false) }
+
+    androidx.compose.runtime.DisposableEffect(replaySound) {
+        onDispose { replaySound.release() }
+    }
+
+    LaunchedEffect(packState, slideIndex, data.topTracks) {
+        if (packState != "STORY_OPEN") return@LaunchedEffect
+        val slideTracks = data.topTracks.map { it.first }
+        val chosen = when {
+            slideTracks.isEmpty() -> null
+            slideIndex in 0..1 -> slideTracks.firstOrNull()
+            slideIndex == 2 -> slideTracks.getOrNull(1) ?: slideTracks.firstOrNull()
+            slideIndex in 3..4 -> slideTracks.getOrNull(2) ?: slideTracks.firstOrNull()
+            else -> slideTracks.firstOrNull()
+        }
+        replaySound.playSlideTrack(chosen, slideIndex)
+        if (slideIndex == totalSlides - 1) {
+            replaySound.playSfx(ReplaySfxKind.CHIME_FINALE)
+        } else {
+            replaySound.playSfx(ReplaySfxKind.SLIDE_POP)
+        }
+    }
+
+    LaunchedEffect(isPaused) {
+        replaySound.setPaused(isPaused)
+    }
 
     var selectedPeriod by remember { mutableStateOf(initialPeriod) }
     val availableYears = remember(history) {
@@ -664,6 +692,7 @@ fun BounzeReplayStoryOverlay(
     fun triggerPackRip() {
         if (packState != "PACK_SEALED") return
         packState = "PACK_RIPPING"
+        replaySound.playSfx(ReplaySfxKind.FOIL_TEAR)
         runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
         scope.launch {
             val startRip = tearProgress.coerceIn(0f, 0.95f)
@@ -727,6 +756,7 @@ fun BounzeReplayStoryOverlay(
 
     fun saveReplayToGallery(layout: ReplayShareLayout, animatedVideo: Boolean) {
         if (isExporting) return
+        replaySound.playSfx(ReplaySfxKind.SHUTTER_SAVE)
         isExporting = true
         runCatching { view.performHapticFeedback(HapticFeedbackConstants.CONFIRM) }
         scope.launch {

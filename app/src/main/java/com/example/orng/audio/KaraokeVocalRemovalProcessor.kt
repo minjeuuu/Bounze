@@ -755,8 +755,8 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
 
             val targetMakeup = if (autoMakeup && s > 0.04f && warmupHops >= 4 && preRmsEnv > 2e-5f) {
                 val refEnergy = preRmsEnv * (1f - 0.04f * s)
-                val ratio = sqrt((refEnergy + 3e-5f) / (postRmsEnv + 3e-5f))
-                (1f + (ratio - 1f) * 0.88f * s).coerceIn(0.96f, 2.25f)
+                val ratio = sqrt((refEnergy + 4e-5f) / (postRmsEnv + 4e-5f))
+                (1f + (ratio - 1f) * 0.82f * s).coerceIn(0.96f, 1.78f)
             } else {
                 1f
             }
@@ -1019,7 +1019,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                         // Ultra-smooth broadband center-vocal nulling (ZERO jagged per-bin musical noise or consonant bleed):
                         // Clean raised-cosine bandWeight cancels dead-center vocals by -60 dB while leaving
                         // sub-bass (<135Hz) and studio air (>7.2kHz) 100% untouched!
-                        val deepCut = (s * bandWeight * (0.96f + 0.0395f * centerVocalProb)).coerceIn(0f, 0.9995f)
+                        val deepCut = (s * bandWeight * (0.975f + 0.0245f * centerVocalProb)).coerceIn(0f, 0.9995f)
                         val mask = (1f - deepCut).coerceIn(0.0005f, 1f)
                         if (formantBoost > 0.05f) {
                             formantNotchSum += mask
@@ -1057,7 +1057,9 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
             val c0 = rawMidMask[k]
             val p1 = rawMidMask[min(HALF_BINS - 1, k + 1)]
             val p2 = rawMidMask[min(HALF_BINS - 1, k + 2)]
-            val freqSmoothed = m2 * 0.10f + m1 * 0.20f + c0 * 0.40f + p1 * 0.20f + p2 * 0.10f
+            val m3 = rawMidMask[max(0, k - 3)]
+            val p3 = rawMidMask[min(HALF_BINS - 1, k + 3)]
+            val freqSmoothed = m3 * 0.06f + m2 * 0.12f + m1 * 0.19f + c0 * 0.26f + p1 * 0.19f + p2 * 0.12f + p3 * 0.06f
 
             val alpha = if (mode == KaraokeEngineMode.INSTRUMENTAL) {
                 if (freqSmoothed < smoothMidMask[k]) 0.82f else 0.28f
@@ -1079,7 +1081,7 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
                 KaraokeEngineMode.INSTRUMENTAL -> if (freq < subHz) {
                     1.0f
                 } else {
-                    ((1f + s * (safeWidth - 1f) * 0.65f) * bodyCurve).coerceAtMost(1.42f)
+                    ((1f + s * (safeWidth - 1f) * 0.58f) * bodyCurve).coerceAtMost(1.26f)
                 }
                 KaraokeEngineMode.GUIDE_VOCAL, KaraokeEngineMode.DUET_BALANCE -> (1f + s * (safeWidth - 1f) * 0.30f).coerceAtMost(1.18f)
                 KaraokeEngineMode.VOCAL_ISOLATE -> (1f - s * 0.97f).coerceIn(0.015f, 1f)

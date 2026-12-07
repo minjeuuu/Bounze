@@ -166,7 +166,7 @@ class OrngPlaybackService : MediaSessionService() {
                 else -> currentPlaying
             }
             if (cmd == "TOGGLE_PLAY") {
-                svc.widgetToggleLockUntilMs = android.os.SystemClock.elapsedRealtime() + 1_100L
+                svc.widgetToggleLockUntilMs = android.os.SystemClock.elapsedRealtime() + 180L
                 svc.lastSyncedPlaying = predictedPlaying
             }
             android.os.Handler(android.os.Looper.getMainLooper()).post {
@@ -1872,7 +1872,7 @@ class OrngPlaybackService : MediaSessionService() {
                     if (android.os.SystemClock.elapsedRealtime() >= widgetToggleLockUntilMs) {
                         syncWidgets(isPlaying = true, forceProgressTick = true)
                     }
-                    delay(480L)
+                    delay(240L)
                 } else {
                     // Screen is off: idle cheaply until the user wakes the screen
                     delay(2_500L)
