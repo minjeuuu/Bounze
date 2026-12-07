@@ -393,7 +393,7 @@ fun BounzeDropModalScreen(
                                             horizontalArrangement = Arrangement.spacedBy(7.dp)
                                         ) {
                                             BounzeMascotCanvas(
-                                                mood = runCatching { BounzyMood.valueOf(peer.moodKey) }.getOrDefault(BounzyMood.UPBEAT_PARTY_JUMP),
+                                                mood = runCatching { BounzyMood.valueOf(peer.moodKey) }.getOrDefault(BounzyMood.BEAM_THROW_SEND),
                                                 accentColor = Color(0xFFFFD84D),
                                                 secondaryColor = Color(0xFFFF4D9E),
                                                 stableBodyColor = true,
@@ -500,15 +500,13 @@ fun BounzeDropModalScreen(
                                             text = "${track.artist} / ${track.album}",
                                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
                                             color = Color(0xFF334155),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                         Text(
                                             text = track.technicalBadge,
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                                             color = Color(0xFF0F172A),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                     }
                                 }
@@ -681,8 +679,7 @@ fun BounzeDropModalScreen(
                                         fontWeight = FontWeight.Black
                                     ),
                                     color = Color(0xFF111111),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -717,8 +714,7 @@ fun BounzeDropModalScreen(
                                             text = "SEND ANYWHERE",
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = Color(0xFF111111),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                     }
                                 }
@@ -740,8 +736,7 @@ fun BounzeDropModalScreen(
                                         text = "EXPORT .BOUNZEPACK",
                                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 }
                             }
@@ -837,7 +832,7 @@ fun BounzeDropModalScreen(
                                     }
                                 }
                                 BounzeMascotCanvas(
-                                    mood = if (dropState.lastCaughtTrackTitle.isNotBlank()) BounzyMood.CROWN_CHAMPION else BounzyMood.UPBEAT_PARTY_JUMP,
+                                    mood = when { dropState.lastCaughtTrackTitle.isNotBlank() -> BounzyMood.ROCKET_FILE_DELIVERY; dropState.isCatchingMode -> BounzyMood.BEAM_CATCH_DROP; else -> BounzyMood.BEAM_THROW_SEND },
                                     accentColor = Color(0xFFFFD84D),
                                     secondaryColor = Color(0xFFFF4D9E),
                                     stableBodyColor = true,

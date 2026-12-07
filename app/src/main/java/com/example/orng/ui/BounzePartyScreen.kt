@@ -88,7 +88,10 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 private val PARTY_MOOD_PICKS = listOf(
-    "UPBEAT_PARTY_JUMP" to "PARTY",
+    "PARTY_JAM_HOST" to "JAM HOST",
+        "PARTY_SYNC_DANCE" to "SYNC JAM",
+        "PARTY_CROWD_WAVE" to "CROWD WAVE",
+        "UPBEAT_PARTY_JUMP" to "PARTY",
     "DJ_SCRATCH" to "DJ DECK",
     "CROWN_CHAMPION" to "VIP",
     "SHADES_COOL" to "CHILL",
@@ -136,7 +139,7 @@ fun BounzePartyScreen(
     var nickname by remember(defaultDisplayName) {
         mutableStateOf(defaultDisplayName.ifBlank { "Bounzer" })
     }
-    var selectedMoodKey by remember { mutableStateOf("UPBEAT_PARTY_JUMP") }
+    var selectedMoodKey by remember { mutableStateOf("PARTY_JAM_HOST") }
     var joinInput by remember { mutableStateOf("") }
     var showAddTrackSheet by remember { mutableStateOf(false) }
     var trackFilter by remember { mutableStateOf("") }
@@ -386,15 +389,13 @@ fun BounzePartyScreen(
                                                         text = "${nearby.hostName} · ${nearby.roomCode}",
                                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                                         color = Color.White,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                     Text(
                                                         text = nearby.trackTitle.ifBlank { "Live Jam Ready" },
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = Color(0xFF7CD4FF),
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                 }
                                                 OrngPillBadge(
@@ -554,8 +555,7 @@ fun BounzePartyScreen(
                                         text = "CODE: ${partyState.roomCode}",
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                     Text(
                                         text = "Friends anywhere can join with Room Code ${partyState.roomCode} (works on ANY network | no IP address needed)!",
@@ -739,15 +739,13 @@ fun BounzePartyScreen(
                                         text = partyState.nowPlaying.title.ifBlank { "Play a track to sync everyone!" },
                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                         color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                     Text(
                                         text = partyState.nowPlaying.artist.ifBlank { "Waiting for host playback..." },
                                         style = MaterialTheme.typography.labelMedium,
                                         color = tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 }
                                 if (partyState.role == BounzePartyRole.HOST || partyState.allowGuestControl) {
@@ -842,8 +840,7 @@ fun BounzePartyScreen(
                                                 text = livePartyLyric,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black, fontSize = 9.5.sp),
                                                 color = tokens.palette.accent,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
+                                                softWrap = true,
                                                 modifier = Modifier.weight(1f).padding(start = 10.dp)
                                             )
                                         }

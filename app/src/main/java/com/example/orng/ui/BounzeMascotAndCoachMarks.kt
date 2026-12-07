@@ -171,7 +171,15 @@ enum class BounzyMood(val label: String) {
     ACOUSTIC_CAMPFIRE_STRUM("CAMPFIRE"),
     FESTIVAL_CONFETTI_CANNON("CONFETTI"),
     BEATBOX_BOOMBOX("BOOMBOX"),
-    VINYL_RECORD_COLLECTOR("CRATE DIG")
+    VINYL_RECORD_COLLECTOR("CRATE DIG"),
+    PARTY_JAM_HOST("JAM HOST"),
+    PARTY_SYNC_DANCE("SYNC JAM"),
+    PARTY_CROWD_WAVE("CROWD WAVE"),
+    BEAM_THROW_SEND("BEAMING!"),
+    BEAM_CATCH_DROP("CAUGHT IT!"),
+    ROCKET_FILE_DELIVERY("DELIVERED!"),
+    REPLAY_HYPE_REVEAL("REPLAY DROP!"),
+    REPLAY_CROWN_FLEX("TOP LISTENER")
 }
 
 /**
@@ -750,6 +758,14 @@ object BounzyMusicReactor {
         BounzyMood.FESTIVAL_CONFETTI_CANNON -> "MAIN STAGE!"
         BounzyMood.BEATBOX_BOOMBOX -> "HEAVY BASS"
         BounzyMood.VINYL_RECORD_COLLECTOR -> "RARE PRESS!"
+        BounzyMood.PARTY_JAM_HOST -> "ROOM OPEN!"
+        BounzyMood.PARTY_SYNC_DANCE -> "IN SYNC!"
+        BounzyMood.PARTY_CROWD_WAVE -> "HANDS UP!"
+        BounzyMood.BEAM_THROW_SEND -> "SENDING!"
+        BounzyMood.BEAM_CATCH_DROP -> "GOT IT!"
+        BounzyMood.ROCKET_FILE_DELIVERY -> "DELIVERED!"
+        BounzyMood.REPLAY_HYPE_REVEAL -> "LOOK AT THIS!"
+        BounzyMood.REPLAY_CROWN_FLEX -> "BIG NUMBERS!"
         else -> mood.label
     }
 }
@@ -784,6 +800,10 @@ fun BounzeMascotCanvas(
                     BounzyMood.SYNTHWAVE_CRUISE, BounzyMood.MIDNIGHT_CITY_POP, BounzyMood.VINYL_RECORD_COLLECTOR -> 580
                     BounzyMood.ORCHESTRA_GRAND_FINALE, BounzyMood.ACOUSTIC_CAMPFIRE_STRUM, BounzyMood.CHERRY_BLOSSOM_SWAY -> 780
                     BounzyMood.LOFI_CAT_NAP -> 1250
+                    BounzyMood.PARTY_JAM_HOST, BounzyMood.PARTY_SYNC_DANCE, BounzyMood.REPLAY_HYPE_REVEAL -> 350
+                    BounzyMood.PARTY_CROWD_WAVE, BounzyMood.REPLAY_CROWN_FLEX -> 410
+                    BounzyMood.BEAM_THROW_SEND, BounzyMood.ROCKET_FILE_DELIVERY -> 330
+                    BounzyMood.BEAM_CATCH_DROP -> 390
                     BounzyMood.HEADBANG_METAL -> 260
                     BounzyMood.RUNNING, BounzyMood.SPEED_DEMON_HYPER -> 310
                     BounzyMood.ANGRY_STOMP -> 320
@@ -1941,6 +1961,89 @@ fun BounzeMascotCanvas(
                 drawCircle(Color(0xFFFF4F9A), unit * 0.032f, sleeve + Offset(unit * 0.13f, unit * 0.09f))
                 drawRoundRect(Color(0xFFFFD84D), sleeve, Size(unit * 0.16f, unit * 0.16f), CornerRadius(unit * 0.02f))
                 drawRoundRect(ink, sleeve, Size(unit * 0.16f, unit * 0.16f), CornerRadius(unit * 0.02f), style = Stroke(strokeW * 0.55f))
+            }
+            BounzyMood.PARTY_JAM_HOST -> {
+                val deckL = Offset(cx - unit * 0.32f, h * 0.77f)
+                val deckR = Offset(cx + unit * 0.32f, h * 0.77f)
+                drawCircle(ink, unit * 0.11f, deckL)
+                drawCircle(Color(0xFFCCFF00), unit * 0.045f, deckL)
+                drawCircle(ink, unit * 0.11f, deckR)
+                drawCircle(Color(0xFFFF4D9E), unit * 0.045f, deckR)
+                val waveR = unit * (0.14f + abs(rawWave) * 0.08f)
+                drawArc(Color(0xFF7CD4FF), 205f, 130f, false, Offset(cx - waveR, bodyTop - unit * 0.22f), Size(waveR * 2f, waveR * 1.1f), style = Stroke(strokeW * 0.75f, cap = StrokeCap.Round))
+            }
+            BounzyMood.PARTY_SYNC_DANCE -> {
+                val pulseA = unit * (0.06f + abs(rawWave) * 0.03f)
+                drawCircle(Color(0xFFCCFF00), pulseA, Offset(cx - unit * 0.38f, cy - unit * 0.14f))
+                drawCircle(Color(0xFFFF4D9E), pulseA, Offset(cx + unit * 0.38f, cy - unit * 0.14f))
+                drawLine(Color(0xFF7CD4FF), Offset(cx - unit * 0.32f, cy - unit * 0.14f), Offset(cx + unit * 0.32f, cy - unit * 0.14f), strokeW * 0.55f, StrokeCap.Round)
+            }
+            BounzyMood.PARTY_CROWD_WAVE -> {
+                val lift = abs(rawWave) * unit * 0.10f
+                drawCircle(Color(0xFFFFD84D), unit * 0.055f, Offset(cx - unit * 0.34f, bodyTop - unit * 0.04f - lift))
+                drawCircle(Color(0xFFCCFF00), unit * 0.055f, Offset(cx, bodyTop - unit * 0.12f - lift))
+                drawCircle(Color(0xFFFF4D9E), unit * 0.055f, Offset(cx + unit * 0.34f, bodyTop - unit * 0.04f - lift))
+            }
+            BounzyMood.BEAM_THROW_SEND -> {
+                val fly = ((rawWave + 1f) * 0.5f) * unit * 0.18f
+                val pStart = Offset(cx + unit * 0.16f, bodyTop + unit * 0.04f)
+                val pTip = Offset(cx + unit * 0.36f + fly, bodyTop - unit * 0.14f - fly * 0.6f)
+                drawLine(Color(0xFF7CD4FF), pStart, pTip, strokeW * 0.9f, StrokeCap.Round)
+                val arrow = Path().apply {
+                    moveTo(pTip.x, pTip.y)
+                    lineTo(pTip.x - unit * 0.11f, pTip.y + unit * 0.02f)
+                    lineTo(pTip.x - unit * 0.03f, pTip.y + unit * 0.11f)
+                    close()
+                }
+                drawPath(arrow, Color(0xFFCCFF00))
+                drawPath(arrow, ink, style = Stroke(strokeW * 0.5f, join = StrokeJoin.Round))
+            }
+            BounzyMood.BEAM_CATCH_DROP -> {
+                val r1 = unit * (0.28f + abs(rawWave) * 0.09f)
+                drawCircle(Color(0x99CCFF00), r1, Offset(cx, cy), style = Stroke(strokeW * 0.7f))
+                drawCircle(Color(0xFFFFD84D), unit * 0.065f, Offset(cx, bodyTop - unit * 0.09f + abs(rawWave) * unit * 0.05f))
+            }
+            BounzyMood.ROCKET_FILE_DELIVERY -> {
+                val lift = abs(rawWave) * unit * 0.12f
+                val rx = cx + unit * 0.34f
+                val ry = cy - unit * 0.04f - lift
+                val rocket = Path().apply {
+                    moveTo(rx, ry - unit * 0.14f)
+                    lineTo(rx + unit * 0.07f, ry + unit * 0.05f)
+                    lineTo(rx - unit * 0.07f, ry + unit * 0.05f)
+                    close()
+                }
+                drawPath(rocket, Color(0xFFFF4D9E))
+                drawPath(rocket, ink, style = Stroke(strokeW * 0.5f, join = StrokeJoin.Round))
+                drawCircle(Color(0xFFFFD84D), unit * 0.045f, Offset(rx, ry + unit * 0.09f))
+            }
+            BounzyMood.REPLAY_HYPE_REVEAL -> {
+                val burst = 0.08f + abs(rawWave) * 0.08f
+                for (ray in 0..7) {
+                    val a = ray * (PI / 4.0).toFloat()
+                    drawLine(
+                        color = if (ray % 2 == 0) Color(0xFFFF4D9E) else Color(0xFF7CD4FF),
+                        start = Offset(cx + cos(a) * unit * 0.30f, cy + sin(a) * unit * 0.28f),
+                        end = Offset(cx + cos(a) * unit * (0.34f + burst), cy + sin(a) * unit * (0.32f + burst)),
+                        strokeWidth = strokeW * 0.7f,
+                        cap = StrokeCap.Round
+                    )
+                }
+            }
+            BounzyMood.REPLAY_CROWN_FLEX -> {
+                val crTop = bodyTop - unit * 0.13f - abs(rawWave) * unit * 0.03f
+                val crown = Path().apply {
+                    moveTo(cx - unit * 0.16f, bodyTop + unit * 0.01f)
+                    lineTo(cx - unit * 0.19f, crTop)
+                    lineTo(cx - unit * 0.06f, crTop + unit * 0.07f)
+                    lineTo(cx, crTop - unit * 0.03f)
+                    lineTo(cx + unit * 0.06f, crTop + unit * 0.07f)
+                    lineTo(cx + unit * 0.19f, crTop)
+                    lineTo(cx + unit * 0.16f, bodyTop + unit * 0.01f)
+                    close()
+                }
+                drawPath(crown, Color(0xFFFFD84D))
+                drawPath(crown, ink, style = Stroke(strokeW * 0.6f, join = StrokeJoin.Round))
             }
             else -> Unit
         }

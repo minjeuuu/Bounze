@@ -225,8 +225,7 @@ fun CompanionAndArcadeScreen(
                             text = "12 pure-touch cartridges synced to your music",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                             color = tokens.palette.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                     BrutalMechanicalButton(
@@ -336,15 +335,13 @@ fun CompanionAndArcadeScreen(
                                     fontWeight = FontWeight.Black
                                 ),
                                 color = Color.White,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = true
                             )
                             Text(
                                 text = "${tracks.size} library tracks · ${lyrics.size} synced lyric sheets",
                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.5.sp),
                                 color = Color(0xFFB4B9C9),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                                softWrap = true
                             )
                         }
 

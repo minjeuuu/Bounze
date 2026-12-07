@@ -686,8 +686,7 @@ fun BrutalModalTopHeader(
                         letterSpacing = 0.4.sp
                     ),
                     color = primaryInk,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
                 if (subtitle.isNotBlank()) {
                     Text(
@@ -697,8 +696,7 @@ fun BrutalModalTopHeader(
                             fontWeight = FontWeight.Black
                         ),
                         color = secondaryInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
             }
@@ -897,8 +895,7 @@ fun SeekbarStyleVisualSelectorList(
                     text = SeekbarStyle.entries.firstOrNull { it.id == selectedStyleId }?.label ?: selectedStyleId,
                     style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Black),
                     color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
             SeekbarStyleMiniPreview(
@@ -951,8 +948,7 @@ fun SeekbarStyleVisualSelectorList(
                             fontSize = 13.sp
                         ),
                         color = rowInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
 
@@ -1207,8 +1203,7 @@ fun SettingsFullScreen(
                                         letterSpacing = 0.4.sp
                                     ),
                                     color = headerInk,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                                 if (activeSpec != null) {
                                     Text(
@@ -1218,8 +1213,7 @@ fun SettingsFullScreen(
                                             fontWeight = FontWeight.Bold
                                         ),
                                         color = headerSubInk,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 }
                             }
@@ -1317,8 +1311,7 @@ fun SettingsFullScreen(
                                                     text = "Search settings, audio, icons, langs...",
                                                     style = MaterialTheme.typography.bodyMedium,
                                                     color = tokens.palette.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    softWrap = true
                                                 )
                                             }
                                             BasicTextField(
@@ -1377,15 +1370,13 @@ fun SettingsFullScreen(
                                                         text = hit.title,
                                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
                                                         color = tokens.palette.ink,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                     Text(
                                                         text = hit.subtitle,
                                                         style = MaterialTheme.typography.labelSmall,
                                                         color = tokens.palette.inkMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                 }
                                                 OrngPillBadge(
@@ -1673,8 +1664,7 @@ private fun SettingsAccountSignInCard(
                         fontWeight = FontWeight.Black
                     ),
                     color = if (account.isSignedIn) Color(0xFF111111) else Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
                 Text(
                     text = if (account.isSignedIn) {
@@ -1684,8 +1674,7 @@ private fun SettingsAccountSignInCard(
                     },
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = if (account.isSignedIn) Color(0xFF282433) else Color(0xFFCBD5E1),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
             Box(
@@ -1863,7 +1852,7 @@ private fun SettingsLiveQuickSwitchDeck(
                                 color = if (sw.active) Color(0xFF111111) else tokens.palette.ink,
                                 maxLines = 1,
                                 softWrap = false,
-                                overflow = TextOverflow.Ellipsis
+                                
                             )
                             Text(
                                 text = sw.sub,
@@ -1968,15 +1957,13 @@ private fun SettingsCategoryBentoTile(
                         fontSize = 14.5.sp
                     ),
                     color = tokens.palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
                 Text(
                     text = spec.subtitle,
                     style = MaterialTheme.typography.labelSmall,
                     color = tokens.palette.inkMuted,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
             Box(
@@ -2039,8 +2026,7 @@ private fun SettingsGroupCard(
                     ),
                     color = headerInk,
                     modifier = Modifier.weight(1f),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
             Box(
@@ -2310,8 +2296,7 @@ private fun LookAndFeelSettingsPage(
                             fontSize = 8.5.sp
                         ),
                         color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
             }
@@ -3905,22 +3890,19 @@ fun AudioSignalInfoDialog(
                                             text = track.title,
                                             style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                             color = Color.White,
-                                            maxLines = 2,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                         Text(
                                             text = track.artist,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                             color = Color(0xFFCCFF00),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                         Text(
                                             text = "${track.album}${if (track.year > 1900) " · ${track.year}" else ""}",
                                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                             color = Color(0xFFCBD5E1),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                     }
                                 }
@@ -4463,8 +4445,7 @@ fun QueueManagerFullScreen(
                             text = "${playback.queue.size} tracks · ${formatDurationMs(remainingMs)} left (${formatDurationMs(totalMs)})",
                             style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Bold),
                             color = Color(0xFF282433),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                 }
@@ -4627,15 +4608,13 @@ fun QueueManagerFullScreen(
                                         text = trk.title,
                                         style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
                                         color = if (isCurrent) Color(0xFF111111) else tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                     Text(
                                         text = "${trk.artist} · ${trk.codec} · ${formatDurationMs(trk.durationMs)}",
                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                         color = if (isCurrent) Color(0xFF282433) else tokens.palette.inkMuted,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                 }
                                 if (idx > 1) {
@@ -5036,15 +5015,13 @@ fun TrackTagEditorDialog(
                                                 text = match.title,
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                                 color = tokens.palette.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                             Text(
                                                 text = "${match.artist} · ${match.album} (${match.year})",
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                                 color = tokens.palette.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                         }
                                         OrngPillBadge(text = "USE", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)
@@ -5267,8 +5244,7 @@ private fun BrutalTagInputField(
                         text = "Enter ${label.lowercase(Locale.US)}...",
                         style = MaterialTheme.typography.bodyMedium,
                         color = tokens.palette.inkMuted.copy(alpha = 0.6f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
                 BasicTextField(
@@ -5486,15 +5462,13 @@ fun QuickJumpPaletteDialog(
                                             text = t.title,
                                             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Black),
                                             color = tokens.palette.ink,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                         Text(
                                             text = t.artist,
                                             style = MaterialTheme.typography.labelSmall,
                                             color = tokens.palette.inkMuted,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
+                                            softWrap = true
                                         )
                                     }
                                     OrngPillBadge(text = "PLAY", bgColor = Color(0xFFCCFF00), contentColor = Color(0xFF111111), useMono = true)

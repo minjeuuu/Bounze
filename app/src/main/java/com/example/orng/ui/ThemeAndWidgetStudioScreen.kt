@@ -912,8 +912,7 @@ private fun LiveThemePreviewStage(
                         text = "LIVE STAGE · ${palette.name}",
                         style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                         color = stageInk,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                 }
                 OrngPillBadge(text = if (palette.isDark) "Dark" else "Light", bgColor = palette.accent2)
@@ -952,15 +951,13 @@ private fun LiveThemePreviewStage(
                         text = trackTitle,
                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                         color = AlbumArtPastelExtractor.ensureReadableInk(palette.ink, palette.bg),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                     Text(
                         text = trackArtist,
                         style = MaterialTheme.typography.labelSmall,
                         color = AlbumArtPastelExtractor.ensureReadableInk(palette.ink, palette.bg).copy(alpha = 0.72f),
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        softWrap = true
                     )
                     Box(
                         modifier = Modifier
@@ -1074,15 +1071,13 @@ private fun ThemeMoodboardTile(
                 text = palette.name,
                 style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                 color = tileInk,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
             Text(
                 text = palette.subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = tileInk.copy(alpha = 0.72f),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
             OrngPillBadge(
                 text = if (isSelected) "ACTIVE" else "APPLY",
@@ -1769,8 +1764,7 @@ private fun CustomThemeBuilderFullScreen(
                                         fontWeight = FontWeight.Black
                                     ),
                                     color = inkColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = true,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Box(

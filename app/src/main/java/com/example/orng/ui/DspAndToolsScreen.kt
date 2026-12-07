@@ -291,8 +291,7 @@ fun DspAndToolsScreen(
                                                     fontSize = 9.5.sp
                                                 ),
                                                 color = Color(0xFF282828),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                             Text(
                                                 text = settings.eqPresetName.uppercase(Locale.US),
@@ -301,8 +300,7 @@ fun DspAndToolsScreen(
                                                     fontWeight = FontWeight.Black
                                                 ),
                                                 color = Color(0xFF111111),
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                         }
                                         EqMiniBarsPreview(
@@ -842,8 +840,7 @@ fun DspAndToolsScreen(
                                                     text = String.format(Locale.US, "NULL -%.1fdB · CTR %d%% · MAKEUP +%.1fdB", kSnap.vocalSuppressionDb, (kSnap.centerCorrelation * 100f).toInt(), kSnap.makeupGainDb),
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
                                                     color = Color(0xFFCCFF00),
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis,
+                                                    softWrap = true,
                                                     modifier = Modifier.weight(1f)
                                                 )
                                                 if (kSnap.transientGuardActive > 0.25f) {
@@ -1011,15 +1008,13 @@ fun DspAndToolsScreen(
                                                         text = if (playback.pomodoroRunning) "$focusTag LIVE" else "STUDY & FOCUS DESK",
                                                         style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                                         color = tokens.palette.ink,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                     Text(
                                                         text = "Streak: ${playback.pomodoroSessionsCompleted} sessions · ${totalRefSec / 60}m block",
                                                         style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                                         color = tokens.palette.inkMuted,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                 }
                                             }
@@ -1496,8 +1491,7 @@ fun DspAndToolsScreen(
                                                     "Offline Ambient Sound Mixer",
                                                     style = MaterialTheme.typography.titleMedium.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                                     color = tokens.palette.ink,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    softWrap = true
                                                 )
                                             }
                                             Box(
@@ -1971,8 +1965,7 @@ private fun EqPresetManagerOverlay(
                                 fontWeight = FontWeight.Black
                             ),
                             color = tokens.palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                         Text(
                             text = "${customPresets.size} custom · ${EqPresets.builtIn.size} studio curves",
@@ -2315,8 +2308,7 @@ private fun NeoPresetRowCard(
                                 fontWeight = FontWeight.Black
                             ),
                             color = if (isSelected) Color(0xFF111111) else tokens.palette.ink,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                     Box(

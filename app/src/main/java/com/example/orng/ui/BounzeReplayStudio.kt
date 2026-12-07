@@ -638,6 +638,7 @@ fun BounzeReplayStoryOverlay(
     val slideThemes = periodSpec.slideThemes
     val totalSlides = slideThemes.size
     val activeTheme = slideThemes[slideIndex.coerceIn(0, totalSlides - 1)]
+    val kineticPack = remember(slideIndex, data) { WrappedKineticDirector.buildThemePackForSlide(slideIndex, data) }
 
     val inf = rememberInfiniteTransition(label = "wrapped_ambient_inf")
     val wavePhase by inf.animateFloat(
@@ -840,6 +841,13 @@ fun BounzeReplayStoryOverlay(
                 }
             }
 
+            if (packState == "STORY_OPEN") {
+                WrappedKineticBackdropLayer(
+                    pack = kineticPack,
+                    slideIndex = slideIndex,
+                    wavePhase = wavePhase
+                )
+            }
             Column(
                 modifier = Modifier
                     .fillMaxSize()
@@ -1120,6 +1128,15 @@ fun BounzeReplayStoryOverlay(
                             onTapOpen = { triggerPackRip() }
                         )
                     } else {
+                        Column(
+                            modifier = Modifier.fillMaxSize(),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            WrappedKineticHeadlineBanner(
+                                pack = kineticPack,
+                                slideIndex = slideIndex
+                            )
+                            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
                         AnimatedContent(
                             targetState = slideIndex,
                             transitionSpec = {
@@ -1152,6 +1169,8 @@ fun BounzeReplayStoryOverlay(
                                     onShareIgAnimated = { shareReplayToIg(selectedShareLayout, animatedVideo = true, preferIg = true) },
                                     onShareGeneric = { shareReplayToIg(selectedShareLayout, animatedVideo = false, preferIg = false) }
                                 )
+                            }
+                        }
                             }
                         }
                     }

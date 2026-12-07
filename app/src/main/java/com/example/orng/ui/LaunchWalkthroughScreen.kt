@@ -197,8 +197,7 @@ fun LaunchWalkthroughScreen(
                                 fontWeight = FontWeight.Black
                             ),
                             color = Color(0xFF111111),
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                     BounzeMascotCanvas(
@@ -730,15 +729,13 @@ private fun WalkthroughThemeAndBackdropStep(
                     text = tokens.palette.name.uppercase(Locale.US),
                     style = MaterialTheme.typography.titleSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                     color = tokens.palette.ink,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
                 Text(
                     text = "LIVE PREVIEW · ${settings.paperBackdropStyle.replace('_', ' ')}",
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                     color = tokens.palette.inkMuted,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
+                    softWrap = true
                 )
             }
             OrngPillBadge(text = if (tokens.palette.isDark) "DARK" else "LIGHT", bgColor = tokens.palette.cardHighlight, contentColor = Color(0xFF111111), useMono = true)
@@ -800,8 +797,7 @@ private fun WalkthroughThemeAndBackdropStep(
                                     text = pal.name,
                                     style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                                     color = pal.ink,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -882,8 +878,7 @@ private fun WalkthroughSeekbarStep(
                             text = activeStyle.subtitle,
                             style = MaterialTheme.typography.labelSmall,
                             color = tokens.palette.inkMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            softWrap = true
                         )
                     }
                 }

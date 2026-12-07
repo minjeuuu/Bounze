@@ -398,8 +398,7 @@ fun ListeningAnalyticsDashboard(
                                         fontWeight = FontWeight.Black
                                     ),
                                     color = if (selected) Color(0xFF111111) else Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    softWrap = true
                                 )
                             }
                         }
@@ -732,8 +731,7 @@ fun ListeningAnalyticsDashboard(
                                         tr.title,
                                         style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                         color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
+                                        softWrap = true
                                     )
                                     Box(
                                         modifier = Modifier
@@ -781,8 +779,7 @@ fun ListeningAnalyticsDashboard(
                                         text = "${idx + 1}. $artist",
                                         style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Black),
                                         color = tokens.palette.ink,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                        softWrap = true,
                                         modifier = Modifier.weight(1f)
                                     )
                                     Text(
@@ -920,8 +917,7 @@ private fun AnalyticsSquareTile(
                     label,
                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
                     color = Color(0xFF111111),
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
+                    softWrap = true,
                     modifier = Modifier.weight(1f)
                 )
                 Icon(icon, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
@@ -930,15 +926,13 @@ private fun AnalyticsSquareTile(
                 value,
                 style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.displayFont, fontWeight = FontWeight.Black),
                 color = Color(0xFF111111),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
             Text(
                 sub,
                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 9.sp),
                 color = Color(0xFF282433),
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                softWrap = true
             )
         }
     }

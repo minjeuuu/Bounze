@@ -326,8 +326,7 @@ fun BounzeSongDetectorModal(
                                         fontSize = 9.5.sp
                                     ),
                                     color = Color.White,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
+                                    softWrap = true,
                                     modifier = Modifier.weight(1f)
                                 )
                             }
@@ -509,15 +508,13 @@ fun BounzeSongDetectorModal(
                                                     text = result.artist,
                                                     style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Bold),
                                                     color = tokens.palette.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    softWrap = true
                                                 )
                                                 Text(
                                                     text = "${result.album} · ${result.releaseYear}",
                                                     style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                                     color = tokens.palette.inkMuted,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    softWrap = true
                                                 )
                                             }
                                         }
@@ -579,8 +576,7 @@ fun BounzeSongDetectorModal(
                                                         text = line,
                                                         style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Bold),
                                                         color = Color.White,
-                                                        maxLines = 1,
-                                                        overflow = TextOverflow.Ellipsis
+                                                        softWrap = true
                                                     )
                                                 }
                                             }
@@ -755,15 +751,13 @@ fun BounzeSongDetectorModal(
                                                 text = item.title,
                                                 style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
                                                 color = tokens.palette.ink,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                             Text(
                                                 text = item.artist,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont),
                                                 color = tokens.palette.inkMuted,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
+                                                softWrap = true
                                             )
                                         }
                                         Box(
