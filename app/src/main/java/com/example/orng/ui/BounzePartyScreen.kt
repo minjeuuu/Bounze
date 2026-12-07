@@ -798,6 +798,7 @@ fun BounzePartyScreen(
                                         )
                                     }
                                 }
+                            }
 
                             // Guest 1-Tap Save Host's Local Track + Synced LRC directly over Wi-Fi
                             if (partyState.role == BounzePartyRole.GUEST && partyState.nowPlaying.isLocalStreamable) {

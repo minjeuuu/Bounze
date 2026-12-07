@@ -3616,8 +3616,6 @@ fun StreamArtistDetailScreen(
                                 }
                             }
                             // Actions rendered cleanly in the Neo-Brutalist bar below hero
-                                }
-                            }
                         }
                     }
                 }
