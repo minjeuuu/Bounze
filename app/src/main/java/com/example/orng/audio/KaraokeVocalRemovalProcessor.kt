@@ -457,6 +457,8 @@ private class DcBlocker {
  */
 @UnstableApi
 class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
+    private val masteringEngine = KaraokeStudioMasteringEngine(44100)
+
 
     companion object {
         private const val FFT_SIZE = 2048
@@ -612,6 +614,8 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private val cleanStudioEngine = CleanStudioKaraokeEngine(44100f)
 
     override fun onConfigure(inputAudioFormat: AudioFormat): AudioFormat {
+        masteringEngine.configure(inputAudioFormat.sampleRate)
+
         cleanStudioEngine.configure(inputAudioFormat.sampleRate.toFloat())
         val supportedEnc = inputAudioFormat.encoding == C.ENCODING_PCM_16BIT ||
             inputAudioFormat.encoding == C.ENCODING_PCM_FLOAT
@@ -637,6 +641,27 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     private var wasBypassed = true
 
     override fun queueInput(inputBuffer: ByteBuffer) {
+        // === BOUNZE! 2048-PT STFT 5-ZONE STUDIO KARAOKE MASTERING ENGINE ===
+        if (true && inputAudioFormat.channelCount == 2 && inputAudioFormat.encoding == androidx.media3.common.C.ENCODING_PCM_16BIT) {
+            val remBytes = inputBuffer.remaining()
+            if (remBytes >= 4) {
+                val sampleCount = remBytes / 2
+                val pcmShorts = ShortArray(sampleCount)
+                val lim = inputBuffer.limit()
+                inputBuffer.order(java.nio.ByteOrder.LITTLE_ENDIAN).asShortBuffer().get(pcmShorts, 0, sampleCount)
+                inputBuffer.position(lim)
+
+                masteringEngine.strength = strength.toFloat().coerceIn(0f, 1f)
+                masteringEngine.processStereoShortInPlace(pcmShorts, sampleCount)
+
+                val outBuf = replaceOutputBuffer(remBytes).order(java.nio.ByteOrder.LITTLE_ENDIAN)
+                outBuf.asShortBuffer().put(pcmShorts, 0, sampleCount)
+                outBuf.position(0)
+                outBuf.limit(remBytes)
+                return
+            }
+        }
+
         val remaining = inputBuffer.remaining()
         if (remaining == 0) return
 
@@ -1198,11 +1223,15 @@ class KaraokeVocalRemovalProcessor : BaseAudioProcessor() {
     }
 
     override fun onFlush() {
+        masteringEngine.reset()
+
         cleanStudioEngine.reset()
         resetStftState()
     }
 
     override fun onReset() {
+        masteringEngine.reset()
+
         resetStftState()
         smoothedStrength = 0f
         smoothedMakeup = 1f

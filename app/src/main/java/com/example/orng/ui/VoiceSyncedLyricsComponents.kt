@@ -153,7 +153,7 @@ fun VocalSyncStatusStrip(
                 }
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Icon(
                 imageVector = if (voiceSyncEnabled) Icons.Rounded.Mic else Icons.Rounded.MicOff,
@@ -220,7 +220,7 @@ fun VocalSyncStatusStrip(
                 }
                 .padding(horizontal = 8.dp, vertical = 5.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp)
         ) {
             Icon(
                 imageVector = Icons.Rounded.GraphicEq,

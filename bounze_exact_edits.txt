@@ -1,8 +1,0 @@
-=== GIT STATUS ===
-?? "h -h github.com -s workflow"
-
-=== UNCOMMITTED DIFF ===
-
-=== STAGED DIFF ===
-
-=== UNPUSHED COMMITS ===
