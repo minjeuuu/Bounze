@@ -1183,4 +1183,26 @@
     }
   })();
 
+
+  (function initHeroFadePhrases() {
+    const el = document.getElementById('heroFadePhrase');
+    if (!el) return;
+    const lines = [
+      'Lossless 24-bit playback meets Neo-Brutalist tactile control.',
+      'Sing loud with crisp studio instrumentals and whole-word synced lyrics.',
+      'Host BOUNZE! Party jams across Wi-Fi, 4G, and 5G with a 6-char code.',
+      'Pin 36 live home widgets and switch between 16 bespoke app icons.',
+      'Unwrap audio-backed Replay stories and export 1080x1920 posters.'
+    ];
+    let idx = 0;
+    setInterval(() => {
+      el.classList.add('fading');
+      setTimeout(() => {
+        idx = (idx + 1) % lines.length;
+        el.textContent = lines[idx];
+        el.classList.remove('fading');
+      }, 280);
+    }, 3200);
+  })();
+
 })();
