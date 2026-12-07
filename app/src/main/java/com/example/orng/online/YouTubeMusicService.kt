@@ -210,6 +210,33 @@ object ActiveNativePlayerCoordinator {
     private var activeVideoIdMeta: String? = null
     @Volatile
     private var activeAudioUrlMeta: String? = null
+    private val recentVideoPositions = java.util.concurrent.ConcurrentHashMap<String, Pair<Long, Long>>()
+
+    fun rememberVideoPosition(key: String?, posMs: Long, durationMs: Long = 0L) {
+        val k = key?.trim().orEmpty()
+        if (k.isBlank() || posMs < 1_000L) return
+        if (durationMs > 8_000L && posMs >= durationMs - 3_500L) {
+            recentVideoPositions.remove(k)
+            return
+        }
+        if (recentVideoPositions.size > 64) {
+            recentVideoPositions.keys.take(16).forEach { recentVideoPositions.remove(it) }
+        }
+        recentVideoPositions[k] = posMs to System.currentTimeMillis()
+    }
+
+    fun getRecentVideoPosition(key: String?): Long {
+        val k = key?.trim().orEmpty()
+        if (k.isBlank()) return 0L
+        val entry = recentVideoPositions[k] ?: return 0L
+        val ageMs = System.currentTimeMillis() - entry.second
+        return if (ageMs in 0L..1_800_000L) entry.first.coerceAtLeast(0L) else 0L
+    }
+
+    fun clearVideoPosition(key: String?) {
+        val k = key?.trim().orEmpty()
+        if (k.isNotBlank()) recentVideoPositions.remove(k)
+    }
 
     fun nextGeneration(): Long = generationCounter.incrementAndGet()
 
@@ -232,6 +259,7 @@ object ActiveNativePlayerCoordinator {
             val pos = target.currentPosition.coerceAtLeast(0L)
             val dur = target.duration.coerceAtLeast(0L)
             val wasPlaying = target.isPlaying || target.playWhenReady
+            rememberVideoPosition(activeVideoIdMeta, pos, dur)
             handover = VideoAudioHandover(
                 videoId = activeVideoIdMeta,
                 audioUrl = activeAudioUrlMeta,
@@ -1373,8 +1401,25 @@ object YouTubeMusicService {
         return searchMusic(q, videosOnly = false)
     }
 
-    suspend fun fetchNewMusicVideos(): List<YtMusicItem> {
-        return searchMusic("official music video 2026 pop hits", videosOnly = true)
+    suspend fun fetchNewMusicVideos(): List<YtMusicItem> = coroutineScope {
+        val queries = listOf(
+            "official music video 2026 vevo",
+            "new official music video pop hits",
+            "official music video kpop rnb hiphop"
+        )
+        val combined = queries.map { q ->
+            async(Dispatchers.IO) {
+                runCatching { searchMusic(q, videosOnly = true) }.getOrDefault(emptyList())
+            }
+        }.awaitAll().flatten().distinctBy { it.videoId }
+        val strictOfficial = OfficialVideoFilter.filterOfficialVideos(combined)
+        strictOfficial.ifEmpty {
+            combined.filter { item ->
+                val low = item.title.lowercase(Locale.US)
+                (low.contains("official music video") || low.contains("official video") || low.contains("official m/v")) &&
+                    OfficialVideoFilter.scoreOfficialVideo(item) >= 0
+            }
+        }.map { it.copy(isVideo = true) }
     }
 
     suspend fun fetchGenreRadio(genre: String): List<YtMusicItem> {
@@ -2689,6 +2734,7 @@ fun AdFreeYouTubeVideoStage(
 
     fun triggerPreviousTrack() {
         if (exoPlayer.currentPosition > 3_500L) {
+            ActiveNativePlayerCoordinator.clearVideoPosition(resolvedVideoId ?: cleanInputId)
             exoPlayer.seekTo(0L)
             positionMs = 0L
             showGestureFeedback("RESTART TRACK", Icons.Rounded.SkipPrevious)
@@ -2731,12 +2777,15 @@ fun AdFreeYouTubeVideoStage(
     }
 
     fun prepareNativeMedia(preservePosition: Boolean) {
+        val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId.ifBlank { directVideoUrl.orEmpty() }
         val handoffMs = if (!preservePosition) StreamPlaybackModeController.consumePendingResumePositionMs() else 0L
+        val savedRecentMs = if (handoffMs <= 0L && !preservePosition) ActiveNativePlayerCoordinator.getRecentVideoPosition(posKey) else 0L
         val resumePos = if (preservePosition) {
             maxOf(exoPlayer.currentPosition, positionMs).coerceAtLeast(0L)
         } else {
-            handoffMs
+            maxOf(handoffMs, savedRecentMs).coerceAtLeast(0L)
         }
+        if (resumePos > 0L) positionMs = resumePos
         errorMessage = null
         isBuffering = true
         isReadyState = false
@@ -3078,6 +3127,10 @@ fun AdFreeYouTubeVideoStage(
         }
         exoPlayer.addListener(listener)
         onDispose {
+            val posKey = resolvedVideoId?.takeIf { it.isNotBlank() } ?: cleanInputId.ifBlank { directVideoUrl.orEmpty() }
+            val livePos = runCatching { maxOf(exoPlayer.currentPosition, positionMs) }.getOrDefault(positionMs)
+            val liveDur = runCatching { maxOf(exoPlayer.duration, durationMs) }.getOrDefault(durationMs)
+            ActiveNativePlayerCoordinator.rememberVideoPosition(posKey, livePos, liveDur)
             exoPlayer.removeListener(listener)
             ActiveNativePlayerCoordinator.unregisterVideoPlayer(exoPlayer)
             applySystemFullscreen(hostActivity, enable = false, landscape = false)

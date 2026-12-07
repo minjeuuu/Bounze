@@ -1,5 +1,12 @@
 package com.example.orng.ui
 
+import android.annotation.SuppressLint
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebResourceRequest
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.ui.viewinterop.AndroidView
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -185,14 +192,11 @@ fun YouTubeMusicHubScreen(
         offlineDownloads.filter { it.isVideo }.map { it.videoId }.toSet()
     }
 
-    // Uses verified GoogleAuthManager host (https://ufqtcbcxewldpchxrhsi.supabase.co) + DNS health check
+    var showInAppYouTubeAuth by remember { mutableStateOf(false) }
+
+    // Direct in-app YouTube Music OAuth (no external browser redirect!)
     fun launchYouTubeScopeOAuth() {
-        GoogleAuthManager.launchYouTubeMusicLink(
-            context = context,
-            scope = scope,
-            onError = { msg -> onShowToast(msg) },
-            onBrowserLaunched = { onShowToast("Complete Google YouTube sign-in in your browser") }
-        )
+        showInAppYouTubeAuth = true
     }
 
     fun syncPersonalLibrary(showFeedback: Boolean = false) {
@@ -418,8 +422,9 @@ fun YouTubeMusicHubScreen(
                         val officialOnly = OfficialVideoFilter.filterOfficialVideos(
                             items = rawVids,
                             expectedArtist = ""
-                        ).take(30)
-                        items = (if (officialOnly.isNotEmpty()) officialOnly else rawVids).map { it.copy(isVideo = true) }
+                        ).take(36)
+                        // Strictly NEVER fall back to unfiltered non-music videos
+                        items = officialOnly.map { it.copy(isVideo = true) }
                     }
                     "RADIO" -> {
                         items = YouTubeMusicService.fetchGenreRadio(activeRadioGenre).distinctBy { it.videoId }
@@ -534,6 +539,26 @@ fun YouTubeMusicHubScreen(
                 onOpenRelatedArtist = { rel -> activeHubArtist = rel }
             )
         }
+    }
+
+    if (showInAppYouTubeAuth) {
+        InAppYouTubeOAuthDialog(
+            onDismiss = { showInAppYouTubeAuth = false },
+            onAuthCompleted = {
+                showInAppYouTubeAuth = false
+                syncPersonalLibrary(showFeedback = true)
+            },
+            onFallbackExternalBrowser = {
+                showInAppYouTubeAuth = false
+                GoogleAuthManager.launchYouTubeMusicLink(
+                    context = context,
+                    scope = scope,
+                    onError = { msg -> onShowToast(msg) },
+                    onBrowserLaunched = { onShowToast("Complete Google YouTube sign-in") }
+                )
+            },
+            onShowToast = onShowToast
+        )
     }
 
     val displayedItems = remember(items, quickFilter) {
@@ -760,45 +785,55 @@ fun YouTubeMusicHubScreen(
                         Quad("FOR_YOU", Icons.Rounded.Recommend, "FOR YOU", Color(0xFFFF9F68)),
                         Quad("MY_YT", Icons.Rounded.LibraryMusic, "MY HUB", Color(0xFF8CFF9B))
                     )
-                    LazyRow(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                        verticalArrangement = Arrangement.spacedBy(7.dp)
                     ) {
-                        items(tabs, key = { it.first }) { tab ->
+                        tabs.forEach { tab ->
                             val active = section == tab.first
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(11.dp))
-                                    .background(if (active) tab.fourth else tokens.palette.surface2)
-                                    .border(
-                                        width = if (active) 2.4.dp else 1.6.dp,
-                                        color = if (active) Color(0xFF111111) else tokens.palette.borderColor,
-                                        shape = RoundedCornerShape(11.dp)
+                            Box(modifier = Modifier.padding(end = 2.dp, bottom = 2.dp)) {
+                                Box(
+                                    modifier = Modifier
+                                        .matchParentSize()
+                                        .offset(x = 2.dp, y = 2.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(Color(0xFF111111))
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (active) tab.fourth else tokens.palette.surface2)
+                                        .border(
+                                            width = if (active) 2.4.dp else 1.8.dp,
+                                            color = Color(0xFF111111),
+                                            shape = RoundedCornerShape(10.dp)
+                                        )
+                                        .bouncyClick { section = tab.first }
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
+                                    horizontalArrangement = Arrangement.Center,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        tab.second,
+                                        contentDescription = tab.third,
+                                        tint = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                    .bouncyClick { section = tab.first }
-                                    .padding(horizontal = 12.dp, vertical = 9.dp)
-                                    .testTag("yt_tab_${tab.first.lowercase(Locale.US)}"),
-                                horizontalArrangement = Arrangement.Center,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    tab.second,
-                                    contentDescription = tab.third,
-                                    tint = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(Modifier.size(5.dp))
-                                Text(
-                                    text = tab.third,
-                                    style = MaterialTheme.typography.labelSmall.copy(
-                                        fontFamily = tokens.monoFont,
-                                        fontWeight = FontWeight.Black,
-                                        fontSize = 9.5.sp
-                                    ),
-                                    color = if (active) Color(0xFF111111) else tokens.palette.ink,
-                                    maxLines = 1,
-                                    softWrap = false
-                                )
+                                    Spacer(Modifier.size(5.dp))
+                                    Text(
+                                        text = tab.third,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontFamily = tokens.monoFont,
+                                            fontWeight = FontWeight.Black,
+                                            fontSize = 9.2.sp
+                                        ),
+                                        color = if (active) Color(0xFF111111) else tokens.palette.ink,
+                                        maxLines = 1,
+                                        softWrap = false
+                                    )
+                                }
                             }
                         }
                     }
@@ -3076,6 +3111,155 @@ fun YouTubeMusicTrackCard(
                                 softWrap = false
                             )
                         }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+private fun InAppYouTubeOAuthDialog(
+    onDismiss: () -> Unit,
+    onAuthCompleted: () -> Unit,
+    onFallbackExternalBrowser: () -> Unit,
+    onShowToast: (String) -> Unit
+) {
+    val context = LocalContext.current
+    val tokens = LocalOrngTokens.current
+    val scope = rememberCoroutineScope()
+    val oauthUrl = remember(context) {
+        YouTubePersonalLibraryClient.buildSupabaseYouTubeOAuthUrl(
+            supabaseUrl = GoogleAuthManager.getVerifiedBaseUrl(context),
+            redirectUri = "bounze://auth/callback"
+        )
+    }
+    var pageLoading by remember { mutableStateOf(true) }
+    var callbackHandled by remember { mutableStateOf(false) }
+
+    BounzeFullBleedDialog(onDismissRequest = onDismiss) {
+        androidx.activity.compose.BackHandler(enabled = true) { onDismiss() }
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(tokens.palette.surface)
+        ) {
+            BrutalModalTopHeader(
+                title = "LINK YOUTUBE MUSIC",
+                subtitle = "IN-APP GOOGLE SIGN-IN · NO EXTERNAL BROWSER",
+                headerBg = Color(0xFFCCFF00),
+                onClose = onDismiss
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(Color(0xFF141620))
+                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = if (pageLoading) "LOADING GOOGLE AUTH..." else "SIGN IN TO SYNC LIKES & PLAYLISTS",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 9.sp
+                    ),
+                    color = Color(0xFFCCFF00),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                OrngPillBadge(
+                    text = "USE BROWSER",
+                    bgColor = Color(0xFF7CD4FF),
+                    contentColor = Color(0xFF111111),
+                    useMono = true,
+                    modifier = Modifier.bouncyClick { onFallbackExternalBrowser() }
+                )
+            }
+            Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                AndroidView(
+                    modifier = Modifier.fillMaxSize(),
+                    factory = { ctx ->
+                        WebView(ctx).apply {
+                            val cm = CookieManager.getInstance()
+                            cm.setAcceptCookie(true)
+                            cm.setAcceptThirdPartyCookies(this, true)
+                            settings.javaScriptEnabled = true
+                            settings.domStorageEnabled = true
+                            settings.javaScriptCanOpenWindowsAutomatically = true
+                            settings.setSupportMultipleWindows(false)
+                            settings.userAgentString = settings.userAgentString
+                                .replace("; wv", "")
+                                .replace(Regex("""Version/\d+\.\d+\s*"""), "")
+                            webViewClient = object : WebViewClient() {
+                                private fun interceptIfCallback(uri: Uri?): Boolean {
+                                    if (uri == null) return false
+                                    val scheme = uri.scheme?.lowercase(Locale.US).orEmpty()
+                                    if (scheme == "bounze" || scheme == "com.anmnso.bounze") {
+                                        if (!callbackHandled) {
+                                            callbackHandled = true
+                                            val frag = uri.fragment.orEmpty()
+                                            val fragMap = frag.split("&").mapNotNull { part ->
+                                                val idx = part.indexOf('=')
+                                                if (idx > 0) part.substring(0, idx) to Uri.decode(part.substring(idx + 1)) else null
+                                            }.toMap()
+                                            val pTok = fragMap["provider_token"].orEmpty()
+                                                .ifBlank { uri.getQueryParameter("provider_token").orEmpty() }
+                                            val pRef = fragMap["provider_refresh_token"].orEmpty()
+                                                .ifBlank { uri.getQueryParameter("provider_refresh_token").orEmpty() }
+                                            if (pTok.isNotBlank()) {
+                                                YouTubePersonalLibraryClient.saveGoogleProviderTokens(ctx, pTok, pRef)
+                                            }
+                                            GoogleAuthManager.handleOAuthCallbackUri(
+                                                context = ctx,
+                                                uri = uri,
+                                                scope = scope,
+                                                onAuthSuccess = { _ ->
+                                                    onShowToast("YouTube Music connected in-app!")
+                                                    onAuthCompleted()
+                                                }
+                                            )
+                                        }
+                                        return true
+                                    }
+                                    return false
+                                }
+
+                                override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
+                                    return interceptIfCallback(request?.url)
+                                }
+
+                                @Deprecated("Deprecated in Java")
+                                override fun shouldOverrideUrlLoading(view: WebView?, url: String?): Boolean {
+                                    return interceptIfCallback(url?.let { Uri.parse(it) })
+                                }
+
+                                override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
+                                    pageLoading = true
+                                    url?.let { interceptIfCallback(Uri.parse(it)) }
+                                }
+
+                                override fun onPageFinished(view: WebView?, url: String?) {
+                                    pageLoading = false
+                                }
+                            }
+                            loadUrl(oauthUrl)
+                        }
+                    }
+                )
+                if (pageLoading) {
+                    Box(
+                        modifier = Modifier
+                            .align(Alignment.Center)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xEE111111))
+                            .border(2.dp, Color(0xFFCCFF00), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                    ) {
+                        BounzeMascotLoader(label = "CONNECTING GOOGLE", mascotSize = 36.dp, compact = true)
                     }
                 }
             }

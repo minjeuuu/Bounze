@@ -208,7 +208,7 @@ fun BounzePartyScreen(
                                     color = Color(0xFF111111)
                                 )
                                 Text(
-                                    text = "Listen together in real time over Wi-Fi, share a live queue, send reactions, and stream local Hi-Res tracks + synced LRC to friends!",
+                                    text = "Listen together in real time across ANY Wi-Fi, 4G, or 5G network worldwide! Share a live queue, send reactions, and stream tracks + synced LRC.",
                                     style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = Color(0xFF181A24)
                                 )
@@ -281,7 +281,7 @@ fun BounzePartyScreen(
                                     color = tokens.palette.ink
                                 )
                                 Text(
-                                    text = "Generate a live QR code & invite link. Friends on your Wi-Fi or hotspot sync automatically to your track, queue & synced LRC.",
+                                    text = "Generate a live Room Code & QR invite. Friends anywhere in the world (same Wi-Fi OR different networks!) sync live to your track, queue & reactions.",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = tokens.palette.inkMuted
                                 )
@@ -408,7 +408,7 @@ fun BounzePartyScreen(
                                     }
                                 } else {
                                     Text(
-                                        text = "Scanning Wi-Fi automatically for nearby BOUNZE! Parties...",
+                                        text = "Same Wi-Fi parties appear here automatically — or type ANY friend's Room Code below to join across different networks!",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = tokens.palette.inkMuted
                                     )
@@ -558,7 +558,7 @@ fun BounzePartyScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "Friends on the same Wi-Fi see your Party automatically, or they can scan this QR / enter the code!",
+                                        text = "Friends anywhere can join with Room Code ${partyState.roomCode} (works on ANY network — no IP address needed)!",
                                         style = MaterialTheme.typography.labelSmall,
                                         color = Color(0xFF334155)
                                     )
@@ -570,14 +570,14 @@ fun BounzePartyScreen(
                                                 .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
                                                 .clickable {
                                                     val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                                                    cm?.setPrimaryClip(ClipData.newPlainText("BOUNZE Party", partyState.inviteDeepLink))
-                                                    onShowToast("Copied Party Invite Link!")
+                                                    cm?.setPrimaryClip(ClipData.newPlainText("BOUNZE Party Code", partyState.roomCode))
+                                                    onShowToast("Copied Party Code ${partyState.roomCode}!")
                                                 }
                                                 .padding(horizontal = 9.dp, vertical = 5.dp)
                                         ) {
                                             Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                                                 Icon(Icons.Rounded.ContentCopy, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(13.dp))
-                                                Text("COPY", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                                Text("COPY CODE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
                                             }
                                         }
                                         Box(
@@ -586,9 +586,11 @@ fun BounzePartyScreen(
                                                 .background(Color(0xFFFF9DE2))
                                                 .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
                                                 .clickable {
+                                                    val nowSong = partyState.nowPlaying.title.takeIf { it.isNotBlank() }?.let { " — Now Spinning: $it" }.orEmpty()
+                                                    val shareMsg = "Join my BOUNZE! Party$nowSong\nRoom Code: ${partyState.roomCode}\nOpen BOUNZE! -> Party -> Join with code ${partyState.roomCode}\n${partyState.inviteDeepLink}"
                                                     val share = Intent(Intent.ACTION_SEND).apply {
                                                         type = "text/plain"
-                                                        putExtra(Intent.EXTRA_TEXT, "Join my BOUNZE! Party (${partyState.roomCode}): ${partyState.inviteDeepLink}")
+                                                        putExtra(Intent.EXTRA_TEXT, shareMsg)
                                                     }
                                                     context.startActivity(Intent.createChooser(share, "Invite Friends to BOUNZE! Party"))
                                                 }

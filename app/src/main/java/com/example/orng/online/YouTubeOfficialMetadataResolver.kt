@@ -297,7 +297,7 @@ object YouTubeOfficialMetadataResolver {
                     bestObj = obj
                 }
             }
-            if (bestScore < 10 || bestObj == null) return@runCatching null
+            if (bestScore < 24 || bestObj == null) return@runCatching null
             val chosen = bestObj
             val release = chosen.optJSONArray("releases")?.optJSONObject(0)
             OfficialTrackMetadata(
@@ -383,7 +383,7 @@ object YouTubeOfficialMetadataResolver {
                 }
             }
 
-            if (bestScore < 6) return@runCatching null
+            if (bestScore < 22) return@runCatching null
             val chosen = bestObj ?: return@runCatching null
             val art100 = chosen.optString("artworkUrl100")
             val artHighRes = art100
@@ -445,7 +445,7 @@ object YouTubeOfficialMetadataResolver {
                 }
             }
 
-            if (bestScore < 6) return@runCatching null
+            if (bestScore < 22) return@runCatching null
             val chosen = bestObj ?: return@runCatching null
             val albumObj = chosen.optJSONObject("album")
             val artistObj = chosen.optJSONObject("artist")
@@ -543,9 +543,13 @@ object YouTubeOfficialMetadataResolver {
         }
 
         if (ea.isNotBlank() && ea != "youtube music") {
-            if (ca == ea) score += 16
-            else if (ca.contains(ea) || ea.contains(ca)) score += 9
-            else score += (tokenOverlap(ea, ca) * 5f).toInt()
+            if (ca == ea) score += 22
+            else if (ca.contains(ea) || ea.contains(ca)) score += 13
+            else {
+                val artOv = tokenOverlap(ea, ca)
+                if (artOv >= 0.5f) score += (artOv * 10f).toInt()
+                else score -= 42
+            }
         }
 
         val rawLow = candidateTitle.lowercase(Locale.US)
@@ -772,14 +776,14 @@ object YouTubeStreamVersionRouter {
                 tierBadge = "SELECTED AUDIO"
             )
         }
-        // 2. Respect exact official Album / YouTube Music Song tracks directly
-        //    When a user clicks a track in Album View (e.g. a Live album track or specific album edition),
-        // never throw away its authentic 11-char official audio videoId to search a random studio/other-album version
+        // 2. Respect authentic "- Topic" Art Tracks directly — NEVER short-circuit unverified album videoIds
+        //    because YouTube Music albums frequently link a song row directly to its Official Music Video ID!
+        //    Non-Topic album tracks MUST run through YouTube Music SONGS lookup to guarantee pure studio audio.
         if (sourceItem.videoId.length == 11 &&
             !sourceItem.isVideo &&
             !looksLikeVideoTitle(sourceItem.title) &&
             !OfficialVideoFilter.isLikelyUnofficialUpload(sourceItem) &&
-            (isTopicChannel(sourceItem.artist) || !isGenericAlbumName(sourceItem.album))
+            isTopicChannel(sourceItem.artist)
         ) {
             return@withContext RoutedStreamCandidate(
                 item = sourceItem.copy(isVideo = false),

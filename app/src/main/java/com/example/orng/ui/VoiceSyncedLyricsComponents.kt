@@ -282,19 +282,12 @@ fun VoiceSyncedSyllableLine(
     }
 
     val progress = snapshot.voiceAdjustedProgress
-    val horizontalArrangement = when (textAlign) {
-        TextAlign.Center -> Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
-        TextAlign.End -> Arrangement.spacedBy(4.dp, Alignment.End)
-        else -> Arrangement.spacedBy(4.dp, Alignment.Start)
-    }
 
-    FlowRow(
-        modifier = modifier.fillMaxWidth(),
-        horizontalArrangement = horizontalArrangement,
-        verticalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
+    // Unified single-Text AnnotatedString: NEVER cuts words apart or wraps mid-word per syllable!
+    // Keeps every whole word completely intact and smoothly bolds + illuminates ONLY the active syllable/word.
+    val styledLine = buildAnnotatedString {
         var flatSylCounter = 0
-        plan.words.forEach { word ->
+        plan.words.forEachIndexed { wIdx, word ->
             val wordStartFlat = flatSylCounter
             val wordEndFlat = wordStartFlat + word.syllables.size - 1
             flatSylCounter += word.syllables.size
@@ -305,91 +298,79 @@ fun VoiceSyncedSyllableLine(
                 (snapshot.activeWordIndex > word.wordIndex) ||
                     progress >= word.endFrac
                 )
-            val wordScale by animateFloatAsState(
-                targetValue = if (wordIsActive) 1.05f + (snapshot.vocalEnergy * 0.04f) else 1.0f,
-                animationSpec = spring(
-                    dampingRatio = Spring.DampingRatioMediumBouncy,
-                    stiffness = Spring.StiffnessMedium
-                ),
-                label = "karaoke_word_scale_${word.wordIndex}"
-            )
 
             if (granularity == VoiceSyncGranularity.WORD) {
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = wordScale
-                            scaleY = wordScale
-                        }
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = word.text,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black,
-                            fontSize = fontSize,
-                            lineHeight = fontSize * 1.22f
-                        ),
-                        color = when {
-                            wordIsActive -> activePillInk
-                            wordIsSung -> activeColor
-                            else -> upcomingColor
-                        }
+                val wordColor = when {
+                    wordIsActive -> activePillInk
+                    wordIsSung -> activeColor
+                    else -> upcomingColor.copy(alpha = 0.62f)
+                }
+                val wordBg = if (wordIsActive) activePillBg else Color.Transparent
+                withStyle(
+                    SpanStyle(
+                        color = wordColor,
+                        background = wordBg,
+                        fontWeight = if (wordIsActive) FontWeight.Black else if (wordIsSung) FontWeight.ExtraBold else FontWeight.Medium
                     )
+                ) {
+                    append(word.text)
                 }
             } else {
-                // Smooth continuous per-syllable sweep using snapshot.activeSyllableIndex + activeSyllableFill
-                // Unified with activeWordIndex so Viterbi lock and visual sweep never desync
-                val styledWord = buildAnnotatedString {
-                    word.syllables.forEachIndexed { localIdx, syl ->
-                        val flatIdx = wordStartFlat + localIdx
-                        val sylSung = flatIdx < snapshot.activeSyllableIndex || progress >= syl.endFrac
-                        val sylCurrent = flatIdx == snapshot.activeSyllableIndex ||
-                            (progress >= syl.startFrac && progress < syl.endFrac)
-                        val fillFrac = when {
-                            sylSung -> 1f
-                            sylCurrent -> snapshot.activeSyllableFill.coerceIn(0.25f, 1f)
-                            else -> 0f
-                        }
-                        val sylColor = when {
-                            wordIsActive -> androidx.compose.ui.graphics.lerp(
-                                activePillInk.copy(alpha = 0.36f),
-                                activePillInk,
-                                fillFrac
-                            )
-                            wordIsSung || sylSung -> activeColor
-                            else -> upcomingColor
-                        }
-                        val sylWeight = if (wordIsActive && fillFrac >= 0.4f || wordIsSung || sylSung) FontWeight.Black else FontWeight.Bold
-                        withStyle(SpanStyle(color = sylColor, fontWeight = sylWeight)) {
-                            append(syl.text)
-                        }
+                // Syllable-by-syllable precision inside intact words:
+                // Currently sung syllable gets bolded (FontWeight.Black) + bright highlight while the whole word flows naturally!
+                word.syllables.forEachIndexed { localIdx, syl ->
+                    val flatIdx = wordStartFlat + localIdx
+                    val sylCurrent = flatIdx == snapshot.activeSyllableIndex ||
+                        (snapshot.activeSyllableIndex < 0 && progress >= syl.startFrac && progress < syl.endFrac)
+                    val sylSung = !sylCurrent && (
+                        (snapshot.activeSyllableIndex >= 0 && flatIdx < snapshot.activeSyllableIndex) ||
+                            progress >= syl.endFrac
+                        )
+                    val fillFrac = when {
+                        sylSung -> 1f
+                        sylCurrent -> snapshot.activeSyllableFill.coerceIn(0.45f, 1f)
+                        else -> 0f
+                    }
+                    val sylColor = when {
+                        sylCurrent -> activePillInk
+                        sylSung -> activeColor
+                        else -> androidx.compose.ui.graphics.lerp(
+                            upcomingColor.copy(alpha = 0.56f),
+                            activeColor,
+                            fillFrac * 0.45f
+                        )
+                    }
+                    val sylBg = if (sylCurrent) activePillBg.copy(alpha = (0.72f + 0.28f * fillFrac).coerceIn(0f, 1f)) else Color.Transparent
+                    val sylWeight = when {
+                        sylCurrent -> FontWeight.Black
+                        sylSung -> FontWeight.Bold
+                        else -> FontWeight.Normal
+                    }
+                    withStyle(
+                        SpanStyle(
+                            color = sylColor,
+                            background = sylBg,
+                            fontWeight = sylWeight
+                        )
+                    ) {
+                        append(syl.text)
                     }
                 }
-
-                Box(
-                    modifier = Modifier
-                        .graphicsLayer {
-                            scaleX = wordScale
-                            scaleY = wordScale
-                        }
-                        .clip(RoundedCornerShape(7.dp))
-                        .background(if (wordIsActive) activePillBg else Color.Transparent)
-                        .padding(horizontal = 3.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = styledWord,
-                        style = MaterialTheme.typography.titleLarge.copy(
-                            fontFamily = tokens.displayFont,
-                            fontSize = fontSize,
-                            lineHeight = fontSize * 1.24f
-                        )
-                    )
-                }
+            }
+            if (wIdx < plan.words.lastIndex) {
+                append(word.trailingSpace.ifEmpty { " " })
             }
         }
     }
+
+    Text(
+        text = styledLine,
+        style = MaterialTheme.typography.titleLarge.copy(
+            fontFamily = tokens.displayFont,
+            fontSize = fontSize,
+            lineHeight = fontSize * 1.28f
+        ),
+        textAlign = textAlign,
+        modifier = modifier.fillMaxWidth()
+    )
 }

@@ -267,27 +267,6 @@ class OrngPlaybackService : MediaSessionService() {
 
         override fun getMediaMetadata(): MediaMetadata {
             val base = super.getMediaMetadata()
-            val watchFmt = if (SmartwatchDisplayBridge.shouldApplyLiveBridge()) watchFormattedOverride else null
-            if (watchFmt != null) {
-                val builder = base.buildUpon()
-                    .setTitle(watchFmt.title)
-                    .setDisplayTitle(watchFmt.title)
-                    .setArtist(watchFmt.artist)
-                    .setAlbumTitle(watchFmt.album)
-                    .setSubtitle(watchFmt.subtitle)
-                if (lockScreenShowArt) {
-                    val bytes = watchFmt.artworkJpegBytes?.takeIf { it.isNotEmpty() } ?: cleanArtworkJpeg
-                    if (bytes != null && bytes.isNotEmpty()) {
-                        builder.setArtworkUri(null)
-                        builder.setArtworkData(bytes, MediaMetadata.PICTURE_TYPE_FRONT_COVER)
-                    }
-                } else {
-                    builder.setArtworkUri(null)
-                    builder.setArtworkData(null, null)
-                }
-                return builder.build()
-            }
-
             val isRadio = super.getCurrentMediaItem()?.mediaId?.startsWith("stream_") == true
             val baseTitle = base.title?.toString()?.takeIf { it.isNotBlank() } ?: "BOUNZE!"
             val baseArtist = base.artist?.toString()?.takeIf { it.isNotBlank() } ?: "Studio Audio"
@@ -1139,63 +1118,11 @@ class OrngPlaybackService : MediaSessionService() {
     private var lastWatchNotifBitmap: Bitmap? = null
 
     private fun pushWatchLiveUpdate(forceImmediate: Boolean) {
-        if (!::player.isInitialized || !::sessionPlayer.isInitialized) return
-        if (player.mediaItemCount == 0) return
-
-        if (!SmartwatchDisplayBridge.shouldApplyLiveBridge()) {
-            if (lastWatchFormattedForNotif != null) {
-                lastWatchFormattedForNotif = null
-                lastWatchNotifBitmap = null
-                sessionPlayer.updateWatchOverride(null)
-                refreshSystemNotification()
-            }
-            return
+        if (lastWatchFormattedForNotif != null || lastWatchNotifBitmap != null) {
+            lastWatchFormattedForNotif = null
+            lastWatchNotifBitmap = null
+            if (::sessionPlayer.isInitialized) sessionPlayer.updateWatchOverride(null)
         }
-
-        val resolvedTitle = liveIcySongTitle?.takeIf { it.isNotBlank() }
-            ?: player.mediaMetadata.title?.toString()?.takeIf { it.isNotBlank() }
-            ?: "BOUNZE!"
-        val resolvedArtist = liveIcySongArtist?.takeIf { it.isNotBlank() }
-            ?: player.mediaMetadata.artist?.toString()?.takeIf { it.isNotBlank() }
-            ?: "Studio Audio"
-        val lyricSnap = SmartwatchLiveLyricBus.snapshot.value
-        val currentArtEntry = runCatching {
-            if (lockScreenShowArt) resolveNotificationArtworkEntry(player, resolvedTitle, resolvedArtist) else null
-        }.getOrNull()
-
-        val formatted = runCatching {
-            SmartwatchDisplayBridge.pushPlaybackSync(
-                context = applicationContext,
-                payload = WatchTrackPayload(
-                    trackId = player.currentMediaItem?.mediaId.orEmpty(),
-                    title = resolvedTitle,
-                    artist = resolvedArtist,
-                    album = player.mediaMetadata.albumTitle?.toString().orEmpty(),
-                    durationMs = player.duration.coerceAtLeast(0L),
-                    positionMs = player.currentPosition.coerceAtLeast(0L),
-                    isPlaying = player.isPlaying,
-                    playbackSpeed = player.playbackParameters.speed,
-                    activeLyricLine = lyricSnap.currentLine.ifBlank { WidgetSyncManager.liveLyricCurrent },
-                    nextLyricLine = lyricSnap.nextLine.ifBlank { WidgetSyncManager.liveLyricNext },
-                    audioEnergy = lyricSnap.energy.takeIf { it > 0.01f } ?: AudioAnalysisBus.telemetry.value.overallEnergy,
-                    queueIndex = player.currentMediaItemIndex.coerceAtLeast(0),
-                    queueSize = player.mediaItemCount.coerceAtLeast(1),
-                    isKaraokeActive = karaokeProcessor.getConfig().strength > 0.1f,
-                    isLiveRadio = player.currentMediaItem?.mediaId?.startsWith("stream_") == true,
-                    artworkBitmap = currentArtEntry?.bitmap
-                ),
-                forceImmediate = forceImmediate
-            )
-        }.getOrNull() ?: return
-
-        lastWatchFormattedForNotif = formatted
-        val watchBytes = formatted.artworkJpegBytes
-        lastWatchNotifBitmap = if (watchBytes != null && watchBytes.isNotEmpty()) {
-            runCatching { BitmapFactory.decodeByteArray(watchBytes, 0, watchBytes.size) }.getOrNull()
-        } else null
-
-        sessionPlayer.updateWatchOverride(formatted)
-        refreshSystemNotification()
     }
 
     private fun cyclePlaybackSpeed() {
@@ -1404,18 +1331,8 @@ class OrngPlaybackService : MediaSessionService() {
         val speedActive = abs(p.playbackParameters.speed - 1.0f) > 0.03f
         val speedIcon = if (speedActive) iconSpeedActive else iconSpeedNormal
 
-        val watchActive = SmartwatchDisplayBridge.shouldApplyLiveBridge()
-        val watchFmt = if (watchActive) lastWatchFormattedForNotif else null
-        val notifTitle = if (watchFmt != null && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) {
-            watchFmt.title.ifBlank { displayTitle }
-        } else {
-            displayTitle
-        }
-        val notifText = if (watchFmt != null && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC) {
-            watchFmt.artist.ifBlank { displayArtist }
-        } else {
-            displayArtist
-        }
+        val notifTitle = displayTitle
+        val notifText = displayArtist
 
         val builder = NotificationCompat.Builder(this, NOTIF_CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_notif_brutal_play)
@@ -1442,15 +1359,7 @@ class OrngPlaybackService : MediaSessionService() {
         }
         builder.setSubText(richSubText)
 
-        val watchArtBmp = if (watchActive && SmartwatchDisplayBridge.config.value.displayMode == WatchDisplayMode.LIVE_LYRICS_SYNC &&
-            SmartwatchDisplayBridge.config.value.renderLyricsOnArt
-        ) {
-            lastWatchNotifBitmap?.takeIf { !it.isRecycled }
-        } else null
-
-        if (watchArtBmp != null) {
-            builder.setLargeIcon(watchArtBmp)
-        } else if (artEntry != null && !artEntry.bitmap.isRecycled) {
+        if (artEntry != null && !artEntry.bitmap.isRecycled) {
             val squareArt = if (artEntry.bitmap.width != artEntry.bitmap.height || artEntry.bitmap.width < 512) {
                 runCatching { NeoBrutalNotificationArtFactory.cropSquareNotificationCover(artEntry.bitmap, 640) }
                     .getOrDefault(artEntry.bitmap)

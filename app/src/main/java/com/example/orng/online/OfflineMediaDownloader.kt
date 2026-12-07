@@ -519,16 +519,30 @@ object OfflineMediaDownloader {
                         fallbackThumbnailUrl = item.thumbnailUrl
                     )
                 }
+                val isExplicitAlbumVersion = !downloadVideo && !item.isVideo && item.album.isNotBlank() &&
+                    !item.album.equals("YouTube Music", ignoreCase = true) &&
+                    !item.album.equals("Official Audio", ignoreCase = true) &&
+                    !item.album.equals("Offline Downloads", ignoreCase = true) &&
+                    !item.album.equals("Music Video", ignoreCase = true)
                 val allowOfficialTitle = officialMeta != null &&
                     !isUserExactVideoLocked &&
+                    !isExplicitAlbumVersion &&
                     TrackVersionGuard.isVersionCompatible(ytTitle, officialMeta.title)
                 val finalTitle = if (allowOfficialTitle) {
                     officialMeta?.title?.takeIf { it.isNotBlank() } ?: ytTitle
                 } else {
-                    ytTitle.ifBlank { item.title }
+                    item.title.ifBlank { ytTitle }
                 }
-                val finalArtist = officialMeta?.artist?.takeIf { it.isNotBlank() && !isUserExactVideoLocked } ?: ytArtist.ifBlank { item.artist }
-                val finalAlbum = officialMeta?.album?.takeIf { it.isNotBlank() } ?: item.album.ifBlank { "Offline Downloads" }
+                val finalArtist = if (isExplicitAlbumVersion) {
+                    ytArtist.ifBlank { item.artist }
+                } else {
+                    officialMeta?.artist?.takeIf { it.isNotBlank() && !isUserExactVideoLocked } ?: ytArtist.ifBlank { item.artist }
+                }
+                val finalAlbum = if (isExplicitAlbumVersion) {
+                    item.album
+                } else {
+                    officialMeta?.album?.takeIf { it.isNotBlank() } ?: item.album.ifBlank { "Offline Downloads" }
+                }
                 val finalGenre = officialMeta?.genre?.takeIf { it.isNotBlank() }
                     ?: if (downloadVideo) "Music Video" else "Audio"
                 val finalYear = officialMeta?.releaseYear.orEmpty()
@@ -583,9 +597,12 @@ object OfflineMediaDownloader {
                     ?: return@withPermit Result.failure(IllegalStateException("Stream resolver busy — try again in a moment"))
                 val activeUserAgent = resolved.userAgent.ifBlank { YouTubeMusicService.DEFAULT_PLAYBACK_UA }
 
-                // 4. Download official square cover art with YouTube thumbnail fallback
-                val coverUrl = officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
-                    ?: resolved.thumbnailUrl.ifBlank { item.thumbnailUrl }
+                // 4. Download official square cover art (strictly honoring explicit chosen album cover first!)
+                val coverUrl = when {
+                    isExplicitAlbumVersion && item.thumbnailUrl.startsWith("http") -> item.thumbnailUrl
+                    else -> officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
+                        ?: resolved.thumbnailUrl.ifBlank { item.thumbnailUrl }
+                }
                 val coverFile = File(coverDir, "$rawVideoId.jpg")
                 if (coverUrl.isNotBlank()) {
                     runCatching {
@@ -833,39 +850,75 @@ object OfflineMediaDownloader {
                         resolvedQualityLabel = muxedFallback.label.ifBlank { ext.uppercase(Locale.US) }
                     }
                 } else {
-                    val audioUrl = pickDirectAudioUrl(resolved)
-                    if (audioUrl.isNullOrBlank()) {
-                        return@withPermit Result.failure(IllegalStateException("No downloadable audio stream available — tap Retry"))
-                    }
-                    val audioIsWebm = isWebmUrl(audioUrl)
-                    ext = if (audioIsWebm) "webm" else "m4a"
-                    val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
-                    downloadFileChunked(
-                        taskKey = taskKey,
-                        parentCancelKey = taskKey,
-                        initialUrl = audioUrl,
-                        userAgent = activeUserAgent,
-                        destFile = tmpFile,
-                        progressStart = 0.05f,
-                        progressEnd = 0.96f,
-                        phaseLabel = if (audioIsWebm) "Official OPUS HQ" else "Official M4A HQ",
-                        onRefreshUrl = {
-                            val fresh = YouTubeMusicService.resolveStreams(effectiveVideoId, forceRefresh = true, requireVideo = false)
-                            fresh?.let {
-                                if (audioIsWebm) pickDirectWebmAudioUrl(it) ?: pickDirectAudioUrl(it)
-                                else pickDirectMp4AudioUrl(it) ?: pickDirectAudioUrl(it)
+                    var audioResolved = resolved
+                    var audioSaved = false
+                    var lastAudioErr: Exception? = null
+                    val triedClients = mutableSetOf<String>()
+                    for (audioPass in 1..2) {
+                        val audioUrl = pickDirectAudioUrl(audioResolved)
+                        if (audioUrl.isNullOrBlank()) {
+                            lastAudioErr = IllegalStateException("No downloadable audio stream available — tap Retry")
+                        } else {
+                            val audioIsWebm = isWebmUrl(audioUrl)
+                            ext = if (audioIsWebm) "webm" else "m4a"
+                            val tmpFile = File(subDir, "$rawVideoId.$ext.part").also { cleanupFiles.add(it) }
+                            val passUa = audioResolved.userAgent.ifBlank { activeUserAgent }
+                            try {
+                                downloadFileChunked(
+                                    taskKey = taskKey,
+                                    parentCancelKey = taskKey,
+                                    initialUrl = audioUrl,
+                                    userAgent = passUa,
+                                    destFile = tmpFile,
+                                    progressStart = 0.05f,
+                                    progressEnd = 0.96f,
+                                    phaseLabel = if (audioIsWebm) "Official OPUS HQ" else "Official M4A HQ",
+                                    onRefreshUrl = {
+                                        val fresh = YouTubeMusicService.resolveStreams(
+                                            effectiveVideoId,
+                                            forceRefresh = true,
+                                            excludeClients = triedClients,
+                                            requireVideo = false
+                                        )
+                                        fresh?.let {
+                                            if (audioIsWebm) pickDirectWebmAudioUrl(it) ?: pickDirectAudioUrl(it)
+                                            else pickDirectMp4AudioUrl(it) ?: pickDirectAudioUrl(it)
+                                        }
+                                    },
+                                    onProgress = ::updateTask
+                                )
+                                if (verifyMediaIntegrity(tmpFile, expectVideo = false)) {
+                                    clearStaleExtensions(subDir, rawVideoId, listOf("m4a", "mp3", "webm", "opus", "ogg"), keepExt = ext)
+                                    outFile = File(subDir, "$rawVideoId.$ext")
+                                    moveAtomically(tmpFile, outFile)
+                                    resolvedQualityLabel = if (audioIsWebm) "OPUS HQ" else "M4A 256K"
+                                    audioSaved = true
+                                    break
+                                } else {
+                                    tmpFile.delete()
+                                    lastAudioErr = IllegalStateException("Downloaded audio file failed integrity check")
+                                }
+                            } catch (ce: CancellationException) {
+                                throw ce
+                            } catch (e: Exception) {
+                                tmpFile.delete()
+                                lastAudioErr = e
                             }
-                        },
-                        onProgress = ::updateTask
-                    )
-                    if (!verifyMediaIntegrity(tmpFile, expectVideo = false)) {
-                        tmpFile.delete()
-                        return@withPermit Result.failure(IllegalStateException("Downloaded audio file failed integrity check"))
+                        }
+                        if (audioPass == 1) {
+                            if (audioResolved.sourceClient.isNotBlank()) triedClients.add(audioResolved.sourceClient)
+                            updateTask(-1f, "Retrying via alternate HD audio source...")
+                            audioResolved = YouTubeMusicService.resolveStreams(
+                                effectiveVideoId,
+                                forceRefresh = true,
+                                excludeClients = triedClients,
+                                requireVideo = false
+                            ) ?: break
+                        }
                     }
-                    clearStaleExtensions(subDir, rawVideoId, listOf("m4a", "mp3", "webm", "opus", "ogg"), keepExt = ext)
-                    outFile = File(subDir, "$rawVideoId.$ext")
-                    moveAtomically(tmpFile, outFile)
-                    resolvedQualityLabel = if (audioIsWebm) "OPUS HQ" else "M4A 256K"
+                    if (!audioSaved) {
+                        return@withPermit Result.failure(lastAudioErr ?: IllegalStateException("Audio download failed — tap Retry"))
+                    }
                 }
 
                 if (cancelledKeys.contains(taskKey)) {

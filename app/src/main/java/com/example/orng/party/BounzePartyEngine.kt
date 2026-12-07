@@ -154,12 +154,16 @@ object BounzePartyEngine {
 
     private const val PARTY_DISCOVERY_PORT = 49189
     private const val PARTY_NSD_TYPE = "_bounzeparty._tcp."
+    private const val CLOUD_RELAY_BASE = "https://ntfy.sh"
+    private const val SHARE_SITE_BASE = "https://minjeuuu.github.io/Bounze/"
 
     private val myId = UUID.randomUUID().toString().take(8)
     private var serverSocket: ServerSocket? = null
     private var serverJob: Job? = null
     private var guestPollJob: Job? = null
     private var hostBeaconJob: Job? = null
+    private var hostCloudRelayJob: Job? = null
+    private var hostCloudCmdJob: Job? = null
     private var discoveryJob: Job? = null
     private var discoverySocket: DatagramSocket? = null
     private var multicastLock: WifiManager.MulticastLock? = null
@@ -167,6 +171,53 @@ object BounzePartyEngine {
     private var nsdRegListener: NsdManager.RegistrationListener? = null
     private var nsdDiscListener: NsdManager.DiscoveryListener? = null
     private val discoveredPartiesMap = ConcurrentHashMap<String, BounzeDiscoveredParty>()
+    @Volatile private var cloudRelayRoomTopic: String = ""
+    @Volatile private var isCloudGuestMode: Boolean = false
+    @Volatile private var lastCloudPushMs: Long = 0L
+    private val seenCloudCmdIds = java.util.Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    private fun cloudTopicForCode(roomCode: String): String {
+        val clean = roomCode.uppercase(Locale.US).replace(Regex("[^A-Z0-9]"), "")
+        return "bounze_party_v39_$clean"
+    }
+
+    private fun cloudCmdTopicForCode(roomCode: String): String = "${cloudTopicForCode(roomCode)}_cmd"
+
+    private fun normalizePartyRoomCode(raw: String): String? {
+        val cleaned = raw.trim().uppercase(Locale.US)
+        val urlCode = Regex("""[?&]party=(BNZ-[A-Z0-9]{4,6}|[A-Z0-9]{4,6})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
+        val deepCode = Regex("""bounze://party/(BNZ-[A-Z0-9]{4,6}|[A-Z0-9]{4,6})""", RegexOption.IGNORE_CASE)
+            .find(cleaned)?.groupValues?.getOrNull(1)
+        val explicitCode = Regex("""\bBNZ-?([A-Z0-9]{4,6})\b""").find(cleaned)?.groupValues?.getOrNull(1)
+        val candidate = (urlCode ?: deepCode ?: explicitCode?.let { "BNZ-$it" } ?: cleaned.replace(" ", ""))
+            .uppercase(Locale.US)
+        return when {
+            candidate.matches(Regex("""^BNZ-[A-Z0-9]{4,6}$""")) -> candidate
+            candidate.matches(Regex("""^BNZ[A-Z0-9]{4,6}$""")) -> "BNZ-${candidate.removePrefix("BNZ")}"
+            candidate.matches(Regex("""^[A-Z0-9]{4,6}$""")) -> "BNZ-$candidate"
+            else -> null
+        }
+    }
+
+    private fun publishCloudStateAsync(force: Boolean = false) {
+        val topic = cloudRelayRoomTopic
+        if (topic.isBlank() || _state.value.role != BounzePartyRole.HOST) return
+        val now = System.currentTimeMillis()
+        if (!force && now - lastCloudPushMs < 1_100L) return
+        lastCloudPushMs = now
+        val payload = buildStateJson().toString()
+        scope.launch {
+            postPlainText("$CLOUD_RELAY_BASE/$topic", payload)
+        }
+    }
+
+    private fun sendCloudGuestCommand(roomCode: String, cmdJson: JSONObject) {
+        val topic = cloudCmdTopicForCode(roomCode)
+        scope.launch {
+            postPlainText("$CLOUD_RELAY_BASE/$topic", cmdJson.toString())
+        }
+    }
 
     private val hostTrackRef = AtomicReference<TrackEntity?>(null)
     private val hostLrcRef = AtomicReference<String>("")
@@ -416,7 +467,11 @@ object BounzePartyEngine {
         val port = sock?.localPort ?: 49182
         serverSocket = sock
         val endpoint = "$ip:$port"
-        val deepLink = "bounze://party/$code?host=$endpoint"
+        // NEVER expose raw LAN IP addresses in shared invite links! Clean web + room code link works on ANY network.
+        val deepLink = "$SHARE_SITE_BASE?party=$code"
+        cloudRelayRoomTopic = cloudTopicForCode(code)
+        isCloudGuestMode = false
+        seenCloudCmdIds.clear()
 
         membersList.clear()
         membersList.add(BounzePartyMember(id = myId, name = cleanName, moodKey = moodKey, isHost = true))
@@ -443,9 +498,88 @@ object BounzePartyEngine {
             members = membersList.toList(),
             sharedQueue = queueList.toList(),
             reactions = emptyList(),
-            isConnected = sock != null,
-            statusMessage = if (sock != null) "LIVE PARTY READY · CODE $code" else "LOCAL PARTY READY"
+            isConnected = true,
+            statusMessage = "GLOBAL + WI-FI PARTY LIVE · CODE $code"
         )
+
+        // Start Global Cross-Network Cloud Relay (lets friends join from ANY Wi-Fi, 4G, or 5G network!)
+        publishCloudStateAsync(force = true)
+        hostCloudRelayJob = scope.launch {
+            while (isActive && _state.value.role == BounzePartyRole.HOST) {
+                delay(2_200L)
+                pruneStaleMembers()
+                publishCloudStateAsync(force = true)
+            }
+        }
+        hostCloudCmdJob = scope.launch {
+            val cmdTopic = cloudCmdTopicForCode(code)
+            while (isActive && _state.value.role == BounzePartyRole.HOST) {
+                runCatching {
+                    val raw = getText("$CLOUD_RELAY_BASE/$cmdTopic/json?poll=1&since=25s")
+                    if (!raw.isNullOrBlank()) {
+                        raw.lineSequence().forEach { line ->
+                            val trimmed = line.trim()
+                            if (!trimmed.startsWith("{")) return@forEach
+                            val env = runCatching { JSONObject(trimmed) }.getOrNull() ?: return@forEach
+                            val envId = env.optString("id")
+                            if (envId.isBlank() || !seenCloudCmdIds.add(envId)) return@forEach
+                            val msg = env.optString("message")
+                            val cmd = runCatching { JSONObject(msg) }.getOrNull() ?: return@forEach
+                            when (cmd.optString("cmd")) {
+                                "JOIN" -> {
+                                    val gid = cmd.optString("id").ifBlank { UUID.randomUUID().toString().take(8) }
+                                    val gName = cmd.optString("name", "Guest").take(20)
+                                    val gMood = cmd.optString("moodKey", "DANCING_GROOVE")
+                                    val existingIdx = membersList.indexOfFirst { it.id == gid }
+                                    val member = BounzePartyMember(gid, gName, gMood, false, System.currentTimeMillis())
+                                    if (existingIdx >= 0) membersList[existingIdx] = member else membersList.add(member)
+                                    _state.value = _state.value.copy(members = membersList.toList())
+                                }
+                                "QUEUE_ADD" -> {
+                                    val item = BounzePartyQueueItem(
+                                        id = cmd.optString("id").ifBlank { UUID.randomUUID().toString() },
+                                        title = cmd.optString("title", "Track"),
+                                        artist = cmd.optString("artist", "Artist"),
+                                        album = cmd.optString("album"),
+                                        artUri = cmd.optString("artUri"),
+                                        youtubeVideoId = cmd.optString("youtubeVideoId"),
+                                        durationMs = cmd.optLong("durationMs"),
+                                        addedBy = cmd.optString("addedBy", "Guest")
+                                    )
+                                    if (queueList.none { it.id == item.id }) {
+                                        queueList.add(item)
+                                        _state.value = _state.value.copy(sharedQueue = queueList.toList())
+                                        launch(Dispatchers.Main) { hostCallbacks?.onRemoteQueueTrackAdded(item) }
+                                    }
+                                }
+                                "REACT" -> {
+                                    reactionsList.add(
+                                        BounzePartyReaction(
+                                            id = UUID.randomUUID().toString().take(8),
+                                            senderName = cmd.optString("senderName", "Guest"),
+                                            label = cmd.optString("label", "BOUNZE!"),
+                                            accentHex = cmd.optString("accentHex", "#CCFF00"),
+                                            timestampMs = System.currentTimeMillis()
+                                        )
+                                    )
+                                    while (reactionsList.size > 16) reactionsList.removeAt(0)
+                                    _state.value = _state.value.copy(reactions = reactionsList.toList())
+                                }
+                                "CONTROL" -> {
+                                    if (_state.value.allowGuestControl) {
+                                        val act = cmd.optString("action")
+                                        val seek = cmd.optLong("seekMs", 0L)
+                                        launch(Dispatchers.Main) { hostCallbacks?.onRemoteControl(act, seek) }
+                                    }
+                                }
+                            }
+                        }
+                        if (seenCloudCmdIds.size > 400) seenCloudCmdIds.clear()
+                    }
+                }
+                delay(1_800L)
+            }
+        }
 
         if (sock != null) {
             acquireMulticast(context)
@@ -543,7 +677,10 @@ object BounzePartyEngine {
             hasLrc = hostLrcRef.get().isNotBlank(),
             lrcOffsetMs = offsetMs
         )
+        val prevNp = _state.value.nowPlaying
         _state.value = _state.value.copy(nowPlaying = np)
+        val urgentChange = prevNp.trackId != np.trackId || prevNp.isPlaying != np.isPlaying || abs(prevNp.positionMs - np.positionMs) > 2_500L
+        publishCloudStateAsync(force = urgentChange)
     }
 
     fun setAllowGuestControl(allow: Boolean) {
@@ -570,20 +707,28 @@ object BounzePartyEngine {
                 queueList.add(item)
                 _state.value = _state.value.copy(sharedQueue = queueList.toList())
                 hostCallbacks?.onRemoteQueueTrackAdded(item)
+                publishCloudStateAsync(force = true)
             }
-        } else if (st.role == BounzePartyRole.GUEST && st.hostEndpoint.isNotBlank()) {
-            scope.launch {
-                val body = JSONObject().apply {
-                    put("id", item.id)
-                    put("title", item.title)
-                    put("artist", item.artist)
-                    put("album", item.album)
-                    put("artUri", item.artUri)
-                    put("youtubeVideoId", item.youtubeVideoId)
-                    put("durationMs", item.durationMs)
-                    put("addedBy", st.myName)
+        } else if (st.role == BounzePartyRole.GUEST) {
+            val body = JSONObject().apply {
+                put("cmd", "QUEUE_ADD")
+                put("id", item.id)
+                put("title", item.title)
+                put("artist", item.artist)
+                put("album", item.album)
+                put("artUri", item.artUri)
+                put("youtubeVideoId", item.youtubeVideoId)
+                put("durationMs", item.durationMs)
+                put("addedBy", st.myName)
+            }
+            if (isCloudGuestMode || st.hostEndpoint.isBlank()) {
+                sendCloudGuestCommand(st.roomCode, body)
+            } else {
+                scope.launch {
+                    if (!postJson("http://${st.hostEndpoint}/queue/add", body)) {
+                        sendCloudGuestCommand(st.roomCode, body)
+                    }
                 }
-                postJson("http://${st.hostEndpoint}/queue/add", body)
             }
         }
     }
@@ -601,14 +746,22 @@ object BounzePartyEngine {
             reactionsList.add(reaction)
             while (reactionsList.size > 16) reactionsList.removeAt(0)
             _state.value = _state.value.copy(reactions = reactionsList.toList())
-        } else if (st.role == BounzePartyRole.GUEST && st.hostEndpoint.isNotBlank()) {
-            scope.launch {
-                val body = JSONObject().apply {
-                    put("senderName", st.myName)
-                    put("label", label)
-                    put("accentHex", accentHex)
+            publishCloudStateAsync(force = true)
+        } else if (st.role == BounzePartyRole.GUEST) {
+            val body = JSONObject().apply {
+                put("cmd", "REACT")
+                put("senderName", st.myName)
+                put("label", label)
+                put("accentHex", accentHex)
+            }
+            if (isCloudGuestMode || st.hostEndpoint.isBlank()) {
+                sendCloudGuestCommand(st.roomCode, body)
+            } else {
+                scope.launch {
+                    if (!postJson("http://${st.hostEndpoint}/react", body)) {
+                        sendCloudGuestCommand(st.roomCode, body)
+                    }
                 }
-                postJson("http://${st.hostEndpoint}/react", body)
             }
         }
     }
@@ -619,14 +772,21 @@ object BounzePartyEngine {
             hostCallbacks?.onRemoteControl(action, seekMs)
             return
         }
-        if (st.role == BounzePartyRole.GUEST && st.allowGuestControl && st.hostEndpoint.isNotBlank()) {
-            scope.launch {
-                val body = JSONObject().apply {
-                    put("action", action)
-                    put("seekMs", seekMs)
-                    put("senderId", myId)
+        if (st.role == BounzePartyRole.GUEST && st.allowGuestControl) {
+            val body = JSONObject().apply {
+                put("cmd", "CONTROL")
+                put("action", action)
+                put("seekMs", seekMs)
+                put("senderId", myId)
+            }
+            if (isCloudGuestMode || st.hostEndpoint.isBlank()) {
+                sendCloudGuestCommand(st.roomCode, body)
+            } else {
+                scope.launch {
+                    if (!postJson("http://${st.hostEndpoint}/control", body)) {
+                        sendCloudGuestCommand(st.roomCode, body)
+                    }
                 }
-                postJson("http://${st.hostEndpoint}/control", body)
             }
         }
     }
@@ -646,18 +806,18 @@ object BounzePartyEngine {
             }
         }
 
-        // 2. Match 4-character Room Code (e.g. "BNZ-4821" or "4821") against auto-discovered nearby parties
-        val normCode = trimmed.uppercase(Locale.US).replace(" ", "")
-        val bareSuffix = normCode.removePrefix("BNZ-").removePrefix("BNZ")
-        val matched = discoveredPartiesMap.values.firstOrNull { p ->
-            p.roomCode.equals(normCode, ignoreCase = true) ||
-                p.roomCode.removePrefix("BNZ-").equals(bareSuffix, ignoreCase = true)
-        }
-        if (matched != null) {
-            return matched.roomCode to matched.endpoint
+        // 2. Match Party Room Code (e.g. "BNZ-4821", "4821", or web invite link)
+        val normRoom = normalizePartyRoomCode(trimmed)
+        if (normRoom != null) {
+            val matchedLan = discoveredPartiesMap.values.firstOrNull { p ->
+                p.roomCode.equals(normRoom, ignoreCase = true) ||
+                    p.roomCode.removePrefix("BNZ-").equals(normRoom.removePrefix("BNZ-"), ignoreCase = true)
+            }
+            // Prefer ultra-low-latency LAN when discovered on same Wi-Fi, otherwise seamlessly use Global Cloud Relay!
+            return if (matchedLan != null) matchedLan.roomCode to matchedLan.endpoint else normRoom to "CLOUD_RELAY"
         }
 
-        // 3. Fallback: direct host:port if pasted
+        // 3. Fallback: direct host:port if explicitly pasted
         val cleaned = trimmed.removePrefix("http://").removePrefix("https://").substringBefore("/")
         if (cleaned.matches(Regex("""^\d{1,3}(\.\d{1,3}){3}:\d{2,5}$"""))) {
             return "LAN-PARTY" to cleaned
@@ -671,49 +831,75 @@ object BounzePartyEngine {
         moodKey: String
     ): Boolean {
         val parsed = parseHostEndpoint(rawInviteOrEndpoint) ?: run {
-            _state.value = _state.value.copy(statusMessage = "Tap a nearby party, scan a QR code, or enter a Party Code (BNZ-XXXX)")
+            _state.value = _state.value.copy(statusMessage = "Tap a nearby party or enter any Party Code (e.g. BNZ-4821)")
             return false
         }
         leaveOrEndParty()
         val (roomHint, endpoint) = parsed
         val cleanName = guestName.trim().ifBlank { "Party Guest" }.take(20)
+        val useCloudFirst = endpoint == "CLOUD_RELAY" || endpoint.isBlank()
+        isCloudGuestMode = useCloudFirst
 
         _state.value = _state.value.copy(
             role = BounzePartyRole.GUEST,
             roomCode = roomHint,
-            hostEndpoint = endpoint,
-            inviteDeepLink = "bounze://party/$roomHint?host=$endpoint",
+            hostEndpoint = if (useCloudFirst) "" else endpoint,
+            inviteDeepLink = "$SHARE_SITE_BASE?party=$roomHint",
             myName = cleanName,
             myMoodKey = moodKey,
-            statusMessage = "JOINING PARTY $roomHint...",
+            statusMessage = if (useCloudFirst) "CONNECTING VIA GLOBAL RELAY · $roomHint..." else "JOINING PARTY $roomHint...",
             isConnected = false
         )
 
         guestPollJob = scope.launch {
-            // Announce guest arrival
-            postJson(
-                "http://$endpoint/join",
-                JSONObject().apply {
-                    put("id", myId)
-                    put("name", cleanName)
-                    put("moodKey", moodKey)
-                }
-            )
+            val joinPayload = JSONObject().apply {
+                put("cmd", "JOIN")
+                put("id", myId)
+                put("name", cleanName)
+                put("moodKey", moodKey)
+            }
+            if (!useCloudFirst) {
+                postJson("http://$endpoint/join", joinPayload)
+            } else {
+                sendCloudGuestCommand(roomHint, joinPayload)
+            }
             var lastLoadedTrackId = ""
             var cachedHostLrc: String? = null
             var failCount = 0
+            val cloudTopic = cloudTopicForCode(roomHint)
 
             while (isActive) {
                 val t0 = System.currentTimeMillis()
-                val jsonText = getText("http://$endpoint/state")
-                val rtt = (System.currentTimeMillis() - t0).coerceIn(0L, 1_500L)
+                var jsonText: String? = null
+                var fetchedViaCloud = isCloudGuestMode
+                if (!isCloudGuestMode && endpoint.isNotBlank() && endpoint != "CLOUD_RELAY") {
+                    jsonText = getText("http://$endpoint/state")
+                    if (jsonText == null && failCount >= 1) {
+                        // Seamlessly fail over to Global Cloud Relay if Wi-Fi LAN unreachable!
+                        fetchedViaCloud = true
+                    }
+                }
+                if (jsonText == null && (isCloudGuestMode || fetchedViaCloud)) {
+                    val ndjson = getText("$CLOUD_RELAY_BASE/$cloudTopic/json?poll=1&since=90s")
+                    val latestMsg = ndjson?.lineSequence()
+                        ?.map { it.trim() }
+                        ?.filter { it.startsWith("{") }
+                        ?.mapNotNull { runCatching { JSONObject(it).optString("message") }.getOrNull() }
+                        ?.lastOrNull { it.trimStart().startsWith("{") }
+                    if (!latestMsg.isNullOrBlank()) {
+                        jsonText = latestMsg
+                        isCloudGuestMode = true
+                        fetchedViaCloud = true
+                    }
+                }
+                val rtt = (System.currentTimeMillis() - t0).coerceIn(0L, 1_800L)
                 if (jsonText == null) {
                     failCount++
                     _state.value = _state.value.copy(
                         isConnected = false,
-                        statusMessage = if (failCount >= 3) "HOST DISCONNECTED · RETRYING..." else "CONNECTING TO HOST..."
+                        statusMessage = if (failCount >= 3) "WAITING FOR HOST ($roomHint)..." else "CONNECTING TO PARTY $roomHint..."
                     )
-                    delay(1_400L)
+                    delay(1_500L)
                     continue
                 }
                 failCount = 0
@@ -734,7 +920,7 @@ object BounzePartyEngine {
                             positionMs = npObj.optLong("positionMs"),
                             isPlaying = npObj.optBoolean("isPlaying"),
                             serverWallMs = npObj.optLong("serverWallMs"),
-                            isLocalStreamable = npObj.optBoolean("isLocalStreamable"),
+                            isLocalStreamable = npObj.optBoolean("isLocalStreamable") && !fetchedViaCloud,
                             audioExt = npObj.optString("audioExt", "mp3"),
                             hasLrc = npObj.optBoolean("hasLrc"),
                             lrcOffsetMs = npObj.optLong("lrcOffsetMs")
@@ -790,14 +976,16 @@ object BounzePartyEngine {
                         }
                     }
 
-                    // Fetch host's synced LRC automatically whenever track changes
                     if (np.trackId.isNotBlank() && np.trackId != lastLoadedTrackId) {
                         lastLoadedTrackId = np.trackId
-                        cachedHostLrc = if (np.hasLrc) getText("http://$endpoint/lrc") else null
+                        cachedHostLrc = if (!fetchedViaCloud && np.hasLrc) getText("http://$endpoint/lrc") else null
                     }
 
-                    val targetPosMs = (np.positionMs + if (np.isPlaying) (rtt / 2L) else 0L).coerceAtLeast(0L)
-                    val streamUrl = if (np.isLocalStreamable) "http://$endpoint/stream?t=${np.trackId.hashCode()}" else null
+                    val elapsedSinceServer = if (np.isPlaying && np.serverWallMs > 0L) {
+                        (System.currentTimeMillis() - np.serverWallMs).coerceIn(0L, 12_000L)
+                    } else 0L
+                    val targetPosMs = (np.positionMs + if (fetchedViaCloud) elapsedSinceServer else (if (np.isPlaying) rtt / 2L else 0L)).coerceAtLeast(0L)
+                    val streamUrl = if (!fetchedViaCloud && np.isLocalStreamable) "http://$endpoint/stream?t=${np.trackId.hashCode()}" else null
 
                     _state.value = _state.value.copy(
                         roomCode = code,
@@ -808,7 +996,7 @@ object BounzePartyEngine {
                         reactions = reacts,
                         isConnected = true,
                         lastSyncDriftMs = rtt / 2L,
-                        statusMessage = "SYNCED WITH PARTY · ${mems.size} LISTENING"
+                        statusMessage = if (fetchedViaCloud) "GLOBAL PARTY SYNCED · ${mems.size.coerceAtLeast(1)} LISTENING" else "WI-FI PARTY SYNCED · ${mems.size.coerceAtLeast(1)} LISTENING"
                     )
 
                     if (np.trackId.isNotBlank()) {
@@ -817,16 +1005,13 @@ object BounzePartyEngine {
                         }
                     }
                 }
-                // Keep heartbeat alive with guest name/mood
-                postJson(
-                    "http://$endpoint/join",
-                    JSONObject().apply {
-                        put("id", myId)
-                        put("name", cleanName)
-                        put("moodKey", moodKey)
-                    }
-                )
-                delay(950L)
+                if (isCloudGuestMode) {
+                    sendCloudGuestCommand(roomHint, joinPayload)
+                    delay(2_200L)
+                } else {
+                    postJson("http://$endpoint/join", joinPayload)
+                    delay(950L)
+                }
             }
         }
         return true
@@ -880,10 +1065,17 @@ object BounzePartyEngine {
     fun leaveOrEndParty() {
         hostBeaconJob?.cancel()
         hostBeaconJob = null
+        hostCloudRelayJob?.cancel()
+        hostCloudRelayJob = null
+        hostCloudCmdJob?.cancel()
+        hostCloudCmdJob = null
         serverJob?.cancel()
         serverJob = null
         guestPollJob?.cancel()
         guestPollJob = null
+        cloudRelayRoomTopic = ""
+        isCloudGuestMode = false
+        seenCloudCmdIds.clear()
         nsdRegListener?.let { l -> runCatching { nsdManagerRef?.unregisterService(l) } }
         nsdRegListener = null
         runCatching { serverSocket?.close() }
@@ -1212,6 +1404,24 @@ object BounzePartyEngine {
             conn.disconnect()
         }
     }.getOrNull()
+
+    private fun postPlainText(urlStr: String, bodyText: String): Boolean = runCatching {
+        val bytes = bodyText.toByteArray(Charsets.UTF_8)
+        val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
+            connectTimeout = 4_000
+            readTimeout = 4_000
+            requestMethod = "POST"
+            doOutput = true
+            setRequestProperty("Content-Type", "text/plain; charset=utf-8")
+            setFixedLengthStreamingMode(bytes.size)
+        }
+        try {
+            conn.outputStream.use { it.write(bytes) }
+            conn.responseCode in 200..299
+        } finally {
+            conn.disconnect()
+        }
+    }.getOrDefault(false)
 
     private fun postJson(urlStr: String, body: JSONObject): Boolean = runCatching {
         val bytes = body.toString().toByteArray(Charsets.UTF_8)

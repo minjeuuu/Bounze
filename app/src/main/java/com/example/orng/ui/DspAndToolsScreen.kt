@@ -789,17 +789,16 @@ fun DspAndToolsScreen(
                                             }
                                         }
 
-                                        // 14 Studio Karaoke Presets strip
+                                        // 14 Studio Karaoke Presets (wrapping Neo-Brutalist grid — ZERO left-right scroll)
                                         Text(
                                             "Studio Karaoke Presets (14)",
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = tokens.palette.inkMuted
                                         )
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        FlowRow(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            verticalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             com.example.orng.audio.KaraokeStudioPreset.entries.forEach { preset ->
                                                 val isPresetPicked = settings.karaokePresetId.equals(preset.id, ignoreCase = true)

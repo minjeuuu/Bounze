@@ -485,9 +485,10 @@ fun ThemeAndWidgetStudioScreen(
                 }
 
                 item {
-                    LazyRow(
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val cats = listOf(
                             "ALL" to "All (${OrngThemes.allBuiltIn.size})",
@@ -498,7 +499,7 @@ fun ThemeAndWidgetStudioScreen(
                             "DARK" to "Dark",
                             "LIGHT" to "Light"
                         )
-                        items((cats).distinctBy { it.first }, key = { it.first }) { (id, lbl) ->
+                        cats.forEach { (id, lbl) ->
                             NeoBrutalOptionPill(
                                 label = lbl,
                                 selected = themeCategory == id,
@@ -1147,23 +1148,61 @@ private fun WidgetStudioSection(
                     )
                 }
 
+                // Tactile Neo-Brutalist Home-Screen Preview Stage (dot-grid wallpaper mockup so opacity & shadows shine!)
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .background(tokens.palette.surface2)
-                        .border(2.dp, tokens.palette.borderColor, RoundedCornerShape(18.dp))
-                        .padding(14.dp),
-                    contentAlignment = Alignment.Center
+                        .clip(RoundedCornerShape(20.dp))
+                        .background(if (tokens.palette.isDark) Color(0xFF141824) else Color(0xFFE9E4F5))
+                        .border(2.5.dp, tokens.palette.borderColor, RoundedCornerShape(20.dp))
                 ) {
-                    WidgetLivePreviewCard(
-                        widgetId = selectedWidgetId,
-                        playback = playback,
-                        activeLyricLine = activeLyricLine,
-                        opacity = transparency,
-                        cornerDp = cornerDp,
-                        showBadge = showBadge
-                    )
+                    Canvas(modifier = Modifier.matchParentSize()) {
+                        val step = 14.dp.toPx()
+                        val dotCol = if (tokens.palette.isDark) Color.White.copy(alpha = 0.08f) else Color(0xFF111111).copy(alpha = 0.09f)
+                        var y = step
+                        while (y < size.height) {
+                            var x = step
+                            while (x < size.width) {
+                                drawCircle(dotCol, radius = 1.6.dp.toPx(), center = Offset(x, y))
+                                x += step
+                            }
+                            y += step
+                        }
+                    }
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 12.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            OrngPillBadge(
+                                text = "HOME SCREEN PREVIEW · 1:1 LIVE",
+                                bgColor = Color(0xFF111111),
+                                contentColor = Color(0xFFCCFF00),
+                                useMono = true
+                            )
+                            OrngPillBadge(
+                                text = selectedSpec.gridSize,
+                                bgColor = selectedSpec.badgeColor,
+                                contentColor = Color(0xFF111111),
+                                useMono = true
+                            )
+                        }
+                        WidgetLivePreviewCard(
+                            widgetId = selectedWidgetId,
+                            playback = playback,
+                            activeLyricLine = activeLyricLine,
+                            opacity = transparency,
+                            cornerDp = cornerDp,
+                            showBadge = showBadge
+                        )
+                    }
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
@@ -1266,11 +1305,12 @@ private fun WidgetStudioSection(
             )
         }
 
-        LazyRow(
+        FlowRow(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            items((listOf("ALL", "PLAYERS", "RETRO", "LYRICS", "UTILITY")).distinctBy { it }, key = { it }) { cat ->
+            listOf("ALL", "PLAYERS", "RETRO", "LYRICS", "UTILITY").forEach { cat ->
                 NeoBrutalOptionPill(
                     label = cat,
                     selected = widgetFilter == cat,

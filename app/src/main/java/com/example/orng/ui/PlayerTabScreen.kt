@@ -3146,10 +3146,11 @@ private fun PlayerLyricsModePanel(
                             }
                         }
                     }
-                    // Studio genre preset strip
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    // Studio genre preset grid (ZERO left-right scroll)
+                    FlowRow(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        verticalArrangement = Arrangement.spacedBy(5.dp)
                     ) {
                         com.example.orng.audio.KaraokeStudioPreset.entries.forEach { preset ->
                             val picked = activePresetId.equals(preset.id, ignoreCase = true) && settings.karaokeStrength > 0.05f
@@ -3157,7 +3158,7 @@ private fun PlayerLyricsModePanel(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(7.dp))
                                     .background(if (picked) Color(0xFFCCFF00) else tokens.palette.surface)
-                                    .border(1.4.dp, tokens.palette.borderColor, RoundedCornerShape(7.dp))
+                                    .border(1.6.dp, tokens.palette.borderColor, RoundedCornerShape(7.dp))
                                     .bouncyClick {
                                         activePresetId = preset.id
                                         activeKaraokeMode = preset.mode.name

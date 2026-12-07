@@ -115,6 +115,7 @@ fun BounzeDropModalScreen(
     var activeTab by remember { mutableIntStateOf(if (track != null && LocalTrackLrcSharer.isLocalShareableTrack(track)) 0 else 1) }
     var selectedPeer by remember { mutableStateOf<BounzeNearbyPeer?>(null) }
     var displayName by remember { mutableStateOf(defaultDisplayName.ifBlank { "Bounzer" }) }
+    var catchCodeInput by remember { mutableStateOf("") }
     val dragOffsetY = remember { Animatable(0f) }
 
     LaunchedEffect(Unit) {
@@ -186,14 +187,19 @@ fun BounzeDropModalScreen(
                 res.onSuccess { onShowToast(it) }
                     .onFailure { onShowToast(it.message ?: "Could not reach peer") }
             } else {
-                val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(
+                // No same-Wi-Fi peer picked -> send directly over Cross-Network Internet Relay!
+                val res = BounzeFastThrowEngine.throwTrackOverInternet(
                     context = context,
                     track = t,
                     lrcText = lrcText,
+                    translationText = translationText,
                     offsetMs = lrcOffsetMs
                 )
-                res.onSuccess { onShowToast(it) }
-                    .onFailure { onShowToast(it.message ?: "Share failed") }
+                res.onSuccess { ticket ->
+                    onShowToast("Drop ready anywhere! Share code ${ticket.dropCode}")
+                }.onFailure {
+                    onShowToast(it.message ?: "Internet send failed")
+                }
             }
         }
     }
@@ -365,7 +371,7 @@ fun BounzeDropModalScreen(
 
                             if (dropState.nearbyPeers.isEmpty()) {
                                 Text(
-                                    text = "Have a friend open CATCH BOUNZE on the same Wi-Fi or hotspot, or swipe up to share directly via Quick Share / Nearby Share.",
+                                    text = "Same Wi-Fi friends appear automatically here — OR flick up / tap SEND OVER INTERNET below to beam to ANY friend on ANY network worldwide!",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Color(0xFFCBD5E1)
                                 )
@@ -575,7 +581,87 @@ fun BounzeDropModalScreen(
                         }
                     }
 
-                    // Unified Launch & Share Controls (zero duplicate share buttons, zero IP typing)
+                    // Cross-Network Internet Drop Ticket Card (shown right after uploading!)
+                    dropState.activeCloudTicket?.let { ticket ->
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color(0xFF141622))
+                                .border(2.6.dp, Color(0xFFCCFF00), RoundedCornerShape(18.dp))
+                                .padding(14.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                RealQrCodeMatrix(
+                                    payload = ticket.dropCode,
+                                    modifier = Modifier.size(82.dp),
+                                    darkColor = Color(0xFF111111),
+                                    lightColor = Color.White,
+                                    borderWidth = 2.dp,
+                                    borderColor = Color(0xFFCCFF00),
+                                    cornerRadius = 8.dp
+                                )
+                                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = "ANY-NETWORK DROP CODE",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 9.sp),
+                                        color = Color(0xFF7CD4FF)
+                                    )
+                                    Text(
+                                        text = ticket.dropCode,
+                                        style = MaterialTheme.typography.headlineSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                        color = Color(0xFFCCFF00)
+                                    )
+                                    Text(
+                                        text = "Tell your friend to open BOUNZE! It -> CATCH BOUNZE and enter this code (works across ANY Wi-Fi / 4G / 5G!).",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = Color(0xFFCBD5E1)
+                                    )
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFFCCFF00))
+                                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                                    cm?.setPrimaryClip(android.content.ClipData.newPlainText("BOUNZE Drop Code", ticket.dropCode))
+                                                    onShowToast("Copied Drop Code ${ticket.dropCode}!")
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text("COPY CODE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(Color(0xFFFF9DE2))
+                                                .border(1.8.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    val share = android.content.Intent(android.content.Intent.ACTION_SEND).apply {
+                                                        type = "text/plain"
+                                                        putExtra(
+                                                            android.content.Intent.EXTRA_TEXT,
+                                                            "Catch \"${ticket.title}\" by ${ticket.artist} (full audio + embedded tags + HD cover + synced .lrc) in BOUNZE!\nOpen BOUNZE! It -> CATCH BOUNZE -> Enter Code: ${ticket.dropCode}"
+                                                        )
+                                                    }
+                                                    context.startActivity(android.content.Intent.createChooser(share, "Share BOUNZE! Drop Code"))
+                                                }
+                                                .padding(horizontal = 10.dp, vertical = 5.dp)
+                                        ) {
+                                            Text("SHARE CODE", style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black), color = Color(0xFF111111))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Unified Cross-Network & Wi-Fi Launch Controls (Quick Share removed!)
                     if (track != null && isShareable) {
                         BrutalMechanicalButton(
                             onClick = { performLaunchBounce() },
@@ -589,7 +675,7 @@ fun BounzeDropModalScreen(
                             ) {
                                 Icon(Icons.Rounded.RocketLaunch, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(20.dp))
                                 Text(
-                                    text = if (selectedPeer != null) "BOUNZE OVER WI-FI TO ${selectedPeer!!.name.uppercase()}" else "SHARE TAGGED AUDIO + SYNCED .LRC",
+                                    text = if (selectedPeer != null) "BOUNZE OVER WI-FI TO ${selectedPeer!!.name.uppercase()}" else "BOUNZE OVER INTERNET (ANY NETWORK)",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -608,9 +694,17 @@ fun BounzeDropModalScreen(
                             if (selectedPeer != null) {
                                 BrutalMechanicalButton(
                                     onClick = {
+                                        if (dropState.isTransferring) return@BrutalMechanicalButton
                                         scope.launch {
-                                            val res = LocalTrackLrcSharer.shareTrackAndLrcFiles(context, track, lrcText, lrcOffsetMs)
-                                            res.onSuccess { onShowToast(it) }.onFailure { onShowToast(it.message ?: "Failed") }
+                                            val res = BounzeFastThrowEngine.throwTrackOverInternet(
+                                                context = context,
+                                                track = track,
+                                                lrcText = lrcText,
+                                                translationText = translationText,
+                                                offsetMs = lrcOffsetMs
+                                            )
+                                            res.onSuccess { onShowToast("Drop Code ${it.dropCode} ready!") }
+                                                .onFailure { onShowToast(it.message ?: "Internet send failed") }
                                         }
                                     },
                                     containerColor = Color(0xFF7CD4FF),
@@ -618,9 +712,9 @@ fun BounzeDropModalScreen(
                                     contentPadding = PaddingValues(vertical = 12.dp, horizontal = 10.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                                        Icon(Icons.Rounded.Share, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
+                                        Icon(Icons.Rounded.Public, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                         Text(
-                                            text = "OTHER APPS",
+                                            text = "SEND ANYWHERE",
                                             style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                             color = Color(0xFF111111),
                                             maxLines = 1,
@@ -643,7 +737,7 @@ fun BounzeDropModalScreen(
                                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
                                     Icon(Icons.Rounded.FolderZip, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(16.dp))
                                     Text(
-                                        text = "SINGLE-FILE .BOUNZEPACK",
+                                        text = "EXPORT .BOUNZEPACK",
                                         style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
                                         color = Color(0xFF111111),
                                         maxLines = 1,
@@ -654,7 +748,65 @@ fun BounzeDropModalScreen(
                         }
                     }
                 } else {
-                    // Catch bounze radar mode
+                    // Catch over Internet by Drop Code Card (works across ANY network!)
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(18.dp))
+                            .background(Color(0xFFFFFBF0))
+                            .border(2.6.dp, Color(0xFF111111), RoundedCornerShape(18.dp))
+                            .padding(14.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Icon(Icons.Rounded.Public, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                Text(
+                                    text = "CATCH FROM ANY NETWORK (DROP CODE)",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                            OutlinedTextField(
+                                value = catchCodeInput,
+                                onValueChange = { catchCodeInput = it.uppercase() },
+                                label = { Text("Enter Drop Code") },
+                                placeholder = { Text("DROP-7K2MP") },
+                                singleLine = true,
+                                modifier = Modifier.fillMaxWidth(),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = Color(0xFF111111),
+                                    unfocusedBorderColor = Color(0xFF475569),
+                                    focusedTextColor = Color(0xFF111111),
+                                    unfocusedTextColor = Color(0xFF111111)
+                                )
+                            )
+                            BrutalMechanicalButton(
+                                onClick = {
+                                    if (dropState.isTransferring) return@BrutalMechanicalButton
+                                    scope.launch {
+                                        val res = BounzeFastThrowEngine.catchTrackByDropCode(context, catchCodeInput)
+                                        res.onSuccess { pack ->
+                                            catchCodeInput = ""
+                                            onShowToast("Caught ${pack.title} + tags + synced LRC!")
+                                        }.onFailure {
+                                            onShowToast(it.message ?: "Invalid or expired Drop Code")
+                                        }
+                                    }
+                                },
+                                containerColor = Color(0xFF7CD4FF),
+                                modifier = Modifier.fillMaxWidth(),
+                                contentPadding = PaddingValues(vertical = 12.dp)
+                            ) {
+                                Text(
+                                    text = if (dropState.isTransferring) "CATCHING OVER INTERNET..." else "CATCH BY DROP CODE",
+                                    style = MaterialTheme.typography.labelLarge.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                    color = Color(0xFF111111)
+                                )
+                            }
+                        }
+                    }
+
+                    // Catch bounze radar mode (same Wi-Fi instant throw)
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()

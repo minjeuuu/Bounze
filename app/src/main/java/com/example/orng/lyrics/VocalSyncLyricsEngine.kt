@@ -1313,58 +1313,111 @@ object VocalSyncLyricsEngine {
             val timedWords = mutableListOf<TimedLyricWord>()
             val allSyllables = mutableListOf<TimedLyricSyllable>()
 
-            line.words.forEachIndexed { wIdx, lw ->
-                val rawWord = lw.text.trim()
-                if (rawWord.isEmpty()) return@forEachIndexed
-                // never crush real Enhanced LRC word timestamps against a shrunk endMs
-                val wStart = lw.timestampMs.coerceIn(startMs, max(fullLineEndMs, lw.timestampMs))
-                val nextWordTs = line.words.getOrNull(wIdx + 1)?.timestampMs
-                val wEnd = (nextWordTs ?: max(fullLineEndMs, wStart + 320L))
-                    .coerceIn(wStart + 70L, max(endMs, wStart + 320L))
-                val trailingSpace = if (lw.text.endsWith(" ") || wIdx < line.words.lastIndex) " " else ""
-
-                val sylTexts = splitWordIntoSyllables(rawWord)
-                val sylWeights = sylTexts.mapIndexed { sIdx, st ->
-                    syllablePhoneticWeight(st, sIdx == sylTexts.lastIndex, wIdx == line.words.lastIndex && sIdx == sylTexts.lastIndex)
+            // Group syllable-level enhanced LRC tokens into INTACT whole words whenever a token has no trailing space
+            // and the next token has no leading space (prevents words like "beau"+"ti"+"ful" from ever getting cut apart!).
+            val groupedWords = mutableListOf<MutableList<Pair<LyricWord, Long>>>()
+            line.words.forEachIndexed { idx, lw ->
+                val raw = lw.text
+                if (raw.isBlank()) return@forEachIndexed
+                val nextTs = line.words.getOrNull(idx + 1)?.timestampMs ?: max(fullLineEndMs, lw.timestampMs + 320L)
+                val prevGroup = groupedWords.lastOrNull()
+                val prevRaw = prevGroup?.lastOrNull()?.first?.text
+                val attachToPrev = prevGroup != null && prevRaw != null &&
+                    !prevRaw.endsWith(" ") && !prevRaw.endsWith("\t") &&
+                    !raw.startsWith(" ") && !raw.startsWith("\t")
+                if (attachToPrev) {
+                    prevGroup!!.add(lw to nextTs)
+                } else {
+                    groupedWords.add(mutableListOf(lw to nextTs))
                 }
-                val totalW = sylWeights.sum().coerceAtLeast(0.01f)
-                var accW = 0f
-                val wordSyllables = sylTexts.mapIndexed { sIdx, st ->
-                    val sStart = wStart + ((accW / totalW) * (wEnd - wStart)).toLong()
-                    accW += sylWeights[sIdx]
-                    val sEnd = wStart + ((accW / totalW) * (wEnd - wStart)).toLong()
-                    val sf = ((sStart - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
-                    val ef = ((sEnd - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(sf, 1f)
-                    val isLastInWord = sIdx == sylTexts.lastIndex
-                    val isLastInLine = wIdx == line.words.lastIndex && isLastInWord
-                    val prof = MultilingualPhonemeProfiler.profile(
-                        syllable = st,
-                        prevSyllable = allSyllables.lastOrNull()?.text,
-                        nextSyllable = sylTexts.getOrNull(sIdx + 1) ?: line.words.getOrNull(wIdx + 1)?.text?.trim(),
-                        isLastInLine = isLastInLine
-                    )
-                    TimedLyricSyllable(
-                        text = st,
-                        startMs = sStart,
-                        endMs = sEnd.coerceAtLeast(sStart + 35L),
-                        startFrac = sf,
-                        endFrac = ef,
-                        weight = sylWeights[sIdx],
-                        wordIndex = timedWords.size,
-                        syllableIndexInWord = sIdx,
-                        isLastInWord = isLastInWord,
-                        onsetClass = MultilingualPhonemeProfiler.toLegacyOnset(prof.onsetManner),
-                        vowelClass = MultilingualPhonemeProfiler.toLegacyVowel(prof.vowelTarget),
-                        hasSibilantCoda = prof.hasSibilantCoda,
-                        isSustainedTarget = isLastInLine || sylWeights[sIdx] >= 1.45f,
-                        hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st),
-                        phonemeProfile = prof
-                    )
+            }
+
+            groupedWords.forEachIndexed { gIdx, tokenGroup ->
+                val fullWordText = tokenGroup.joinToString("") { it.first.text.trim() }
+                if (fullWordText.isEmpty()) return@forEachIndexed
+                val wStart = tokenGroup.first().first.timestampMs.coerceIn(startMs, max(fullLineEndMs, tokenGroup.first().first.timestampMs))
+                val wEnd = tokenGroup.last().second.coerceIn(wStart + 70L, max(endMs, wStart + 320L))
+                val trailingSpace = if (gIdx < groupedWords.lastIndex) " " else ""
+
+                val wordSyllables = if (tokenGroup.size > 1) {
+                    // Preserve exact Enhanced LRC per-syllable timestamps inside this intact word
+                    tokenGroup.mapIndexed { sIdx, (lw, tokNextTs) ->
+                        val st = lw.text.trim()
+                        val sStart = lw.timestampMs.coerceIn(wStart, wEnd)
+                        val sEnd = tokNextTs.coerceIn(sStart + 35L, max(wEnd, sStart + 35L))
+                        val sf = ((sStart - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        val ef = ((sEnd - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(sf, 1f)
+                        val isLastInWord = sIdx == tokenGroup.lastIndex
+                        val isLastInLine = gIdx == groupedWords.lastIndex && isLastInWord
+                        val prof = MultilingualPhonemeProfiler.profile(
+                            syllable = st,
+                            prevSyllable = allSyllables.lastOrNull()?.text,
+                            nextSyllable = tokenGroup.getOrNull(sIdx + 1)?.first?.text?.trim()
+                                ?: groupedWords.getOrNull(gIdx + 1)?.firstOrNull()?.first?.text?.trim(),
+                            isLastInLine = isLastInLine
+                        )
+                        TimedLyricSyllable(
+                            text = st,
+                            startMs = sStart,
+                            endMs = sEnd,
+                            startFrac = sf,
+                            endFrac = ef,
+                            weight = syllablePhoneticWeight(st, isLastInWord, isLastInLine),
+                            wordIndex = timedWords.size,
+                            syllableIndexInWord = sIdx,
+                            isLastInWord = isLastInWord,
+                            onsetClass = MultilingualPhonemeProfiler.toLegacyOnset(prof.onsetManner),
+                            vowelClass = MultilingualPhonemeProfiler.toLegacyVowel(prof.vowelTarget),
+                            hasSibilantCoda = prof.hasSibilantCoda,
+                            isSustainedTarget = isLastInLine || (sEnd - sStart) >= 340L,
+                            hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st),
+                            phonemeProfile = prof
+                        )
+                    }
+                } else {
+                    val sylTexts = splitWordIntoSyllables(fullWordText)
+                    val sylWeights = sylTexts.mapIndexed { sIdx, st ->
+                        syllablePhoneticWeight(st, sIdx == sylTexts.lastIndex, gIdx == groupedWords.lastIndex && sIdx == sylTexts.lastIndex)
+                    }
+                    val totalW = sylWeights.sum().coerceAtLeast(0.01f)
+                    var accW = 0f
+                    sylTexts.mapIndexed { sIdx, st ->
+                        val sStart = wStart + ((accW / totalW) * (wEnd - wStart)).toLong()
+                        accW += sylWeights[sIdx]
+                        val sEnd = wStart + ((accW / totalW) * (wEnd - wStart)).toLong()
+                        val sf = ((sStart - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(0f, 1f)
+                        val ef = ((sEnd - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(sf, 1f)
+                        val isLastInWord = sIdx == sylTexts.lastIndex
+                        val isLastInLine = gIdx == groupedWords.lastIndex && isLastInWord
+                        val prof = MultilingualPhonemeProfiler.profile(
+                            syllable = st,
+                            prevSyllable = allSyllables.lastOrNull()?.text,
+                            nextSyllable = sylTexts.getOrNull(sIdx + 1) ?: groupedWords.getOrNull(gIdx + 1)?.firstOrNull()?.first?.text?.trim(),
+                            isLastInLine = isLastInLine
+                        )
+                        TimedLyricSyllable(
+                            text = st,
+                            startMs = sStart,
+                            endMs = sEnd.coerceAtLeast(sStart + 35L),
+                            startFrac = sf,
+                            endFrac = ef,
+                            weight = sylWeights[sIdx],
+                            wordIndex = timedWords.size,
+                            syllableIndexInWord = sIdx,
+                            isLastInWord = isLastInWord,
+                            onsetClass = MultilingualPhonemeProfiler.toLegacyOnset(prof.onsetManner),
+                            vowelClass = MultilingualPhonemeProfiler.toLegacyVowel(prof.vowelTarget),
+                            hasSibilantCoda = prof.hasSibilantCoda,
+                            isSustainedTarget = isLastInLine || sylWeights[sIdx] >= 1.45f,
+                            hasTrailingPause = isLastInWord && hasTrailingPausePunctuation(st),
+                            phonemeProfile = prof
+                        )
+                    }
                 }
                 allSyllables.addAll(wordSyllables)
                 timedWords.add(
                     TimedLyricWord(
-                        timedWords.size, rawWord, trailingSpace, wStart, wEnd,
+                        timedWords.size, fullWordText, trailingSpace, wStart, wEnd,
                         ((wStart - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
                         ((wEnd - startMs).toFloat() / vocalSpanMs.coerceAtLeast(1L)).coerceIn(0f, 1f),
                         wordSyllables
@@ -2568,11 +2621,11 @@ class LiveVocalSyncTracker {
         val smoothPositionMs = positionMs + posDeltaFromLast
         val rawSmoothPosMs = (rawPositionMs + posDeltaFromLast).coerceAtLeast(0L)
 
-        // Compensate Android AudioTrack pre-buffer lead (~145ms) so DSP vocal attacks align
-        // to the exact millisecond the singer's voice hits speakers/headphones
+        // Compensate Android AudioTrack pre-buffer lead (~110ms) so DSP vocal attacks align
+        // tightly to the exact millisecond the singer's voice hits speakers/headphones
         val alignedTelemetry = if (isPlaying) {
             telemetryDelayQueue.addLast(nowWall to telemetry)
-            val targetWall = nowWall - 145L
+            val targetWall = nowWall - 110L
             while (telemetryDelayQueue.size > 2 && telemetryDelayQueue[1].first <= targetWall) {
                 telemetryDelayQueue.removeFirst()
             }
@@ -3050,9 +3103,9 @@ class LiveVocalSyncTracker {
 
                 val finalSyl = plan.syllables[lockedSyllableIdx.coerceIn(0, plan.syllables.lastIndex)]
                 val finalSpan = (finalSyl.endFrac - finalSyl.startFrac).coerceAtLeast(0.005f)
-                // Clamp acoustic polish tightly around baselineFrac (±0.055) so karaoke sweep never lags or races away
+                // Clamp acoustic polish tightly around baselineFrac (±0.032) so karaoke bolding tracks the real voice crisply without racing or lagging
                 val rawComputedFrac = (finalSyl.startFrac + finalSpan * syllableInternalFill).coerceIn(0f, 1f)
-                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.055f).coerceAtLeast(0f), (baselineFrac + 0.055f).coerceAtMost(1f))
+                val computedFrac = rawComputedFrac.coerceIn((baselineFrac - 0.032f).coerceAtLeast(0f), (baselineFrac + 0.032f).coerceAtMost(1f))
                 // Monotonic forward-only intra-line word fill unless user explicitly sought backward
                 voiceCursorFrac = if (userSeekedBackward) {
                     computedFrac

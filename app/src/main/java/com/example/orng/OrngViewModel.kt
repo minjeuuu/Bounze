@@ -570,18 +570,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                                 WidgetSyncManager.updateLiveLyricsBuffer(l1, l2)
                                 pushWidgets()
                             }
-                            com.example.orng.wearable.SmartwatchLiveLyricBus.publish(
-                                trackId = curTrack.id,
-                                currentLine = l1,
-                                nextLine = l2,
-                                energy = com.example.orng.audio.AudioAnalysisBus.telemetry.value.overallEnergy,
-                                progressFrac = if (dur > 0L && effectivePosForLyrics >= 0L) (effectivePosForLyrics.toFloat() / dur.toFloat()).coerceIn(0f, 1f) else 0f
-                            )
-                        } else {
-                            com.example.orng.wearable.SmartwatchLiveLyricBus.clear()
                         }
-                    } else if (!playing) {
-                        com.example.orng.wearable.SmartwatchLiveLyricBus.clear()
                     }
                 }
             }
@@ -2286,7 +2275,10 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                 !item.album.equals("YouTube Music", ignoreCase = true) &&
                 !item.album.equals("Official Audio", ignoreCase = true) &&
                 !item.album.equals("Music Video", ignoreCase = true) &&
-                !item.album.equals("Single", ignoreCase = true)
+                !item.album.equals("YouTube Video", ignoreCase = true) &&
+                !item.album.equals("YouTube Stream", ignoreCase = true) &&
+                !item.album.equals("Offline Downloads", ignoreCase = true)
+            val hasExplicitChosenArtwork = isSpecificAlbumTrack && item.thumbnailUrl.startsWith("http")
 
             // Kick off direct stream resolution IMMEDIATELY in parallel when we already have a valid 11-char videoId
             // This eliminates the 3.5s metadata + 5s router sequential waterfall and drops stream start to < 1s
@@ -2388,10 +2380,11 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     isUnofficialUpload = true
                 )
             }
+            val isKnownTopicAudio = item.artist.trim().endsWith("- topic", ignoreCase = true) ||
+                item.artist.contains(" - topic", ignoreCase = true)
             val alreadyMatchesMode = initialVideoId != null && (
                 isUnofficialUserUpload ||
-                    isSpecificAlbumTrack ||
-                    (!openVideo && !item.isVideo) ||
+                    (!openVideo && !item.isVideo && isKnownTopicAudio) ||
                     (openVideo && item.isVideo)
                 )
             val routedItem = when {
@@ -2402,9 +2395,23 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
                     } ?: baseItem.copy(isVideo = true)
                 }
                 else -> {
-                    withTimeoutOrNull(3_200L) {
+                    // Always verify & route to pure Official Studio Audio ("- Topic" / Art Track)
+                    // so clicking a track inside an Album never plays MV audio or unofficial reuploads,
+                    // while strictly preserving the user's chosen version's album title & cover art!
+                    val studioAudio = withTimeoutOrNull(3_600L) {
                         YouTubeStreamVersionRouter.resolveBestOfficialAudioItem(baseItem, officialMeta)
                     } ?: baseItem.copy(isVideo = false)
+                    if (isSpecificAlbumTrack) {
+                        studioAudio.copy(
+                            title = item.title.ifBlank { studioAudio.title },
+                            artist = cleanArtist.ifBlank { item.artist.ifBlank { studioAudio.artist } },
+                            album = item.album,
+                            thumbnailUrl = if (hasExplicitChosenArtwork) item.thumbnailUrl else studioAudio.thumbnailUrl,
+                            isVideo = false
+                        )
+                    } else {
+                        studioAudio.copy(isVideo = false)
+                    }
                 }
             }
             if (myToken != playbackRequestToken.get()) {
@@ -2479,6 +2486,7 @@ class OrngViewModel(application: Application) : AndroidViewModel(application) {
             }
             val finalArtUrl = when {
                 isUnofficialUserUpload -> item.thumbnailUrl.ifBlank { resolved?.thumbnailUrl.orEmpty() }
+                hasExplicitChosenArtwork -> item.thumbnailUrl
                 isSpecificAlbumTrack && item.thumbnailUrl.isNotBlank() -> item.thumbnailUrl
                 metaTitleCompatible != null -> officialMeta?.artworkUrl?.takeIf { it.isNotBlank() }
                     ?: resolved?.thumbnailUrl?.takeIf { it.isNotBlank() }

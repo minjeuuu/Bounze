@@ -2471,11 +2471,7 @@ private fun LiveWebRadioScreen(
                         contentPadding = PaddingValues(vertical = 12.dp)
                     ) {
                         Text(
-                            text = when {
-                                isLoadingMore -> "LOADING MORE STATIONS..."
-                                visibleCount < filteredStations.size -> "LOAD MORE STATIONS (${displayedStations.size}/${filteredStations.size})"
-                                else -> "LOAD MORE STATIONS (${displayedStations.size}+)"
-                            },
+                            text = if (isLoadingMore) "LOADING MORE STATIONS..." else "LOAD MORE STATIONS",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontFamily = tokens.monoFont,
                                 fontWeight = FontWeight.Black
@@ -2572,7 +2568,6 @@ private fun AestheticLiveTvScreen(
 
     var favoriteChannelIds by remember { mutableStateOf(setOf<String>()) }
     var showFavoritesOnly by remember { mutableStateOf(false) }
-    var httpsOnlyVerified by remember { mutableStateOf(true) }
     var showSongDetectorModal by remember { mutableStateOf(false) }
     var detectedTvLyricsBundle by remember(activeChannel?.streamUrl) { mutableStateOf(CompleteBroadcastLyricsBundle()) }
     var isFetchingTvLyrics by remember { mutableStateOf(false) }
@@ -2646,16 +2641,15 @@ private fun AestheticLiveTvScreen(
         activeChannelHealth = BounzeOnlineService.probeStreamHealth(url)
     }
 
-    val filteredChannels = remember(channels, searchQuery, showFavoritesOnly, favoriteChannelIds, httpsOnlyVerified) {
+    val filteredChannels = remember(channels, searchQuery, showFavoritesOnly, favoriteChannelIds) {
         val q = searchQuery.trim().lowercase(Locale.US)
         channels.filter { ch ->
             val favOk = !showFavoritesOnly || favoriteChannelIds.contains(ch.id)
-            val httpsOk = !httpsOnlyVerified || ch.streamUrl.startsWith("https://")
             val qOk = q.isEmpty() ||
                 ch.name.lowercase(Locale.US).contains(q) ||
                 ch.category.lowercase(Locale.US).contains(q) ||
                 ch.countryCode.lowercase(Locale.US).contains(q)
-            favOk && httpsOk && qOk
+            favOk && qOk
         }
     }
     val displayedChannels = remember(filteredChannels, visibleCount) {
@@ -2830,27 +2824,6 @@ private fun AestheticLiveTvScreen(
                             )
                         }
                         Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (httpsOnlyVerified) Color(0xFFCCFF00) else Color(0xFF282B38))
-                                    .clickable { httpsOnlyVerified = !httpsOnlyVerified }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                    Icon(
-                                        Icons.Rounded.Verified,
-                                        contentDescription = "HTTPS Streams",
-                                        tint = if (httpsOnlyVerified) Color(0xFF111111) else Color.White,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = if (httpsOnlyVerified) "HD HTTPS" else "ALL",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black, fontSize = 8.5.sp),
-                                        color = if (httpsOnlyVerified) Color(0xFF111111) else Color.White
-                                    )
-                                }
-                            }
                             OrngPillBadge(
                                 text = "${filteredChannels.size} CH",
                                 bgColor = Color(0xFF7CD4FF),

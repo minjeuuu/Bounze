@@ -731,12 +731,25 @@ private fun RetroMuseRootApp(
     var bounzeDropTrack by remember { mutableStateOf<TrackEntity?>(null) }
     var showBounzeDropModal by remember { mutableStateOf(false) }
 
-    // Sync live playback state to Android 11+ Device Controls
-    LaunchedEffect(playback.currentTrack?.id, playback.isPlaying, settings.karaokeStrength) {
-        BounzeSystemActions.liveTrackTitle = playback.currentTrack?.title ?: "BOUNZE! Hi-Fi Deck"
-        BounzeSystemActions.liveTrackArtist = playback.currentTrack?.artist ?: "Ready to spin"
+    // Sync live playback state to Android 11+ Device Controls AND Catalog Floating Now Playing Bar
+    LaunchedEffect(playback.currentTrack?.id, playback.currentTrack?.title, playback.currentTrack?.artUri, playback.isPlaying, settings.karaokeStrength) {
+        val curTrack = playback.currentTrack
+        BounzeSystemActions.liveTrackTitle = curTrack?.title ?: "BOUNZE! Hi-Fi Deck"
+        BounzeSystemActions.liveTrackArtist = curTrack?.artist ?: "Ready to spin"
         BounzeSystemActions.liveIsPlaying = playback.isPlaying
         BounzeSystemActions.liveKaraokeOn = settings.karaokeStrength > 0.1f
+        com.example.orng.online.CatalogNowPlayingBridge.publish(
+            title = curTrack?.title.orEmpty(),
+            artist = curTrack?.artist.orEmpty(),
+            artworkUrl = curTrack?.artUri.orEmpty(),
+            isPlaying = playback.isPlaying,
+            togglePlayPause = { vm.togglePlayPause() },
+            skipNext = { vm.nextTrack() },
+            openNowPlaying = {
+                nowPlayingInitialMode = "DECK"
+                isNowPlayingOpen = true
+            }
+        )
     }
 
     // Handle Quick Settings Tile & Device Controls intents

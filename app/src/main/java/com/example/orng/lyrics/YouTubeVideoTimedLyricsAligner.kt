@@ -221,6 +221,28 @@ object YouTubeVideoTimedLyricsAligner {
             return res
         }
 
+        // 4. Duration-Delta Structural Fallback: if no captions/SB/chapters exist and the MV is clearly
+        //    longer than studio audio (cinematic intro/skit), compute a clean conservative intro-lead estimate
+        //    so live lyrics stay synced instead of starting 15s early during a silent MV opening scene.
+        if (meta != null && syncedLines.isNotEmpty() && studioTrackDurationMs > 45_000L && meta.durationMs > studioTrackDurationMs + 6_000L) {
+            val extraMs = (meta.durationMs - studioTrackDurationMs).coerceIn(4_000L, 60_000L)
+            // Conservative intro estimate (65% of excess duration when no outro marker is known, capped at 35s)
+            val estIntroMs = (extraMs * 0.65).toLong().coerceIn(3_000L, 35_000L)
+            val firstLyricMs = syncedLines.first().timestampMs
+            val singleAnchor = listOf(AlignmentAnchor(studioMs = firstLyricMs, videoMs = firstLyricMs + estIntroMs, confidence = 0.62f))
+            val res = VideoAlignedLyricsResult(
+                videoId = cleanVid,
+                alignedLrc = warpLrcWithAnchors(studioLrc, singleAnchor),
+                alignedTranslationLrc = if (studioTranslationLrc.isNotBlank()) warpLrcWithAnchors(studioTranslationLrc, singleAnchor) else "",
+                alignedPronunciationLrc = if (studioPronunciationLrc.isNotBlank()) warpLrcWithAnchors(studioPronunciationLrc, singleAnchor) else "",
+                anchorCount = 1,
+                detectedIntroOffsetMs = estIntroMs,
+                strategyLabel = "MV TIMELINE EST +${estIntroMs / 1000L}s"
+            )
+            cacheResult(cacheKey, res)
+            return res
+        }
+
         return null
     }
 
@@ -231,8 +253,8 @@ object YouTubeVideoTimedLyricsAligner {
                 .digest(videoId.toByteArray(Charsets.UTF_8))
                 .joinToString("") { "%02x".format(it) }
                 .take(4)
-            val url = "https://sponsor.ajay.app/api/skipSegments/$shaPrefix?category=music_offtopic"
-            val body = httpGetText(url, timeoutMs = 2_200) ?: return@runCatching emptyList()
+            val url = "https://sponsor.ajay.app/api/skipSegments/$shaPrefix?categories=%5B%22music_offtopic%22,%22intro%22,%22outro%22,%22preview%22,%22sponsor%22%5D"
+            val body = httpGetText(url, timeoutMs = 2_800) ?: return@runCatching emptyList()
             if (!body.trimStart().startsWith("[")) return@runCatching emptyList()
             val arr = JSONArray(body)
             val rawSegs = mutableListOf<OfftopicSegment>()
@@ -242,11 +264,13 @@ object YouTubeVideoTimedLyricsAligner {
                 val segs = item.optJSONArray("segments") ?: continue
                 for (j in 0 until segs.length()) {
                     val seg = segs.optJSONObject(j) ?: continue
+                    val cat = seg.optString("category")
+                    if (cat !in setOf("music_offtopic", "intro", "outro", "preview", "sponsor")) continue
                     val span = seg.optJSONArray("segment") ?: continue
                     if (span.length() < 2) continue
                     val startMs = (span.optDouble(0, -1.0) * 1000.0).toLong()
                     val endMs = (span.optDouble(1, -1.0) * 1000.0).toLong()
-                    if (startMs >= 0L && endMs > startMs + 800L) {
+                    if (startMs >= 0L && endMs > startMs + 700L) {
                         rawSegs.add(OfftopicSegment(startMs, endMs))
                     }
                 }

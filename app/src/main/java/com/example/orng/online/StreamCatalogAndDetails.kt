@@ -52,11 +52,13 @@ import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.OndemandVideo
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.QueueMusic
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Shuffle
+import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
@@ -64,6 +66,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,7 +89,10 @@ import com.example.orng.ui.BounzeMascotLoader
 import com.example.ui.theme.LocalOrngTokens
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import okhttp3.ConnectionPool
 import okhttp3.MediaType.Companion.toMediaType
@@ -101,6 +107,167 @@ import java.text.Normalizer
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.TimeUnit
+
+/**
+ * Global live Now Playing bridge so users inside full-screen Artist Profile or Album View
+ * can control playback or jump straight to Now Playing with 1 tap — no pressing Back needed!
+ */
+data class CatalogMiniPlayerSnapshot(
+    val title: String = "",
+    val artist: String = "",
+    val artworkUrl: String = "",
+    val isPlaying: Boolean = false
+)
+
+object CatalogNowPlayingBridge {
+    private val _snapshot = MutableStateFlow(CatalogMiniPlayerSnapshot())
+    val snapshot = _snapshot.asStateFlow()
+
+    @Volatile var onTogglePlayPause: (() -> Unit)? = null
+    @Volatile var onSkipNext: (() -> Unit)? = null
+    @Volatile var onOpenFullNowPlaying: (() -> Unit)? = null
+
+    fun publish(
+        title: String,
+        artist: String,
+        artworkUrl: String,
+        isPlaying: Boolean,
+        togglePlayPause: () -> Unit,
+        skipNext: () -> Unit,
+        openNowPlaying: () -> Unit
+    ) {
+        onTogglePlayPause = togglePlayPause
+        onSkipNext = skipNext
+        onOpenFullNowPlaying = openNowPlaying
+        _snapshot.value = CatalogMiniPlayerSnapshot(
+            title = title,
+            artist = artist,
+            artworkUrl = artworkUrl,
+            isPlaying = isPlaying
+        )
+    }
+}
+
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+fun CatalogFloatingNowPlayingBar(
+    onDismissParentAndOpenPlayer: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val snap by CatalogNowPlayingBridge.snapshot.collectAsState()
+    if (snap.title.isBlank()) return
+    val tokens = LocalOrngTokens.current
+
+    Box(
+        modifier = modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(end = 4.dp, bottom = 4.dp)
+    ) {
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .offset(x = 4.dp, y = 4.dp)
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF000000))
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(Color(0xFF141622))
+                .border(2.4.dp, Color(0xFFCCFF00), RoundedCornerShape(16.dp))
+                .clickable {
+                    onDismissParentAndOpenPlayer()
+                    CatalogNowPlayingBridge.onOpenFullNowPlaying?.invoke()
+                }
+                .padding(horizontal = 10.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF23263A))
+                    .border(1.8.dp, Color(0xFFCCFF00), RoundedCornerShape(10.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (snap.artworkUrl.isNotBlank()) {
+                    AsyncImage(
+                        model = snap.artworkUrl,
+                        contentDescription = snap.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                } else {
+                    Icon(Icons.Rounded.Album, contentDescription = null, tint = Color(0xFFCCFF00), modifier = Modifier.size(22.dp))
+                }
+            }
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                Text(
+                    text = "NOW PLAYING · TAP TO OPEN",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = tokens.monoFont,
+                        fontWeight = FontWeight.Black,
+                        fontSize = 8.5.sp,
+                        letterSpacing = 0.8.sp
+                    ),
+                    color = Color(0xFFCCFF00),
+                    maxLines = 1
+                )
+                Text(
+                    text = snap.title,
+                    style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Black),
+                    color = Color.White,
+                    maxLines = 1,
+                    softWrap = false,
+                    modifier = Modifier.fillMaxWidth().catalogMarquee()
+                )
+                Text(
+                    text = snap.artist.ifBlank { "BOUNZE! Audio" },
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = tokens.monoFont, fontSize = 10.sp),
+                    color = Color(0xFFCBD5E1),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(38.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFFCCFF00))
+                    .border(2.dp, Color(0xFF111111), RoundedCornerShape(10.dp))
+                    .clickable { CatalogNowPlayingBridge.onTogglePlayPause?.invoke() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = if (snap.isPlaying) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+                    contentDescription = if (snap.isPlaying) "Pause" else "Play",
+                    tint = Color(0xFF111111),
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(Color(0xFF23263A))
+                    .border(1.8.dp, Color.White.copy(alpha = 0.25f), RoundedCornerShape(10.dp))
+                    .clickable { CatalogNowPlayingBridge.onSkipNext?.invoke() },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SkipNext,
+                    contentDescription = "Next",
+                    tint = Color.White,
+                    modifier = Modifier.size(20.dp)
+                )
+            }
+        }
+    }
+}
 
 enum class StreamSearchFilter(val id: String, val label: String) {
     ALL("all", "ALL"),
@@ -617,14 +784,9 @@ object YouTubeCatalogService {
             }
 
             val videosDef = async {
-                searchOfficialVideos("${album.artist} ${album.title}", maxItems = 10)
-                    .filter { v ->
-                        normTargetArtist.isBlank() ||
-                            normalizeText(v.artist).contains(normTargetArtist) ||
-                            normalizeText(v.title).contains(normTargetArtist) ||
-                            normalizeText(v.title).contains(normTargetAlbum)
-                    }
-                    .take(10)
+                val albumWide = searchOfficialVideos("${album.artist} ${album.title}", maxItems = 14)
+                val albumVis = searchOfficialVideos("${album.artist} ${album.title} official visualizer", maxItems = 10)
+                (albumWide + albumVis).distinctBy { it.videoId }
             }
 
             val browseParsed = browseDef.await()
@@ -665,10 +827,32 @@ object YouTubeCatalogService {
                 )
             }
 
+            // Concurrently discover Official Music Videos, Official Performance Videos (when no MV),
+            // and Official Visualizers for every track in the album (official channels ONLY!)
+            val perTrackVideos = tracks.take(10).map { trk ->
+                async(Dispatchers.IO) {
+                    val cleanTrk = trk.title.replace(Regex("""[\(\[].*?[\)\]]"""), "").trim()
+                    if (cleanTrk.isBlank()) return@async emptyList()
+                    val artistLead = resolvedAlbum.artist.ifBlank { trk.artist }
+                    val mvHits = runCatching { searchOfficialVideos("$artistLead $cleanTrk official music video", maxItems = 4) }.getOrDefault(emptyList())
+                    val visPerfHits = runCatching { searchOfficialVideos("$artistLead $cleanTrk official visualizer performance", maxItems = 4) }.getOrDefault(emptyList())
+                    mvHits + visPerfHits
+                }
+            }.awaitAll().flatten()
+
+            val allAlbumVideos = (videosDef.await() + perTrackVideos)
+                .distinctBy { it.videoId }
+                .filter { v ->
+                    normTargetArtist.isBlank() ||
+                        OfficialVideoFilter.isTrustedChannel(v.artist, resolvedAlbum.artist) ||
+                        normalizeText(v.artist).contains(normTargetArtist) ||
+                        normalizeText(v.title).contains(normTargetArtist)
+                }
+
             val details = YtAlbumDetails(
                 album = resolvedAlbum,
                 tracks = tracks,
-                musicVideos = videosDef.await(),
+                musicVideos = allAlbumVideos,
                 description = browseParsed?.description.orEmpty()
             )
             if (tracks.isNotEmpty()) {
@@ -2526,13 +2710,14 @@ fun StreamAlbumDetailScreen(
         val data = details
         val resolvedAlbum = data?.album ?: album
         val tracks = data?.tracks.orEmpty()
-        val videos = remember(data?.musicVideos, resolvedAlbum.artist, tracks) {
-            OfficialVideoFilter.filterStrictAlbumOfficialMusicVideosOnly(
+        val classifiedVideos = remember(data?.musicVideos, resolvedAlbum.artist, tracks) {
+            OfficialVideoFilter.filterAlbumOfficialVideoSuite(
                 items = data?.musicVideos.orEmpty(),
                 expectedArtist = resolvedAlbum.artist,
                 albumTrackTitles = tracks.map { it.title }
             )
         }
+        val videos = remember(classifiedVideos) { classifiedVideos.map { it.item } }
         val albumCover = YouTubeCatalogService.upgradeArtworkUrl(resolvedAlbum.thumbnailUrl, 800)
 
         val albumScreenWidthDp = androidx.compose.ui.platform.LocalConfiguration.current.screenWidthDp
@@ -2553,7 +2738,7 @@ fun StreamAlbumDetailScreen(
                             .weight(0.38f)
                             .fillMaxHeight()
                             .verticalScroll(rememberScrollState())
-                            .padding(bottom = navBarBottom + 96.dp),
+                            .padding(bottom = navBarBottom + 110.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         Box(
@@ -2606,8 +2791,7 @@ fun StreamAlbumDetailScreen(
                                     )
                                 }
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = resolvedAlbum.artist,
@@ -2618,12 +2802,6 @@ fun StreamAlbumDetailScreen(
                                 color = Color(0xFF7CD4FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open Artist",
-                                tint = Color(0xFF7CD4FF),
-                                modifier = Modifier.size(18.dp)
                             )
                         }
                         Row(
@@ -2804,11 +2982,11 @@ fun StreamAlbumDetailScreen(
                                 }
                             }
                         }
-                        if (videos.isNotEmpty()) {
+                        if (classifiedVideos.isNotEmpty()) {
                             item {
                                 Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = "OFFICIAL MUSIC VIDEOS (${videos.size})",
+                                    text = "OFFICIAL VIDEOS, PERFORMANCES & VISUALIZERS (${classifiedVideos.size})",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -2818,14 +2996,22 @@ fun StreamAlbumDetailScreen(
                             }
                             item {
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                                    itemsIndexed(videos, key = { idx, it -> "tab_alb_vid_${idx}_${it.videoId}" }) { _, video ->
-                                        CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
+                                    itemsIndexed(classifiedVideos, key = { idx, it -> "tab_alb_vid_${idx}_${it.item.videoId}" }) { _, entry ->
+                                        CatalogVideoCard(
+                                            video = entry.item,
+                                            badgeText = entry.kind.badge,
+                                            onClick = { onPlayVideo(entry.item) }
+                                        )
                                     }
                                 }
                             }
                         }
                     }
                 }
+                CatalogFloatingNowPlayingBar(
+                    onDismissParentAndOpenPlayer = onBack,
+                    modifier = Modifier.align(Alignment.BottomCenter).widthIn(max = 720.dp)
+                )
             }
             return@Column
         }
@@ -2897,8 +3083,7 @@ fun StreamAlbumDetailScreen(
                                     )
                                 }
                                 .padding(horizontal = 10.dp, vertical = 5.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
                                 text = resolvedAlbum.artist,
@@ -2909,12 +3094,6 @@ fun StreamAlbumDetailScreen(
                                 color = Color(0xFF7CD4FF),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
-                            )
-                            Icon(
-                                imageVector = Icons.Rounded.ChevronRight,
-                                contentDescription = "Open Artist",
-                                tint = Color(0xFF7CD4FF),
-                                modifier = Modifier.size(16.dp)
                             )
                         }
                         Row(
@@ -3081,11 +3260,11 @@ fun StreamAlbumDetailScreen(
                 }
             }
 
-            if (videos.isNotEmpty()) {
+            if (classifiedVideos.isNotEmpty()) {
                 item {
                     Spacer(Modifier.height(6.dp))
                     Text(
-                        text = "MUSIC VIDEOS (${videos.size})",
+                        text = "OFFICIAL VIDEOS, PERFORMANCES & VISUALIZERS (${classifiedVideos.size})",
                         style = MaterialTheme.typography.labelLarge.copy(
                             fontFamily = tokens.monoFont,
                             fontWeight = FontWeight.Black
@@ -3095,14 +3274,22 @@ fun StreamAlbumDetailScreen(
                 }
                 item {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                        itemsIndexed(videos, key = { idx, it -> "alb_vid_${idx}_${it.videoId}" }) { _, video ->
-                            CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
+                        itemsIndexed(classifiedVideos, key = { idx, it -> "alb_vid_${idx}_${it.item.videoId}" }) { _, entry ->
+                            CatalogVideoCard(
+                                video = entry.item,
+                                badgeText = entry.kind.badge,
+                                onClick = { onPlayVideo(entry.item) }
+                            )
                         }
                     }
                 }
             }
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(92.dp)) }
         }
+        CatalogFloatingNowPlayingBar(
+            onDismissParentAndOpenPlayer = onBack,
+            modifier = Modifier.align(Alignment.BottomCenter)
+        )
         }
     }
 }
@@ -3241,64 +3428,28 @@ fun StreamArtistDetailScreen(
                 start = if (artistIsTablet) 24.dp else 16.dp,
                 end = if (artistIsTablet) 24.dp else 16.dp,
                 top = 0.dp,
-                bottom = navBarBottom + 48.dp
+                bottom = navBarBottom + 116.dp
             ),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Full-bleed edge-to-edge top artist hero with floating translucent top bar
+            // Editorial Apple Music / Spotify × Neo-Brutalist Artist Poster Hero (ZERO redundant duplicate circle photo!)
             item {
-                Spacer(Modifier.statusBarsPadding().height(6.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(bottom = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .size(40.dp)
-                            .clip(RoundedCornerShape(11.dp))
-                            .background(Color(0xFFFF9DE2))
-                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(11.dp))
-                            .clickable(onClick = onBack),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color(0xFF111111))
-                    }
-                    Text(
-                        text = resolvedArtist.name.uppercase(Locale.US),
-                        style = MaterialTheme.typography.titleSmall.copy(
-                            fontFamily = tokens.displayFont,
-                            fontWeight = FontWeight.Black
-                        ),
-                        color = tokens.palette.ink,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    com.example.orng.ui.OrngPillBadge(
-                        text = "ARTIST",
-                        bgColor = Color(0xFFCCFF00),
-                        contentColor = Color(0xFF111111),
-                        useMono = true
-                    )
-                }
-                Box(modifier = Modifier.fillMaxWidth().padding(end = 4.dp, bottom = 4.dp)) {
+                Spacer(Modifier.statusBarsPadding().height(8.dp))
+                Box(modifier = Modifier.fillMaxWidth().padding(end = 5.dp, bottom = 5.dp)) {
                     Box(
                         modifier = Modifier
                             .matchParentSize()
-                            .offset(x = 4.dp, y = 4.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .offset(x = 5.dp, y = 5.dp)
+                            .clip(RoundedCornerShape(22.dp))
                             .background(tokens.palette.ink)
                     )
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(if (artistIsTablet) 310.dp else 248.dp)
-                            .clip(RoundedCornerShape(20.dp))
-                            .background(Color(0xFF141620))
-                            .border(2.6.dp, tokens.palette.ink, RoundedCornerShape(20.dp))
+                            .height(if (artistIsTablet) 380.dp else 330.dp)
+                            .clip(RoundedCornerShape(22.dp))
+                            .background(Color(0xFF12141E))
+                            .border(2.8.dp, tokens.palette.ink, RoundedCornerShape(22.dp))
                     ) {
                         if (bannerUrl.isNotBlank()) {
                             AsyncImage(
@@ -3307,124 +3458,207 @@ fun StreamArtistDetailScreen(
                                 contentScale = ContentScale.Crop,
                                 modifier = Modifier.fillMaxSize()
                             )
+                        } else {
+                            Box(
+                                modifier = Modifier.fillMaxSize(),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    Icons.Rounded.Person,
+                                    contentDescription = null,
+                                    tint = Color(0xFFCCFF00).copy(alpha = 0.35f),
+                                    modifier = Modifier.size(110.dp)
+                                )
+                            }
                         }
+                        // Cinematic editorial gradient scrim keeping top portrait crisp and bottom typography razor-sharp
                         Box(
                             modifier = Modifier
                                 .fillMaxSize()
                                 .background(
                                     Brush.verticalGradient(
-                                        0.0f to Color(0x4D0A0B10),
-                                        0.42f to Color(0x880A0B10),
-                                        1.0f to Color(0xF511131C)
+                                        0.0f to Color(0x6608090F),
+                                        0.28f to Color(0x1408090F),
+                                        0.58f to Color(0x990D0F18),
+                                        1.0f to Color(0xFA0E1018)
                                     )
                                 )
                         )
 
+                        // Floating top navigation overlay inside the editorial poster
                         Row(
+                            modifier = Modifier
+                                .align(Alignment.TopStart)
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(Color(0xFFCCFF00))
+                                    .border(2.4.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                    .clickable(onClick = onBack),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = "Back", tint = Color(0xFF111111))
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(9.dp))
+                                        .background(Color(0xD9111111))
+                                        .border(1.8.dp, Color(0xFF7CD4FF), RoundedCornerShape(9.dp))
+                                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                        Icon(
+                                            Icons.Rounded.Verified,
+                                            contentDescription = null,
+                                            tint = Color(0xFF7CD4FF),
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = "VERIFIED ARTIST",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp,
+                                                letterSpacing = 0.8.sp
+                                            ),
+                                            color = Color(0xFF7CD4FF)
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        // Bottom editorial showcase: huge headline, listener readout, Neo-Brutalist stat chips & Play/Shuffle deck
+                        Column(
                             modifier = Modifier
                                 .align(Alignment.BottomStart)
                                 .fillMaxWidth()
                                 .padding(16.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(14.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(82.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(0xFF1E202C))
-                                    .border(3.dp, Color(0xFFCCFF00), CircleShape),
-                                contentAlignment = Alignment.Center
-                            ) {
-                                if (avatarUrl.isNotBlank()) {
-                                    AsyncImage(
-                                        model = avatarUrl,
-                                        contentDescription = resolvedArtist.name,
-                                        contentScale = ContentScale.Crop,
-                                        modifier = Modifier.fillMaxSize()
-                                    )
-                                } else {
-                                    Icon(
-                                        Icons.Rounded.Person,
-                                        contentDescription = null,
-                                        tint = Color(0xFFCCFF00),
-                                        modifier = Modifier.size(42.dp)
-                                    )
+                            val subInfo = buildString {
+                                if (resolvedArtist.subscribersText.isNotBlank()) append(resolvedArtist.subscribersText.uppercase(Locale.US))
+                                if (!data?.monthlyListenersText.isNullOrBlank()) {
+                                    if (isNotEmpty()) append(" · ")
+                                    append(data!!.monthlyListenersText.uppercase(Locale.US))
                                 }
                             }
-                            Column(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(5.dp)
-                                ) {
-                                    Icon(
-                                        Icons.Rounded.Verified,
-                                        contentDescription = null,
-                                        tint = Color(0xFF7CD4FF),
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = buildString {
-                                            append(resolvedArtist.subscribersText.ifBlank { "VERIFIED ARTIST" }.uppercase(Locale.US))
-                                            if (!data?.monthlyListenersText.isNullOrBlank()) {
-                                                append(" / ${data!!.monthlyListenersText.uppercase(Locale.US)}")
-                                            }
-                                        },
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontFamily = tokens.monoFont,
-                                            fontWeight = FontWeight.Black,
-                                            fontSize = 10.5.sp
-                                        ),
-                                        color = Color(0xFF7CD4FF),
-                                        maxLines = 1,
-                                        softWrap = false,
-                                        modifier = Modifier.fillMaxWidth().catalogMarquee()
-                                    )
-                                }
+                            if (subInfo.isNotBlank()) {
                                 Text(
-                                    text = resolvedArtist.name,
-                                    style = MaterialTheme.typography.headlineSmall.copy(
-                                        fontFamily = tokens.displayFont,
-                                        fontWeight = FontWeight.Black
+                                    text = subInfo,
+                                    style = MaterialTheme.typography.labelSmall.copy(
+                                        fontFamily = tokens.monoFont,
+                                        fontWeight = FontWeight.Black,
+                                        fontSize = 10.sp,
+                                        letterSpacing = 0.9.sp
                                     ),
-                                    color = Color.White,
-                                    maxLines = 2,
-                                    overflow = TextOverflow.Ellipsis
+                                    color = Color(0xFFCCFF00),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    modifier = Modifier.fillMaxWidth().catalogMarquee()
                                 )
-                                val epCount = singles.count { it.releaseType.equals("EP", ignoreCase = true) }
-                                val pureSingleCount = singles.size - epCount
-                                // Real Neo-Brutalist Stat Chips (no microscopic dot-separated strings!)
+                            }
+                            Text(
+                                text = resolvedArtist.name,
+                                style = MaterialTheme.typography.headlineLarge.copy(
+                                    fontFamily = tokens.displayFont,
+                                    fontWeight = FontWeight.Black,
+                                    fontSize = if (artistIsTablet) 38.sp else 30.sp,
+                                    lineHeight = if (artistIsTablet) 42.sp else 34.sp
+                                ),
+                                color = Color.White,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            val epCount = singles.count { it.releaseType.equals("EP", ignoreCase = true) }
+                            val pureSingleCount = singles.size - epCount
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                listOf(
+                                    "${allSongs.size} SONGS" to Color(0xFFCCFF00),
+                                    "${albums.size} ALBUMS" to Color(0xFFFFD84D),
+                                    if (epCount > 0) "$epCount EPs" to Color(0xFFC7B8FF) else "$pureSingleCount SINGLES" to Color(0xFF7CD4FF),
+                                    if (videos.isNotEmpty()) "${videos.size} VIDEOS" to Color(0xFFFF9DE2) else null
+                                ).filterNotNull().forEach { (statLbl, chipCol) ->
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(chipCol)
+                                            .border(1.6.dp, Color(0xFF111111), RoundedCornerShape(8.dp))
+                                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(
+                                            text = statLbl,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontFamily = tokens.monoFont,
+                                                fontWeight = FontWeight.Black,
+                                                fontSize = 9.sp
+                                            ),
+                                            color = Color(0xFF111111),
+                                            maxLines = 1,
+                                            softWrap = false
+                                        )
+                                    }
+                                }
+                            }
+                            if (allSongs.isNotEmpty()) {
                                 Row(
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    listOf(
-                                        "${allSongs.size} SONGS" to Color(0xFFCCFF00),
-                                        "${albums.size} ALBUMS" to Color(0xFFFFD84D),
-                                        if (epCount > 0) "$epCount EPs" to Color(0xFFC7B8FF) else "$pureSingleCount SINGLES" to Color(0xFF7CD4FF)
-                                    ).forEach { (statLbl, chipCol) ->
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(7.dp))
-                                                .background(chipCol)
-                                                .padding(horizontal = 7.dp, vertical = 3.dp)
-                                        ) {
-                                            Text(
-                                                text = statLbl,
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontFamily = tokens.monoFont,
-                                                    fontWeight = FontWeight.Black,
-                                                    fontSize = 9.5.sp
-                                                ),
-                                                color = Color(0xFF111111),
-                                                maxLines = 1,
-                                                softWrap = false
-                                            )
-                                        }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFCCFF00))
+                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                            .clickable { onPlayTrack(allSongs.first(), allSongs) }
+                                            .padding(vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "PLAY TOP",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(12.dp))
+                                            .background(Color(0xFFFF9DE2))
+                                            .border(2.2.dp, Color(0xFF111111), RoundedCornerShape(12.dp))
+                                            .clickable {
+                                                val shuf = allSongs.shuffled()
+                                                onPlayTrack(shuf.first(), shuf)
+                                            }
+                                            .padding(vertical = 10.dp),
+                                        horizontalArrangement = Arrangement.Center,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Icon(Icons.Rounded.Shuffle, contentDescription = null, tint = Color(0xFF111111), modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(
+                                            text = "SHUFFLE",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontFamily = tokens.monoFont, fontWeight = FontWeight.Black),
+                                            color = Color(0xFF111111)
+                                        )
                                     }
                                 }
                             }
@@ -3892,7 +4126,7 @@ fun StreamArtistDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "MUSIC VIDEOS (${videos.size})",
+                                    text = "OFFICIAL VIDEOS, PERFORMANCES & VISUALIZERS (${classifiedVideos.size})",
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontFamily = tokens.monoFont,
                                         fontWeight = FontWeight.Black
@@ -3925,9 +4159,13 @@ fun StreamArtistDetailScreen(
                         }
                         item {
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                                itemsIndexed(videos, key = { idx, it -> "art_vid_${idx}_${it.videoId}" }) { _, video ->
-                                    CatalogVideoCard(video = video, onClick = { onPlayVideo(video) })
-                                }
+                                itemsIndexed(classifiedVideos, key = { idx, it -> "art_vid_${idx}_${it.videoId}".replace("it.videoId", "it.item.videoId") }) { _, entry ->
+                                CatalogVideoCard(
+                                    video = entry.item,
+                                    badgeText = entry.kind.badge,
+                                    onClick = { onPlayVideo(entry.item) }
+                                )
+                            }
                             }
                         }
                     }
@@ -4071,8 +4309,14 @@ fun StreamArtistDetailScreen(
                 }
             }
 
-            item { Spacer(Modifier.height(24.dp)) }
+            item { Spacer(Modifier.height(92.dp)) }
         }
+        CatalogFloatingNowPlayingBar(
+            onDismissParentAndOpenPlayer = onBack,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .widthIn(max = 720.dp)
+        )
         }
     }
 }
@@ -4331,11 +4575,19 @@ fun CatalogArtistChipCard(
 @Composable
 fun CatalogVideoCard(
     video: YtMusicItem,
-    onClick: () -> Unit
+    badgeText: String = "OFFICIAL",
+    onClick: () -> Unit,
+    badgeText: String = ""
 ) {
     val tokens = LocalOrngTokens.current
     val thumbUrl = remember(video.thumbnailUrl) {
         YouTubeCatalogService.upgradeArtworkUrl(video.thumbnailUrl, 544)
+    }
+    val badgeBg = when (badgeText) {
+        badgeText -> Color(0xFFCCFF00)
+        "PERFORMANCE" -> Color(0xFFFF9DE2)
+        "VISUALIZER" -> Color(0xFF7CD4FF)
+        else -> Color(0xFFFFD84D)
     }
     Column(
         modifier = Modifier
@@ -4360,6 +4612,27 @@ fun CatalogVideoCard(
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
             )
+            if (badgeText.isNotBlank()) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(6.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(badgeBg)
+                        .border(1.4.dp, Color(0xFF111111), RoundedCornerShape(6.dp))
+                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontFamily = tokens.monoFont,
+                            fontWeight = FontWeight.Black,
+                            fontSize = 8.sp
+                        ),
+                        color = Color(0xFF111111)
+                    )
+                }
+            }
             Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)

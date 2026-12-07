@@ -3280,11 +3280,6 @@ private fun HeadsetBluetoothSettingsPage(
             }
         }
     }
-    com.example.orng.wearable.SmartwatchDisplaySettingsCard(
-        onRefreshWatch = {
-            com.example.orng.wearable.SmartwatchDisplayBridge.refreshConnectedWatch(watchCtx)
-        }
-    )
 }
 
 @Composable

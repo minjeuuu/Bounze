@@ -28,6 +28,26 @@ object OfficialVideoFilter {
 
     private val hardUnofficialCjkRx = Regex("""(?:가사|歌詞|中字|繁中|简中|和訳|日本語字幕)""")
 
+    // Strictly reject non-music videos (podcasts, vlogs, gaming, news, interviews, movie clips, tutorials, sports, shorts)
+    private val nonMusicVideoBlockRx = Regex(
+        """\b(?:podcast|vlog|interview|q&a|unboxing|gameplay|walkthrough|playthrough|""" +
+            """let's\s*play|gaming|esports|minecraft|fortnite|roblox|valorant|""" +
+            """breaking\s*news|news\s*update|documentary|movie\s*clip|full\s*movie|""" +
+            """official\s*trailer|teaser\s*trailer|episode\s*\d+|ep\.\s*\d+|highlights|""" +
+            """prank|challenge|mukbang|asmr|funny\s*moments|try\s*not\s*to\s*laugh|""" +
+            """top\s*10|explained|how\s*to|diy|recipe|cooking|workout\s*routine|""" +
+            """guided\s*meditation|stand[\s-]*up|comedy\s*special|press\s*conference|""" +
+            """speech|lecture|review|tier\s*list|ranked|reacting\s*to|commentary|""" +
+            """nba|nfl|ufc|football\s*highlights|soccer\s*highlights|behind\s*the\s*scenes|""" +
+            """making\s*of|studio\s*vlog|tour\s*diary|bloopers|outtakes|teaser)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
+    private val nonMusicChannelBlockRx = Regex(
+        """\b(?:news|gaming|games|podcast|clips|tv\s*show|talk\s*show|comedy|sports|espn|cnn|fox\s*news|vlogs?|tech|reviews?)\b""",
+        RegexOption.IGNORE_CASE
+    )
+
     private val genericCoverOrLyricRx = Regex(
         """\b(?:cover|lyrics?|lyric\s*video|subtitles?|subbed|""" +
             """english\s*sub|eng\s*sub|tagalog\s*sub|remix|bootleg)\b""",
@@ -132,14 +152,18 @@ object OfficialVideoFilter {
         // Reject static Topic album-art tracks when searching for videos
         if (isTopicStaticAudio(item)) return -350
 
-        // Reject obvious fan / unofficial uploads immediately
-        if (hardUnofficialTitleRx.containsMatchIn(title) || hardUnofficialCjkRx.containsMatchIn(title)) {
+        // Reject obvious fan / unofficial / non-music uploads immediately
+        if (hardUnofficialTitleRx.containsMatchIn(title) ||
+            hardUnofficialCjkRx.containsMatchIn(title) ||
+            nonMusicVideoBlockRx.containsMatchIn(title)
+        ) {
             return -400
         }
-        if (fanChannelBlockRx.containsMatchIn(channel)) return -380
+        if (fanChannelBlockRx.containsMatchIn(channel) || nonMusicChannelBlockRx.containsMatchIn(channel)) return -380
 
-        // Reject absurdly long compilations (> 18 min)
-        if (item.durationSec > 1080L) return -260
+        // Reject ultra-short teasers/shorts (< 55s) or absurdly long compilations (> 12 min)
+        if (item.durationSec in 1L..54L) return -280
+        if (item.durationSec > 720L) return -260
 
         val trustedCh = isTrustedChannel(channel, expectedArtist)
         val hasMv = officialMvRx.containsMatchIn(title)
@@ -264,6 +288,135 @@ object OfficialVideoFilter {
         RegexOption.IGNORE_CASE
     )
 
+    enum class AlbumOfficialVideoKind(val badge: String, val priority: Int) {
+        OFFICIAL_MV("OFFICIAL MV", 3),
+        PERFORMANCE("PERFORMANCE", 2),
+        VISUALIZER("VISUALIZER", 1)
+    }
+
+    data class ClassifiedAlbumVideo(
+        val item: YtMusicItem,
+        val kind: AlbumOfficialVideoKind,
+        val matchedTrackTitle: String
+    )
+
+    /**
+     * Strictly classifies & filters an album's official video suite across every track:
+     * - Keeps ONLY genuine official artist / VEVO / label / broadcast uploads (ZERO fan/unofficial uploads!)
+     * - For each album track: includes Official Music Video, Official Performance Video (ONLY when no MV exists for that track),
+     *   AND Official Visualizer when available!
+     */
+    fun filterAlbumOfficialVideoSuite(
+        items: List<YtMusicItem>,
+        expectedArtist: String = "",
+        albumTrackTitles: List<String> = emptyList()
+    ): List<ClassifiedAlbumVideo> {
+        if (items.isEmpty()) return emptyList()
+        val cleanTrackEntries = albumTrackTitles.mapNotNull { raw ->
+            val clean = norm(raw.replace(Regex("""[\(\[].*?[\)\]]"""), " "))
+            if (clean.length >= 2) raw to clean else null
+        }
+
+        fun matchTrackTitle(normVideoTitle: String): String {
+            if (cleanTrackEntries.isEmpty()) return ""
+            val direct = cleanTrackEntries
+                .sortedByDescending { it.second.length }
+                .firstOrNull { (_, normTr) -> normVideoTitle.contains(normTr) }
+            if (direct != null) return direct.first
+            val vidWords = normVideoTitle.split(" ").filter { it.length >= 3 }.toSet()
+            var bestRaw = ""
+            var bestRatio = 0f
+            for ((raw, normTr) in cleanTrackEntries) {
+                val trWords = normTr.split(" ").filter { it.length >= 3 }
+                if (trWords.isEmpty()) continue
+                val ratio = trWords.count { it in vidWords }.toFloat() / trWords.size.toFloat()
+                if (ratio >= 0.72f && ratio > bestRatio) {
+                    bestRatio = ratio
+                    bestRaw = raw
+                }
+            }
+            return bestRaw
+        }
+
+        val candidates = items
+            .distinctBy { it.videoId }
+            .mapNotNull { item ->
+                val title = item.title.trim()
+                val channel = item.artist.trim()
+                if (title.isBlank() || item.videoId.length != 11) return@mapNotNull null
+                if (isTopicStaticAudio(item)) return@mapNotNull null
+                if (hardUnofficialTitleRx.containsMatchIn(title) ||
+                    hardUnofficialCjkRx.containsMatchIn(title) ||
+                    nonMusicVideoBlockRx.containsMatchIn(title)
+                ) return@mapNotNull null
+                if (fanChannelBlockRx.containsMatchIn(channel) || nonMusicChannelBlockRx.containsMatchIn(channel)) {
+                    return@mapNotNull null
+                }
+                if (item.durationSec in 1L..54L || item.durationSec > 780L) return@mapNotNull null
+
+                val trustedCh = isTrustedChannel(channel, expectedArtist)
+                if (!trustedCh) return@mapNotNull null
+
+                val hasMv = officialMvRx.containsMatchIn(title)
+                val hasPerf = officialPerfRx.containsMatchIn(title) || strictPerformanceOrLiveBlockRx.containsMatchIn(title)
+                val hasVis = officialVisualizerRx.containsMatchIn(title) ||
+                    title.contains("visualizer", ignoreCase = true) ||
+                    title.contains("visualiser", ignoreCase = true)
+
+                // Block non-official fan lyric/cover videos; allow ONLY official channel visualizers/lyric videos if explicitly visualizer
+                if (genericCoverOrLyricRx.containsMatchIn(title) && !hasVis) return@mapNotNull null
+                if (title.contains("official audio", ignoreCase = true) && !hasMv && !hasPerf && !hasVis) return@mapNotNull null
+
+                val normTitle = norm(title)
+                val matchedTrack = matchTrackTitle(normTitle)
+                if (cleanTrackEntries.isNotEmpty() && matchedTrack.isBlank() && !hasMv && !hasVis) {
+                    return@mapNotNull null
+                }
+
+                val kind = when {
+                    hasMv && !hasPerf && !hasVis -> AlbumOfficialVideoKind.OFFICIAL_MV
+                    hasVis -> AlbumOfficialVideoKind.VISUALIZER
+                    hasPerf -> AlbumOfficialVideoKind.PERFORMANCE
+                    matchedTrack.isNotBlank() -> AlbumOfficialVideoKind.OFFICIAL_MV
+                    else -> return@mapNotNull null
+                }
+
+                var score = kind.priority * 100
+                if (title.contains("official", ignoreCase = true)) score += 45
+                if (matchedTrack.isNotBlank()) score += 60
+                Triple(ClassifiedAlbumVideo(item.copy(isVideo = true), kind, matchedTrack), score, matchedTrack.lowercase(Locale.US))
+            }
+            .sortedByDescending { it.second }
+
+        val tracksWithMv = candidates
+            .filter { it.first.kind == AlbumOfficialVideoKind.OFFICIAL_MV && it.third.isNotBlank() }
+            .map { it.third }
+            .toSet()
+
+        val seenTrackAndKind = HashSet<String>()
+        val result = mutableListOf<ClassifiedAlbumVideo>()
+        for ((classified, _, trackKey) in candidates) {
+            // Only show Performance Video when that track does NOT already have an Official MV
+            if (classified.kind == AlbumOfficialVideoKind.PERFORMANCE &&
+                trackKey.isNotBlank() &&
+                trackKey in tracksWithMv
+            ) {
+                continue
+            }
+            val dedupKey = if (trackKey.isNotBlank()) "$trackKey|${classified.kind.name}" else classified.item.videoId
+            if (seenTrackAndKind.add(dedupKey)) {
+                result.add(classified)
+            }
+        }
+        return result.sortedWith(
+            compareByDescending<ClassifiedAlbumVideo> { it.kind.priority }
+                .thenBy { c ->
+                    val idx = albumTrackTitles.indexOfFirst { it.equals(c.matchedTrackTitle, ignoreCase = true) }
+                    if (idx >= 0) idx else 999
+                }
+        )
+    }
+
     /**
      * Ultra-strict filter for Album View in Artist Catalog:
      * Shows only genuine Official Music Videos — strictly excludes ALL unofficial uploads,
@@ -274,45 +427,7 @@ object OfficialVideoFilter {
         expectedArtist: String = "",
         albumTrackTitles: List<String> = emptyList()
     ): List<YtMusicItem> {
-        if (items.isEmpty()) return emptyList()
-        val normTrackTitles = albumTrackTitles
-            .map { norm(it.replace(Regex("""[\(\[].*?[\)\]]"""), " ")) }
-            .filter { it.length >= 2 }
-
-        return items
-            .distinctBy { it.videoId }
-            .mapNotNull { item ->
-                val title = item.title.trim()
-                val channel = item.artist.trim()
-                if (title.isBlank() || item.videoId.length != 11) return@mapNotNull null
-                if (isTopicStaticAudio(item)) return@mapNotNull null
-                if (hardUnofficialTitleRx.containsMatchIn(title) || hardUnofficialCjkRx.containsMatchIn(title)) return@mapNotNull null
-                if (fanChannelBlockRx.containsMatchIn(channel)) return@mapNotNull null
-                if (genericCoverOrLyricRx.containsMatchIn(title)) return@mapNotNull null
-                // Strictly block ALL performance/live videos and ALL visualizers in Album View
-                if (strictPerformanceOrLiveBlockRx.containsMatchIn(title) || officialPerfRx.containsMatchIn(title)) return@mapNotNull null
-                if (strictVisualizerOrAudioBlockRx.containsMatchIn(title) || officialVisualizerRx.containsMatchIn(title)) return@mapNotNull null
-                if (item.durationSec > 900L) return@mapNotNull null
-
-                val trustedCh = isTrustedChannel(channel, expectedArtist)
-                val hasExplicitMv = officialMvRx.containsMatchIn(title)
-                if (!trustedCh) return@mapNotNull null
-                if (!hasExplicitMv) {
-                    // Only allow an unlabeled video on a trusted artist/VEVO channel if it matches an album track title cleanly
-                    val normTitle = norm(title)
-                    val matchesTrack = normTrackTitles.isNotEmpty() && normTrackTitles.any { t -> normTitle.contains(t) }
-                    if (!matchesTrack) return@mapNotNull null
-                }
-
-                var score = 120
-                if (hasExplicitMv) score += 140
-                if (title.contains("official", ignoreCase = true)) score += 45
-                val normTitle = norm(title)
-                if (normTrackTitles.any { t -> normTitle.contains(t) }) score += 60
-                item to score
-            }
-            .sortedByDescending { it.second }
-            .map { it.first }
+        return filterAlbumOfficialVideoSuite(items, expectedArtist, albumTrackTitles).map { it.item }
     }
 
     fun filterOfficialVideos(
@@ -325,14 +440,14 @@ object OfficialVideoFilter {
         val scored = dedup.map { it to scoreOfficialVideo(it, expectedArtist, expectedTitle) }
 
         val strict = scored
-            .filter { it.second >= 60 }
+            .filter { it.second >= 75 }
             .sortedByDescending { it.second }
             .map { it.first }
         if (strict.isNotEmpty()) return strict
 
-        // Relaxed fallback: still strictly blocks fan lyric/tekst/cover/unofficial junk
+        // Relaxed fallback: still strictly blocks fan lyric/tekst/cover/non-music junk
         return scored
-            .filter { it.second > -100 }
+            .filter { it.second >= 20 }
             .sortedByDescending { it.second }
             .map { it.first }
     }
