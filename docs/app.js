@@ -524,7 +524,8 @@
       karaoke: document.getElementById('labKaraoke'),
       shelves: document.getElementById('labShelves'),
       radar: document.getElementById('labRadar'),
-      replay: document.getElementById('labReplay')
+      replay: document.getElementById('labReplay'),
+      stages: document.getElementById('labStages')
     };
 
     tabs.forEach((tab) => {
@@ -893,6 +894,172 @@
     }
     if (qTheme && themeCycleBtn) {
       qTheme.addEventListener('click', () => themeCycleBtn.click());
+    }
+  })();
+
+
+
+  // Site v2 Interactive Polish: All 8 Live Widgets, Stage Skins Lab & Replay Mascot
+  (function initBounzeSiteV2Polish() {
+    const replayBounzy = document.getElementById('replayBounzy');
+    const wBounzy = document.getElementById('widgetBounzy');
+    const wMascotCard = document.getElementById('widgetMascotCard');
+    const wMascotTag = document.getElementById('widgetMascotTag');
+    const wMascotMood = document.getElementById('widgetMascotMood');
+    const wIpodWheel = document.getElementById('widgetIpodWheelBtn');
+    const wIpodProg = document.getElementById('widgetIpodProg');
+    const wIpodSub = document.getElementById('widgetIpodSub');
+    const wHoloOuter = document.getElementById('widgetHoloOuter');
+    const wHoloBadge = document.getElementById('widgetHoloBadge');
+    const wHoloSub = document.getElementById('widgetHoloSub');
+    const wVuCard = document.getElementById('widgetVuCard');
+    const wVuBadge = document.getElementById('widgetVuBadge');
+    const vuLedL = document.getElementById('vuLedL');
+    const vuLedR = document.getElementById('vuLedR');
+    const wTapeClock = document.getElementById('widgetTapeClock');
+    const stagePreview = document.getElementById('stagePreviewBox');
+    const stageBadge = document.getElementById('stageSkinBadge');
+    const stageCenter = document.getElementById('stageVisualCenter');
+    const stagePills = document.getElementById('stageSkinPills');
+
+    if (replayBounzy && window.BounzyEngine) {
+      window.BounzyEngine.attach(replayBounzy, { mood: 'REPLAY_HYPE_REVEAL', dark: false });
+      replayBounzy.addEventListener('click', () => window.BounzyEngine.poke(replayBounzy));
+    }
+
+    const widgetMoodCycle = ['PARTY_JAM_HOST', 'EUROVISION_STAGE_DIVA', 'KPOP_LIGHTSTICK_WAVE', 'BEAM_THROW_SEND', 'DANCING_GROOVE', 'DJ_SCRATCH', 'REPLAY_HYPE_REVEAL'];
+    let widgetMoodIdx = 0;
+    let manualWidgetMoodUntil = 0;
+    if (wMascotCard && wBounzy && window.BounzyEngine) {
+      wMascotCard.addEventListener('click', (e) => {
+        widgetMoodIdx = (widgetMoodIdx + 1) % widgetMoodCycle.length;
+        const mKey = widgetMoodCycle[widgetMoodIdx];
+        manualWidgetMoodUntil = Date.now() + 8000;
+        window.BounzyEngine.setMood(wBounzy, mKey);
+        window.BounzyEngine.poke(wBounzy);
+        const sp = window.BounzyEngine.MOODS[mKey];
+        if (wMascotMood && sp) wMascotMood.textContent = sp.quip;
+        if (wMascotTag && sp) wMascotTag.textContent = sp.label;
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+
+    if (wIpodWheel) {
+      wIpodWheel.addEventListener('click', (e) => {
+        e.stopPropagation();
+        activeVibeIdx = (activeVibeIdx + 1) % VIBES.length;
+        if (typeof applyVibe === 'function') applyVibe(activeVibeIdx);
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+
+    const holoStates = [
+      { badge: 'LIMITED PRESS', sub: 'SIDE A · 24-BIT COLLECTOR' },
+      { badge: 'TOP #1 PLAYED', sub: '142 PLAYS · ZERO SKIPS' },
+      { badge: 'HI-RES FLAC', sub: '96 KHZ · STUDIO MASTER' }
+    ];
+    let holoIdx = 0;
+    if (wHoloOuter) {
+      wHoloOuter.addEventListener('click', (e) => {
+        holoIdx = (holoIdx + 1) % holoStates.length;
+        if (wHoloBadge) wHoloBadge.textContent = holoStates[holoIdx].badge;
+        if (wHoloSub) wHoloSub.textContent = holoStates[holoIdx].sub;
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+
+    let vuBoost = false;
+    if (wVuCard) {
+      wVuCard.addEventListener('click', (e) => {
+        vuBoost = !vuBoost;
+        if (wVuBadge) wVuBadge.textContent = vuBoost ? '+6 dB HOT' : '0 dB';
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+
+    let tapeSeconds = 134;
+    let tapeSide = 'SIDE A';
+    const tapeWidget = document.querySelector('.w-cassette');
+    if (tapeWidget) {
+      tapeWidget.addEventListener('click', (e) => {
+        tapeSide = tapeSide === 'SIDE A' ? 'SIDE B' : 'SIDE A';
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+
+    let ipodPct = 36;
+    setInterval(() => {
+      if (isSpinning) {
+        tapeSeconds = (tapeSeconds + 1) % 3600;
+        ipodPct = (ipodPct + 2.5) % 100;
+      }
+      if (wTapeClock) {
+        const mm = String(Math.floor(tapeSeconds / 60)).padStart(2, '0');
+        const ss = String(tapeSeconds % 60).padStart(2, '0');
+        wTapeClock.textContent = `${tapeSide} · ${mm}:${ss}`;
+      }
+      if (wIpodProg) wIpodProg.style.width = `${Math.max(8, ipodPct)}%`;
+      const vibe = VIBES[activeVibeIdx] || VIBES[0];
+      if (wIpodSub && vibe) wIpodSub.textContent = `NOW PLAYING · ${vibe.bpm} BPM`;
+      if (vuLedL && vuLedR) {
+        const hot = isSpinning && (vuBoost || Math.random() > 0.62);
+        vuLedL.classList.toggle('peak', hot);
+        vuLedR.classList.toggle('peak', hot && Math.random() > 0.25);
+      }
+      if (wBounzy && window.BounzyEngine && Date.now() > manualWidgetMoodUntil) {
+        window.BounzyEngine.update(wBounzy, { dark: false });
+      }
+    }, 650);
+
+    const STAGE_RENDERERS = {
+      vinyl: {
+        label: 'VINYL TURNTABLE',
+        cls: 'skin-vinyl',
+        html: '<div class="stage-vinyl-platter spinning"><span></span></div>'
+      },
+      cassette: {
+        label: 'CASSETTE DECK',
+        cls: 'skin-cassette',
+        html: '<div class="w-tape-box" style="width:100%;max-width:260px;"><span class="tape-spool spinning"></span><span class="tape-bridge">CHROME 90 · SIDE A</span><span class="tape-spool spinning"></span></div>'
+      },
+      cd: {
+        label: 'CD JEWEL CASE',
+        cls: 'skin-cd',
+        html: '<div class="stage-vinyl-platter spinning" style="background:conic-gradient(#FFFBF0,#7CD4FF,#FF9DE2,#CCFF00,#FFFBF0);"><span></span></div>'
+      },
+      ipod: {
+        label: 'CLICK-WHEEL PLAYER',
+        cls: 'skin-ipod',
+        html: '<div class="w-ipod-wheel" style="width:82px;height:82px;"><span style="width:26px;height:26px;"></span></div>'
+      },
+      poster: {
+        label: 'EDITORIAL POSTER',
+        cls: 'skin-poster',
+        html: '<div style="border:2.5px solid #111;background:#FFFBF0;padding:12px 18px;border-radius:12px;box-shadow:4px 4px 0 #111;font-weight:900;text-align:center;">ISSUE 01 · SIDE A<br/><span style="font-size:0.75rem;opacity:0.75;">24-BIT STUDIO EDITION</span></div>'
+      },
+      visualizer: {
+        label: 'BEAT VISUALIZER',
+        cls: 'skin-visualizer',
+        html: '<div style="display:flex;align-items:flex-end;gap:7px;height:86px;">' +
+          [42, 74, 58, 86, 64, 80, 48, 70].map((h, i) =>
+            `<span style="width:14px;height:${h}px;border-radius:5px;border:2px solid #111;background:${['#CCFF00','#FF4D9E','#7CD4FF','#FFD84D'][i%4]};"></span>`
+          ).join('') + '</div>'
+      }
+    };
+
+    if (stagePills && stagePreview && stageBadge && stageCenter) {
+      stagePills.querySelectorAll('[data-stage]').forEach((btn) => {
+        btn.addEventListener('click', (e) => {
+          const key = btn.dataset.stage;
+          const spec = STAGE_RENDERERS[key];
+          if (!spec) return;
+          stagePills.querySelectorAll('[data-stage]').forEach((b) => b.classList.toggle('active', b === btn));
+          stagePreview.className = `stage-preview-box ${spec.cls}`;
+          stageBadge.textContent = spec.label;
+          stageCenter.innerHTML = spec.html;
+          spawnSparks(e.clientX, e.clientY);
+        });
+      });
     }
   })();
 

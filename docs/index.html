@@ -393,6 +393,7 @@
                 <button type="button" class="lab-tab" data-lab="shelves" role="tab" aria-selected="false">3D Shelf</button>
                 <button type="button" class="lab-tab" data-lab="radar" role="tab" aria-selected="false">Zero-IP Radar</button>
                 <button type="button" class="lab-tab" data-lab="replay" role="tab" aria-selected="false">Replay Story</button>
+                <button type="button" class="lab-tab" data-lab="stages" role="tab" aria-selected="false">Stage Skins</button>
               </div>
             </div>
 
@@ -479,6 +480,7 @@
               <div class="replay-demo">
                 <div class="replay-card" id="replayCard">
                   <div class="replay-halftone" aria-hidden="true"></div>
+                  <div class="replay-mini-marquee" aria-hidden="true"><span>TOP ROTATION / AUDIO DNA / COLLECTOR EDITION / TOP ROTATION / AUDIO DNA / </span></div>
                   <div class="replay-top">
                     <span class="replay-badge" id="replayPeriodBadge">WEEKLY REPLAY</span>
                     <span class="replay-spec">1080x1920 * 30FPS</span>
@@ -488,6 +490,7 @@
                     <span id="replayPlays">142 PLAYS * 24-BIT LOSSLESS</span>
                   </div>
                   <div class="replay-track-box">
+                    <canvas id="replayBounzy" width="52" height="52" style="width:52px;height:52px;flex-shrink:0;" aria-label="Replay Bounzy"></canvas>
                     <span class="replay-rank">#1</span>
                     <div>
                       <strong id="replayTopTrack">Starlight Overdrive</strong>
@@ -507,6 +510,38 @@
                     <button type="button" class="mood-chip" data-period="monthly">Monthly</button>
                     <button type="button" class="mood-chip" data-period="quarterly">Quarterly</button>
                     <button type="button" class="mood-chip" data-period="yearly">Yearly</button>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <!-- Panel 5: Interactive Now Playing Stage Skin Switcher -->
+            <div id="labStages" class="lab-panel hidden">
+              <div class="stage-demo">
+                <div class="stage-preview-box skin-vinyl" id="stagePreviewBox">
+                  <div class="stage-preview-top">
+                    <span class="stage-chip" id="stageSkinBadge">VINYL TURNTABLE</span>
+                    <span class="stage-chip stage-chip-ink">NOW PLAYING</span>
+                  </div>
+                  <div class="stage-visual-center" id="stageVisualCenter">
+                    <div class="stage-vinyl-platter spinning" id="stagePlatter"><span></span></div>
+                  </div>
+                  <div class="stage-marquee-line">
+                    <div class="stage-marquee-inner" id="stageTrackMarquee">Starlight Overdrive (Deluxe Studio Edition) · Midnight Collective · 24-Bit Lossless · </div>
+                  </div>
+                </div>
+                <div class="stage-controls">
+                  <h3>Switch Now Playing Stages Live</h3>
+                  <p>
+                    Flip your player deck anytime between tactile Vinyl, Cassette, CD Jewel Case, Classic Click-Wheel,
+                    Poster Print, and Beat-Reactive Visualizer modes on both phones and tablets.
+                  </p>
+                  <div class="replay-pills" id="stageSkinPills">
+                    <button type="button" class="mood-chip active" data-stage="vinyl">Vinyl</button>
+                    <button type="button" class="mood-chip" data-stage="cassette">Cassette</button>
+                    <button type="button" class="mood-chip" data-stage="cd">CD Jewel</button>
+                    <button type="button" class="mood-chip" data-stage="ipod">Click-Wheel</button>
+                    <button type="button" class="mood-chip" data-stage="poster">Poster</button>
+                    <button type="button" class="mood-chip" data-stage="visualizer">Visualizer</button>
                   </div>
                 </div>
               </div>
@@ -551,46 +586,57 @@
             <div class="w-head"><span>TAPE DECK 4x2</span><span class="w-live">TAPE</span></div>
             <div class="w-tape-box">
               <span class="tape-spool spinning"></span>
-              <span class="tape-bridge">SIDE A * 02:14</span>
+              <span class="tape-bridge" id="widgetTapeClock">SIDE A · 02:14</span>
               <span class="tape-spool spinning"></span>
             </div>
           </div>
-          <div class="mini-widget w-ipod reveal" style="--reveal-delay:220ms">
-            <div class="w-head"><span>CLICK-WHEEL 2x2</span><span class="w-live">RETRO</span></div>
+          <div class="mini-widget w-ipod reveal" id="widgetIpodCard" style="--reveal-delay:220ms" title="Tap wheel to cycle tracks">
+            <div class="w-head"><span>CLICK-WHEEL 2x2</span><span class="w-live">TAP WHEEL</span></div>
             <div class="w-ipod-body">
               <div class="w-ipod-screen">
                 <strong id="widgetIpodTitle">Hype Groove</strong>
-                <span id="widgetIpodSub">NOW PLAYING</span>
+                <span id="widgetIpodSub">NOW PLAYING · 124 BPM</span>
+                <div class="w-ipod-prog"><span id="widgetIpodProg"></span></div>
               </div>
-              <div class="w-ipod-wheel"><span></span></div>
+              <button type="button" class="w-ipod-wheel" id="widgetIpodWheelBtn" aria-label="Next track"><span></span></button>
             </div>
           </div>
 
-          <div class="mini-widget w-holo reveal" style="--reveal-delay:260ms">
+          <div class="mini-widget w-holo reveal" id="widgetHoloOuter" style="--reveal-delay:260ms" title="Tap card to flip stats">
             <div class="w-head"><span>HOLO PHOTOCARD</span><span class="w-live">3D FOIL</span></div>
             <div class="w-holo-card" id="widgetHoloCard">
-              <span class="w-holo-badge">LIMITED PRESS</span>
+              <span class="w-holo-badge" id="widgetHoloBadge">LIMITED PRESS</span>
               <strong id="widgetHoloTitle">Hype Groove</strong>
-              <span id="widgetHoloSub">SIDE A COLLECTOR</span>
+              <span id="widgetHoloSub">SIDE A · 24-BIT COLLECTOR</span>
             </div>
           </div>
 
-          <div class="mini-widget w-mascot-deck reveal" style="--reveal-delay:300ms">
-            <div class="w-head"><span>BOUNZY DECK 4x2</span><span class="w-live">REACTIVE</span></div>
+          <div class="mini-widget w-mascot-deck reveal" id="widgetMascotCard" style="--reveal-delay:300ms" title="Tap Bounzy to poke and switch mood">
+            <div class="w-head"><span>BOUNZY DECK 4x2</span><span class="w-live" id="widgetMascotTag">LIVE</span></div>
             <div class="w-mascot-row">
-              <canvas id="widgetBounzy" width="84" height="84" aria-label="Live Bounzy widget mascot"></canvas>
+              <canvas id="widgetBounzy" width="84" height="84" style="width:84px;height:84px;flex-shrink:0;" aria-label="Live Bounzy widget mascot"></canvas>
               <div class="w-meta">
                 <strong id="widgetMascotMood">GROOVIN!</strong>
-                <span>Synced live to track vibe</span>
+                <span id="widgetMascotSub">Tap Bounzy to cycle live moods</span>
               </div>
             </div>
           </div>
 
-          <div class="mini-widget w-vu reveal" style="--reveal-delay:340ms">
-            <div class="w-head"><span>ANALOG VU 4x2</span><span class="w-live">0 dB</span></div>
+          <div class="mini-widget w-vu reveal" id="widgetVuCard" style="--reveal-delay:340ms" title="Tap to boost analog gain">
+            <div class="w-head"><span>ANALOG VU 4x2</span><span class="w-live" id="widgetVuBadge">0 dB</span></div>
             <div class="w-vu-meters">
-              <div class="vu-dial"><span class="vu-label">L</span><span class="vu-needle" id="vuNeedleL"></span></div>
-              <div class="vu-dial"><span class="vu-label">R</span><span class="vu-needle" id="vuNeedleR"></span></div>
+              <div class="vu-dial">
+                <span class="vu-label">L</span>
+                <span class="vu-led" id="vuLedL"></span>
+                <span class="vu-scale"></span>
+                <span class="vu-needle" id="vuNeedleL"></span>
+              </div>
+              <div class="vu-dial">
+                <span class="vu-label">R</span>
+                <span class="vu-led" id="vuLedR"></span>
+                <span class="vu-scale"></span>
+                <span class="vu-needle" id="vuNeedleR"></span>
+              </div>
             </div>
           </div>
 

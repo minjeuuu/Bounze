@@ -608,9 +608,17 @@ window.BounzyEngine = (() => {
 
   function attach(canvas, opts) {
     if (!canvas) return null;
+    const baseW = Number(canvas.dataset.baseW || canvas.getAttribute('width') || canvas.clientWidth || 120);
+    const baseH = Number(canvas.dataset.baseH || canvas.getAttribute('height') || canvas.clientHeight || 120);
+    canvas.dataset.baseW = String(baseW);
+    canvas.dataset.baseH = String(baseH);
+    if (!canvas.style.width) canvas.style.width = baseW + 'px';
+    if (!canvas.style.height) canvas.style.height = baseH + 'px';
     const entry = {
       canvas,
       ctx: canvas.getContext('2d'),
+      baseW,
+      baseH,
       opts: Object.assign({ mood: 'WINK_GUIDE', dark: false, pokeBoost: 0 }, opts)
     };
     registry.set(canvas, entry);
@@ -650,21 +658,24 @@ window.BounzyEngine = (() => {
           entry.opts.pokeBoost = 0;
         }
         const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const cssW = canvas.clientWidth || Number(canvas.getAttribute('width')) || 120;
-        const cssH = canvas.clientHeight || Number(canvas.getAttribute('height')) || 120;
+        const cssW = Math.min(Math.max(entry.baseW || 84, 48), 260);
+        const cssH = Math.min(Math.max(entry.baseH || 84, 48), 260);
         const targetW = Math.round(cssW * dpr);
         const targetH = Math.round(cssH * dpr);
         if (canvas.width !== targetW || canvas.height !== targetH) {
           canvas.width = targetW;
           canvas.height = targetH;
         }
-        entry.ctx.save();
-        entry.ctx.scale(dpr, dpr);
-        drawBounzyFrame(entry.ctx, cssW, cssH, now, entry.opts);
-        entry.ctx.restore();
+        if (entry.ctx) {
+          entry.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+          drawBounzyFrame(entry.ctx, cssW, cssH, now, entry.opts);
+        }
       }
     }
     requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
   }
 
   requestAnimationFrame(tick);
