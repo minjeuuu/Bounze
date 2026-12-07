@@ -70,6 +70,12 @@
             background video audio, zero-IP Wi-Fi rooms, 3D book shelves, and a live mascot that feels every beat.
           </p>
 
+
+          <div class="hero-fade-ticker" aria-live="polite">
+            <span class="fade-pill-tag">HIGHLIGHT</span>
+            <span id="heroFadingPhrase" class="fade-phrase-text">Studio karaoke vocal removal with full bass punch</span>
+          </div>
+
           <div class="hero-actions">
             <a href="#lab" class="nb-btn nb-btn-lime">
               <span>Try Interactive Lab</span>
@@ -226,19 +232,7 @@
     </div>
 
     <!-- Core Feature Bento Grid (6 Unique Custom SVG Icons + Brutalist Window Stripes) -->
-
-    <section class="kinetic-marquee-band" aria-hidden="true">
-      <div class="marquee-track track-a">
-        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
-        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
-      </div>
-      <div class="marquee-track track-b">
-        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
-        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
-      </div>
-    </section>
-
-    <section id="features" class="section">
+<section id="features" class="section">
       <div class="wrap">
         <div class="section-head reveal">
           <span class="sticker sticker-lime">CORE ENGINE</span>
@@ -384,9 +378,12 @@
 
           <div class="lab-body">
             <div class="lab-header">
-              <div>
-                <span class="sticker sticker-gold">TOUCH &amp; TEST LIVE</span>
-                <h2>Play with the mechanics.</h2>
+              <div class="lab-title-with-mascot">
+                <canvas id="labBounzy" width="76" height="76" style="width:76px;height:76px;flex-shrink:0;" aria-label="Lab Bounzy mascot"></canvas>
+                <div>
+                  <span class="sticker sticker-gold">TOUCH &amp; TEST LIVE</span>
+                  <h2>Play with the mechanics.</h2>
+                </div>
               </div>
               <div class="lab-tabs" role="tablist" aria-label="Interactive engine demos">
                 <button type="button" class="lab-tab active" data-lab="karaoke" role="tab" aria-selected="true">Karaoke DSP</button>
@@ -645,6 +642,20 @@
       </div>
     </section>
 
+
+
+    <section class="kinetic-marquee-band" aria-hidden="true">
+      <div class="marquee-track track-a">
+        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
+        <span>FLAC 24-BIT LOSSLESS  /  STUDIO KARAOKE  /  WORD-INTACT LIVE LYRICS  /  36 LIVE HOME WIDGETS  /  CROSS-NETWORK BOUNZE PARTY  /  GLOBAL RADIO &amp; LIVE TV  /  16 BESPOKE APP ICONS  /  80+ BOUNZY MOODS  /  </span>
+      </div>
+      <div class="marquee-track track-b">
+        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
+        <span>ZERO BROWSER JUMPS  /  AUDIO-BACKED REPLAY STORIES  /  INSTAGRAM LYRIC CARDS  /  3D PHYSICAL BOOKSHELVES  /  ADAPTIVE PHONE &amp; TABLET STUDIO  /  TV STAGE CASTING  /  </span>
+      </div>
+    </section>
+
+    
     <!-- Interactive Bounzy Mascot Playground -->
     <section id="playground" class="section">
       <div class="wrap">
@@ -653,7 +664,17 @@
             <div class="stage-corner-tag" id="playgroundMoodCode">DANCING GROOVE</div>
             <div class="playground-bubble" id="playgroundQuip">GROOVIN!</div>
             <canvas id="playgroundBounzy" width="220" height="220" aria-label="Full-size interactive Bounzy mascot stage"></canvas>
-            <button type="button" id="pokeBounzyBtn" class="nb-btn nb-btn-ink nb-btn-sm">Poke Bounzy!</button>
+            <div class="playground-stage-actions">
+              <button type="button" id="pokeBounzyBtn" class="nb-btn nb-btn-ink nb-btn-sm">Poke Bounzy!</button>
+              <button type="button" id="autoChoreoBtn" class="nb-btn nb-btn-paper nb-btn-sm" aria-pressed="true">Auto Dance: ON</button>
+            </div>
+            <div class="stage-bg-swatches" id="stageBgSwatches" aria-label="Mascot stage backdrop">
+              <button type="button" class="s-swatch active" data-bg="#CCFF00" title="Acid Lime" style="background:#CCFF00"></button>
+              <button type="button" class="s-swatch" data-bg="#FF9DE2" title="Bubblegum Pink" style="background:#FF9DE2"></button>
+              <button type="button" class="s-swatch" data-bg="#7CD4FF" title="Electric Cyan" style="background:#7CD4FF"></button>
+              <button type="button" class="s-swatch" data-bg="#FFD84D" title="Poster Gold" style="background:#FFD84D"></button>
+              <button type="button" class="s-swatch" data-bg="#C7B8FF" title="Dream Lavender" style="background:#C7B8FF"></button>
+            </div>
           </div>
 
           <div class="playground-controls">
@@ -665,6 +686,47 @@
             </p>
             <div class="mood-grid" id="playgroundMoodGrid"></div>
           </div>
+        </div>
+      </div>
+    </section>
+
+
+    <!-- Adaptive Phone & Landscape Tablet Studio Showcase -->
+    <section id="layouts" class="section">
+      <div class="wrap">
+        <div class="section-head reveal">
+          <span class="sticker sticker-cyan">ADAPTIVE ARCHITECTURE</span>
+          <h2>Crafted for phones, foldables, and landscape tablets.</h2>
+          <p>Every screen scales cleanly from compact one-handed phones to full-width dual-pane tablet workstations.</p>
+        </div>
+
+        <div class="adaptive-grid">
+          <article class="nb-card adaptive-card reveal" style="--card-accent:#CCFF00">
+            <div class="adaptive-top">
+              <span class="sticker sticker-ink">PHONE STUDIO</span>
+              <span class="mono-pill">ONE-HANDED</span>
+            </div>
+            <h3>Tactile Floating Dock &amp; Full-Bleed Decks</h3>
+            <p>Bottom Neo-Brutalist navigation dock, swipeable Now Playing stages, full-width lyric sheets, and crisp thumb-friendly controls.</p>
+          </article>
+
+          <article class="nb-card adaptive-card reveal" style="--card-accent:#FF9DE2; --reveal-delay:80ms">
+            <div class="adaptive-top">
+              <span class="sticker sticker-pink">TABLET LANDSCAPE</span>
+              <span class="mono-pill">DUAL-PANE</span>
+            </div>
+            <h3>Full-Screen Modals &amp; Side-by-Side Split</h3>
+            <p>Settings, DSP Studio, Artist Catalog, and Party rooms expand edge-to-edge in landscape with multi-column grids and split player views.</p>
+          </article>
+
+          <article class="nb-card adaptive-card reveal" style="--card-accent:#7CD4FF; --reveal-delay:160ms">
+            <div class="adaptive-top">
+              <span class="sticker sticker-cyan">EXTERNAL DISPLAY</span>
+              <span class="mono-pill">STAGE CAST</span>
+            </div>
+            <h3>TV Stage Projection &amp; PiP Persistence</h3>
+            <p>Project live vinyl, cassette, and spectrum stages onto external TVs, or minimize videos into Picture-in-Picture without losing your timestamp.</p>
+          </article>
         </div>
       </div>
     </section>

@@ -4,64 +4,85 @@
     android:height="108dp"
     android:viewportWidth="108"
     android:viewportHeight="108">
+
+    <!-- Thick Studio Headphone Band -->
     <path
         android:strokeColor="#111111"
-        android:strokeWidth="6.0"
+        android:strokeWidth="6.8"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M29.5,52.0 C29.5,27.0 78.5,27.0 78.5,52.0" />
+        android:pathData="M27.5,51.0 C27.5,24.5 80.5,24.5 80.5,51.0" />
     <path
-        android:strokeColor="#FFFBF0"
-        android:strokeWidth="2.0"
+        android:strokeColor="#7CD4FF"
+        android:strokeWidth="2.4"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M32.0,50.5 C32.8,30.5 75.2,30.5 76.0,50.5" />
+        android:pathData="M29.8,49.5 C31.0,27.6 77.0,27.6 78.2,49.5" />
+
+    <!-- Left & Right Oversized Studio Ear Cups -->
     <path
         android:fillColor="#FF4D9E"
         android:strokeColor="#111111"
-        android:strokeWidth="2.8"
+        android:strokeWidth="3.0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M25.50,47.50 H28.50 A3.50,3.50 0 0,1 32.00,51.00 V61.00 A3.50,3.50 0 0,1 28.50,64.50 H25.50 A3.50,3.50 0 0,1 22.00,61.00 V51.00 A3.50,3.50 0 0,1 25.50,47.50 Z" />
+        android:pathData="M25.75,45.00 H25.75 A4.75,4.75 0 0,1 30.50,49.75 V60.25 A4.75,4.75 0 0,1 25.75,65.00 H25.75 A4.75,4.75 0 0,1 21.00,60.25 V49.75 A4.75,4.75 0 0,1 25.75,45.00 Z" />
     <path
         android:fillColor="#7CD4FF"
         android:strokeColor="#111111"
-        android:strokeWidth="2.8"
+        android:strokeWidth="3.0"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M79.50,47.50 H82.50 A3.50,3.50 0 0,1 86.00,51.00 V61.00 A3.50,3.50 0 0,1 82.50,64.50 H79.50 A3.50,3.50 0 0,1 76.00,61.00 V51.00 A3.50,3.50 0 0,1 79.50,47.50 Z" />
+        android:pathData="M82.25,45.00 H82.25 A4.75,4.75 0 0,1 87.00,49.75 V60.25 A4.75,4.75 0 0,1 82.25,65.00 H82.25 A4.75,4.75 0 0,1 77.50,60.25 V49.75 A4.75,4.75 0 0,1 82.25,45.00 Z" />
+
+    <!-- Hard Neo-Brutalist Offset Shadow -->
     <path
         android:fillColor="#111111"
-        android:pathData="M45.50,39.50 H68.50 A14.50,14.50 0 0,1 83.00,54.00 V64.50 A14.50,14.50 0 0,1 68.50,79.00 H45.50 A14.50,14.50 0 0,1 31.00,64.50 V54.00 A14.50,14.50 0 0,1 45.50,39.50 Z" />
+        android:pathData="M45.50,36.50 H69.50 A15.00,15.00 0 0,1 84.50,51.50 V65.50 A15.00,15.00 0 0,1 69.50,80.50 H45.50 A15.00,15.00 0 0,1 30.50,65.50 V51.50 A15.00,15.00 0 0,1 45.50,36.50 Z" />
+
+    <!-- Main Warm-Cream Bounzy Face Squircle -->
     <path
         android:fillColor="#FFFBF0"
         android:strokeColor="#111111"
         android:strokeWidth="3.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M42.50,36.50 H65.50 A14.50,14.50 0 0,1 80.00,51.00 V61.50 A14.50,14.50 0 0,1 65.50,76.00 H42.50 A14.50,14.50 0 0,1 28.00,61.50 V51.00 A14.50,14.50 0 0,1 42.50,36.50 Z" />
+        android:pathData="M42.00,33.00 H66.00 A15.00,15.00 0 0,1 81.00,48.00 V62.00 A15.00,15.00 0 0,1 66.00,77.00 H42.00 A15.00,15.00 0 0,1 27.00,62.00 V48.00 A15.00,15.00 0 0,1 42.00,33.00 Z" />
+
+    <!-- Acid Lime Forehead Highlight Bar -->
+    <path
+        android:fillColor="#CCFF00"
+        android:pathData="M38.20,37.80 H55.80 A2.20,2.20 0 0,1 58.00,40.00 V40.00 A2.20,2.20 0 0,1 55.80,42.20 H38.20 A2.20,2.20 0 0,1 36.00,40.00 V40.00 A2.20,2.20 0 0,1 38.20,37.80 Z" />
+
+    <!-- Large Glossy Left Eye -->
     <path
         android:fillColor="#111111"
-        android:pathData="M38.60,53.60 A4.80,5.60 0 1,0 48.20,53.60 A4.80,5.60 0 1,0 38.60,53.60 Z" />
+        android:pathData="M37.00,51.50 A5.50,6.20 0 1,0 48.00,51.50 A5.50,6.20 0 1,0 37.00,51.50 Z" />
     <path
         android:fillColor="#FFFFFF"
-        android:pathData="M40.30,50.80 A1.85,1.85 0 1,0 44.00,50.80 A1.85,1.85 0 1,0 40.30,50.80 Z" />
+        android:pathData="M38.90,48.40 A2.20,2.20 0 1,0 43.30,48.40 A2.20,2.20 0 1,0 38.90,48.40 Z" />
+
+    <!-- Bold Friendly Right Wink Arc -->
     <path
         android:strokeColor="#111111"
-        android:strokeWidth="3.8"
+        android:strokeWidth="4.2"
         android:strokeLineCap="round"
         android:strokeLineJoin="round"
-        android:pathData="M59.2,54.4 Q64.6,47.4 70.0,54.4" />
+        android:pathData="M59.5,52.5 Q65.5,44.5 71.5,52.5" />
+
+    <!-- Rosy Cheek Blushes -->
     <path
-        android:fillColor="#FF8AC9"
-        android:pathData="M33.20,61.40 A3.80,2.20 0 1,0 40.80,61.40 A3.80,2.20 0 1,0 33.20,61.40 Z" />
+        android:fillColor="#FF7EB6"
+        android:pathData="M32.00,59.50 A4.00,2.30 0 1,0 40.00,59.50 A4.00,2.30 0 1,0 32.00,59.50 Z" />
     <path
-        android:fillColor="#FF8AC9"
-        android:pathData="M67.20,61.40 A3.80,2.20 0 1,0 74.80,61.40 A3.80,2.20 0 1,0 67.20,61.40 Z" />
+        android:fillColor="#FF7EB6"
+        android:pathData="M68.00,59.50 A4.00,2.30 0 1,0 76.00,59.50 A4.00,2.30 0 1,0 68.00,59.50 Z" />
+
+    <!-- Wide Playful Open Smile + Tongue -->
     <path
         android:fillColor="#111111"
-        android:pathData="M46.4,61.6 L61.6,61.6 Q54.0,72.4 46.4,61.6 Z" />
+        android:pathData="M44.5,61.0 L63.5,61.0 Q54.0,73.0 44.5,61.0 Z" />
     <path
         android:fillColor="#FF4D9E"
-        android:pathData="M50.0,66.0 Q54.0,70.2 58.0,66.0 Q54.0,64.2 50.0,66.0 Z" />
+        android:pathData="M49.2,65.8 Q54.0,70.6 58.8,65.8 Q54.0,63.8 49.2,65.8 Z" />
 </vector>

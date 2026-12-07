@@ -606,14 +606,30 @@ window.BounzyEngine = (() => {
       }, { rootMargin: '80px' })
     : null;
 
+  function renderSingleEntry(entry, now) {
+    const { canvas, ctx, baseW, baseH, opts } = entry;
+    if (!ctx) return;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    const cssW = Math.min(Math.max(baseW || 96, 44), 280);
+    const cssH = Math.min(Math.max(baseH || 96, 44), 280);
+    const targetW = Math.round(cssW * dpr);
+    const targetH = Math.round(cssH * dpr);
+    if (canvas.width !== targetW || canvas.height !== targetH) {
+      canvas.width = targetW;
+      canvas.height = targetH;
+    }
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    drawBounzyFrame(ctx, cssW, cssH, now, opts);
+  }
+
   function attach(canvas, opts) {
     if (!canvas) return null;
-    const baseW = Number(canvas.dataset.baseW || canvas.getAttribute('width') || canvas.clientWidth || 120);
-    const baseH = Number(canvas.dataset.baseH || canvas.getAttribute('height') || canvas.clientHeight || 120);
+    const baseW = Number(canvas.dataset.baseW || canvas.getAttribute('width') || 120);
+    const baseH = Number(canvas.dataset.baseH || canvas.getAttribute('height') || 120);
     canvas.dataset.baseW = String(baseW);
     canvas.dataset.baseH = String(baseH);
-    if (!canvas.style.width) canvas.style.width = baseW + 'px';
-    if (!canvas.style.height) canvas.style.height = baseH + 'px';
+    canvas.style.width = baseW + 'px';
+    canvas.style.height = baseH + 'px';
     const entry = {
       canvas,
       ctx: canvas.getContext('2d'),
@@ -624,12 +640,16 @@ window.BounzyEngine = (() => {
     registry.set(canvas, entry);
     visibleCanvases.add(canvas);
     if (observer) observer.observe(canvas);
+    renderSingleEntry(entry, performance.now());
     return entry;
   }
 
   function update(canvas, patch) {
     const entry = registry.get(canvas);
-    if (entry) Object.assign(entry.opts, patch);
+    if (entry) {
+      Object.assign(entry.opts, patch);
+      renderSingleEntry(entry, performance.now());
+    }
   }
 
   function setMood(canvas, mood) {
@@ -639,7 +659,10 @@ window.BounzyEngine = (() => {
 
   function poke(canvas) {
     const entry = registry.get(canvas);
-    if (entry) entry.opts.pokeBoost = 1.0;
+    if (entry) {
+      entry.opts.pokeBoost = 1.0;
+      renderSingleEntry(entry, performance.now());
+    }
   }
 
   function tick(now) {
@@ -651,28 +674,21 @@ window.BounzyEngine = (() => {
           registry.delete(canvas);
           continue;
         }
-        if (observer && !visibleCanvases.has(canvas)) continue;
+        const rect = canvas.getBoundingClientRect();
+        const onScreen = rect.bottom >= -160 && rect.top <= (window.innerHeight || 900) + 160;
+        if (!onScreen && observer && !visibleCanvases.has(canvas)) continue;
         if (entry.opts.pokeBoost > 0.01) {
           entry.opts.pokeBoost *= 0.88;
         } else {
           entry.opts.pokeBoost = 0;
         }
-        const dpr = Math.min(window.devicePixelRatio || 1, 2);
-        const cssW = Math.min(Math.max(entry.baseW || 84, 48), 260);
-        const cssH = Math.min(Math.max(entry.baseH || 84, 48), 260);
-        const targetW = Math.round(cssW * dpr);
-        const targetH = Math.round(cssH * dpr);
-        if (canvas.width !== targetW || canvas.height !== targetH) {
-          canvas.width = targetW;
-          canvas.height = targetH;
-        }
-        if (entry.ctx) {
-          entry.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-          drawBounzyFrame(entry.ctx, cssW, cssH, now, entry.opts);
-        }
+        renderSingleEntry(entry, now);
       }
     }
     requestAnimationFrame(tick);
+  }
+
+  requestAnimationFrame(tick);
   }
 
   requestAnimationFrame(tick);

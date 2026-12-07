@@ -1103,4 +1103,84 @@
     });
   })();
 
+
+
+  // Site v3: Hero Fading Phrases, Interactive Lab Bounzy, Auto-Choreo & Stage Swatches
+  (function initBounzeSiteV3() {
+    const fadeEl = document.getElementById('heroFadingPhrase');
+    const phrases = [
+      'Studio karaoke vocal removal with full bass punch',
+      'Whole-word syllable lyrics locked to the singer',
+      'Cross-network BOUNZE! Party with clean 6-char codes',
+      'Audio-backed Replay stories & 1080p MP4 reels',
+      '36 real-time home widgets & 16 custom app icons',
+      'Seamless Picture-in-Picture & background video audio'
+    ];
+    let pIdx = 0;
+    if (fadeEl) {
+      setInterval(() => {
+        fadeEl.classList.add('fading-out');
+        setTimeout(() => {
+          pIdx = (pIdx + 1) % phrases.length;
+          fadeEl.textContent = phrases[pIdx];
+          fadeEl.classList.remove('fading-out');
+        }, 280);
+      }, 3100);
+    }
+
+    const labBounzy = document.getElementById('labBounzy');
+    const labMoodByTab = {
+      karaoke: 'SINGING_KARAOKE',
+      shelves: 'DANCING_GROOVE',
+      radar: 'PARTY_JAM_HOST',
+      replay: 'REPLAY_HYPE_REVEAL',
+      stages: 'DJ_SCRATCH'
+    };
+    if (labBounzy && window.BounzyEngine) {
+      window.BounzyEngine.attach(labBounzy, { mood: 'SINGING_KARAOKE', dark: false });
+      labBounzy.addEventListener('click', (e) => {
+        window.BounzyEngine.poke(labBounzy);
+        spawnSparks(e.clientX, e.clientY);
+      });
+      document.querySelectorAll('.lab-tab').forEach((tab) => {
+        tab.addEventListener('click', () => {
+          const m = labMoodByTab[tab.dataset.lab] || 'DANCING_GROOVE';
+          window.BounzyEngine.setMood(labBounzy, m);
+          window.BounzyEngine.poke(labBounzy);
+        });
+      });
+    }
+
+    const autoBtn = document.getElementById('autoChoreoBtn');
+    const bgSwatches = document.getElementById('stageBgSwatches');
+    let autoDanceOn = true;
+    if (autoBtn) {
+      autoBtn.addEventListener('click', (e) => {
+        autoDanceOn = !autoDanceOn;
+        autoBtn.textContent = autoDanceOn ? 'Auto Dance: ON' : 'Auto Dance: OFF';
+        autoBtn.setAttribute('aria-pressed', String(autoDanceOn));
+        spawnSparks(e.clientX, e.clientY);
+      });
+    }
+    setInterval(() => {
+      if (!autoDanceOn || !playgroundBounzy || !window.BounzyEngine) return;
+      const btns = playgroundMoodGrid ? Array.from(playgroundMoodGrid.querySelectorAll('button')) : [];
+      if (btns.length > 0) {
+        const nextIdx = (activePlayMoodIdx + 1) % btns.length;
+        btns[nextIdx].click();
+      }
+    }, 3400);
+
+    if (bgSwatches && playgroundStage) {
+      bgSwatches.querySelectorAll('.s-swatch').forEach((sw) => {
+        sw.addEventListener('click', (e) => {
+          bgSwatches.querySelectorAll('.s-swatch').forEach((b) => b.classList.toggle('active', b === sw));
+          playgroundStage.style.background = sw.dataset.bg || '#CCFF00';
+          if (playgroundBounzy && window.BounzyEngine) window.BounzyEngine.poke(playgroundBounzy);
+          spawnSparks(e.clientX, e.clientY);
+        });
+      });
+    }
+  })();
+
 })();
